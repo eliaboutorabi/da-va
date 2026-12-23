@@ -34,7 +34,11 @@ function recordings(unavailable?: string, duration = 1) {
 	const played: string[] = [];
 	const timing: { start: number; rate: number }[] = [];
 	const impulses: Float32Array[][] = [];
-	const effects: { start: number; stop?: number; plucked?: boolean }[] = [];
+	type Clip = { start: number; stop?: number; plucked?: boolean; offset?: number; length?: number };
+	const effects: Clip[] = [];
+	const efforts: Clip[] = [];
+	const pans: { value: number }[] = [];
+	const clock = { now: 0 };
 	const disconnect = vi.fn();
 	vi.stubGlobal('document', new EventTarget());
 	vi.stubGlobal('fetch', (url: string) => {
@@ -46,7 +50,9 @@ function recordings(unavailable?: string, duration = 1) {
 		'AudioContext',
 		class {
 			state = 'running';
-			currentTime = 0;
+			get currentTime() {
+				return clock.now;
+			}
 			sampleRate = 48000;
 			createBuffer(count: number, length: number) {
 				const channels = Array.from({ length: count }, () => new Float32Array(length));
@@ -73,7 +79,11 @@ function recordings(unavailable?: string, duration = 1) {
 				release: {},
 				connect
 			});
-			createStereoPanner = () => ({ pan: {}, connect });
+			createStereoPanner = () => {
+				const pan = { value: 0 };
+				pans.push(pan);
+				return { pan, connect };
+			};
 			decodeAudioData = (url: string) => ({
 				url,
 				duration,
@@ -86,7 +96,7 @@ function recordings(unavailable?: string, duration = 1) {
 				buffer: { url: '' },
 				onended: () => {},
 				effect: undefined as (typeof effects)[number] | undefined,
-				start(when = 0) {
+				start(when = 0, offset = 0, length = 0) {
 					if (!this.buffer.url) {
 						this.effect = { start: when, plucked: true };
 						effects.push(this.effect);
@@ -94,8 +104,11 @@ function recordings(unavailable?: string, duration = 1) {
 						played.push(this.buffer.url);
 						timing.push({ start: when, rate: this.playbackRate.value });
 						queueMicrotask(this.onended);
+					} else if (this.buffer.url.includes('efforts.mp3')) {
+						this.effect = { start: when, offset, length };
+						efforts.push(this.effect);
 					} else if (this.buffer.url.includes('effects.mp3')) {
-						this.effect = { start: when };
+						this.effect = { start: when, offset, length };
 						effects.push(this.effect);
 					}
 				},
@@ -106,7 +119,18 @@ function recordings(unavailable?: string, duration = 1) {
 			close() {}
 		}
 	);
-	return { audio: new GameAudio(), requests, played, timing, impulses, effects, disconnect };
+	return {
+		audio: new GameAudio(),
+		requests,
+		played,
+		timing,
+		impulses,
+		effects,
+		efforts,
+		pans,
+		clock,
+		disconnect
+	};
 }
 
 test('changing auditions detaches the outgoing echo after a short fade', async () => {
@@ -600,5 +624,133 @@ test('a second on-device Farsi voice stays with the opponent after crossing side
 	match.fighters[1].x = -3;
 	audio.play('super', 0, 'zahak');
 	expect(synth.speak.mock.calls[2][0].voice).toBe(second);
+	audio.dispose();
+});
+
+test.each(ids)(
+	'%s has a weapon swing, independent impact and distinct injury and fall regions',
+	async (id) => {
+		const { audio, efforts, effects, clock, pans } = recordings();
+		const game = createMatch(id, id);
+		game.phase = 'fight';
+		await audio.prepare(id, id);
+		audio.setScene('fight');
+		game.fighters[0].action = 'weapon';
+		game.events = [{ type: 'punch', side: 0, action: 'weapon', x: -1, y: 1 }];
+		audio.motion(game);
+		audio.play('punch', -0.2, id, 'weapon');
+		expect(efforts).toHaveLength(1);
+		expect(pans[0].value).toBeLessThan(0);
+		expect(effects).toHaveLength(2);
+		expect(effects[1].start).toBeGreaterThan(0.05);
+		expect(effects.some((part) => part.plucked)).toBe(false);
+		clock.now = 0.25;
+		game.fighters[1].action = 'hit';
+		game.events = [{ type: 'heavy', side: 0, action: 'weapon', x: 1, y: 1 }];
+		audio.motion(game);
+		expect(pans.at(-1)?.value).toBeGreaterThan(0);
+		audio.play('heavy', 0.2, id, 'weapon');
+		expect(effects).toHaveLength(4);
+		expect(Boolean(effects[3].plucked)).toBe(id === 'barbad');
+		expect(efforts).toHaveLength(2);
+		// Repeated hit-stop ticks cannot restart the wound.
+		audio.motion(game);
+		expect(efforts).toHaveLength(2);
+		clock.now = 0.62;
+		game.events = [];
+		game.fighters[1].action = 'downed';
+		audio.motion(game);
+		expect(efforts).toHaveLength(3);
+		expect(new Set(efforts.map((part) => part.offset)).size).toBe(3);
+		for (const clip of efforts) {
+			expect(clip.offset).toBeGreaterThanOrEqual(0.05);
+			expect(clip.length).toBeGreaterThan(0.2);
+			expect(clip.offset! + clip.length!).toBeLessThan(8.75);
+		}
+		audio.dispose();
+	}
+);
+
+test('throw release, touchdown and downed pose share a single groan and body drop', async () => {
+	const { audio, efforts, effects, clock } = recordings();
+	const game = createMatch('rostam', 'anahita');
+	await audio.prepare('rostam', 'anahita');
+	audio.setScene('fight');
+	game.phase = 'fight';
+	const target = game.fighters[1];
+	target.action = 'thrown';
+	audio.motion(game);
+	expect(efforts).toHaveLength(0);
+	game.events = [{ type: 'heavy', side: 0, action: 'throw', x: 1, y: 1 }];
+	target.knocked = true;
+	target.airborne = true;
+	audio.motion(game);
+	audio.play('heavy', 0.2, 'rostam', 'throw');
+	clock.now = 0.45;
+	game.events = [];
+	target.airborne = false;
+	audio.motion(game);
+	target.action = 'downed';
+	target.knocked = false;
+	audio.motion(game);
+	expect(efforts.map((c) => c.offset)).toEqual([5.35]);
+	expect(effects.filter((c) => c.offset === 4.474)).toHaveLength(1);
+	audio.dispose();
+});
+
+test('a wound interrupts a missed strike and pause cancels it without a late replay', async () => {
+	const { audio, efforts, clock } = recordings();
+	const game = createMatch('kaveh', 'barbad');
+	await audio.prepare('kaveh', 'barbad');
+	audio.setScene('fight');
+	game.phase = 'fight';
+	game.events = [{ type: 'kick', side: 0, action: 'kick', x: 0, y: 1 }];
+	audio.motion(game);
+	clock.now = 0.11;
+	game.events = [{ type: 'hit', side: 1, action: 'punch', x: 0, y: 1 }];
+	audio.motion(game);
+	expect(efforts.map((c) => c.offset)).toEqual([0.05, 0.85]);
+	expect(efforts[0].stop).toBeLessThan(0.14);
+	audio.setScene('pause');
+	expect(efforts[1].stop).toBeLessThan(0.15);
+	audio.motion(game);
+	expect(efforts).toHaveLength(2);
+	audio.setScene('fight');
+	audio.resetPractice();
+	audio.motion(game);
+	expect(efforts).toHaveLength(3);
+	game.events = [];
+	clock.now = 0.43;
+	game.fighters[1].airborne = true;
+	audio.motion(game);
+	game.fighters[1].airborne = false;
+	audio.motion(game);
+	expect(efforts.at(-1)?.offset).toBe(2.6);
+	audio.dispose();
+});
+
+test('a super suppresses additional attack breaths and the defeated fighter reacts once on a deciding KO', async () => {
+	const { audio, efforts } = recordings();
+	const game = createMatch('gordafarid', 'manticore');
+	await audio.prepare('gordafarid', 'manticore');
+	audio.setScene('fight');
+	game.phase = 'fight';
+	audio.play('super', -0.45, 'gordafarid');
+	game.events = [{ type: 'punch', side: 0, action: 'punch', x: -1, y: 1 }];
+	audio.motion(game);
+	expect(efforts).toHaveLength(0);
+	game.fighters[0].wins = 2;
+	game.fighters[1].action = 'ko';
+	game.phase = 'ko';
+	game.winner = 0;
+	game.events = [
+		{ type: 'heavy', side: 0, action: 'super', x: 1, y: 1 },
+		{ type: 'ko', side: 0, x: 1, y: 1 }
+	];
+	audio.motion(game);
+	audio.motion(game);
+	expect(efforts.map((c) => c.offset)).toEqual([7.9]);
+	audio.setMuted(true);
+	expect(efforts[0].stop).toBeLessThan(0.04);
 	audio.dispose();
 });

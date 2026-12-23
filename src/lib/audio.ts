@@ -1,5 +1,5 @@
 import { barbat } from './barbat';
-import { moves } from './game/moves';
+import { moves, weapons } from './game/moves';
 import { FIRST_INTRO_FRAMES, FPS, SUPER_FREEZE } from './game/combat';
 import { ArenaEcho, type Venue } from './echo';
 import { MenuAudio, type MenuSound } from './menu-audio';
@@ -74,7 +74,7 @@ export function jawTrack(buffer: Pick<AudioBuffer, 'duration' | 'sampleRate' | '
 }
 
 type Scene = 'menu' | 'fight' | 'pause';
-type Bank = 'effects' | 'battle' | 'menu';
+type Bank = 'effects' | 'efforts' | 'battle' | 'menu';
 type Sound = EventKind | MenuSound;
 
 // Start and length in seconds in the gapless effects bank. Leave the silence
@@ -145,10 +145,70 @@ const reflections: Partial<Record<Cue, number>> = {
 	steel: 0.45,
 	drop: 0.36
 };
+// Gapless mono sprite, in seconds. The offsets include a few milliseconds
+// before the transient and stop within silence before the next take.
+type Region = readonly [start: number, length: number];
+type Effort = 'attack' | 'hurt' | 'fall';
+const efforts = {
+	hero: {
+		attack: [
+			[0.05, 0.323],
+			[0.45, 0.334]
+		],
+		hurt: [
+			[0.85, 0.288],
+			[1.2, 0.321]
+		],
+		fall: [[1.6, 0.911]]
+	},
+	sage: {
+		attack: [[2.6, 0.346]],
+		hurt: [[3, 0.334]],
+		fall: [
+			[3.4, 0.372],
+			[3.85, 0.372]
+		]
+	},
+	queen: {
+		attack: [[4.3, 0.428]],
+		hurt: [[4.8, 0.463]],
+		fall: [[5.35, 0.714]]
+	},
+	beast: {
+		attack: [[6.15, 0.696]],
+		hurt: [
+			[6.93, 0.395],
+			[7.4, 0.408]
+		],
+		fall: [[7.9, 0.783]]
+	}
+} as const satisfies Record<string, Record<Effort, readonly Region[]>>;
+
+// Air rush on the swing, material response only on contact.
+type WeaponCue = Cue | 'barbat';
+const weaponSounds = {
+	rostam: ['arc', 'smite'],
+	zahak: ['swipe', 'steel'],
+	gordafarid: ['cross', 'clash'],
+	'ibn-sina': ['sleeve', 'shimmer'],
+	kaveh: ['chain', 'forge'],
+	anahita: ['spray', 'steel'],
+	'div-e-sepid': ['rush', 'frost'],
+	sudabeh: ['swipe', 'steel'],
+	jamshid: ['chain', 'gong'],
+	akvan: ['arc', 'brace'],
+	barbad: ['sleeve', 'barbat'],
+	'fatemeh-khanum': ['sleeve', 'whip'],
+	ezhdeha: ['ember', 'clash'],
+	rudabeh: ['whip', 'chain'],
+	simurgh: ['swipe', 'gale'],
+	manticore: ['rattle', 'hiss']
+} as const satisfies Record<FighterId, readonly [Cue, WeaponCue]>;
+
 const profile = {
 	jamshid: {
 		pitch: 0.94,
-		vocal: 'low',
+		vocal: 'hero',
 		special: 'mirror',
 		forward: 'surge',
 		down: 'steel',
@@ -157,7 +217,7 @@ const profile = {
 	},
 	akvan: {
 		pitch: 0.81,
-		vocal: 'low',
+		vocal: 'beast',
 		special: 'rush',
 		forward: 'whip',
 		down: 'pull',
@@ -166,7 +226,7 @@ const profile = {
 	},
 	barbad: {
 		pitch: 1.06,
-		vocal: 'low',
+		vocal: 'sage',
 		special: 'shimmer',
 		forward: 'arc',
 		down: 'mirror',
@@ -175,7 +235,7 @@ const profile = {
 	},
 	'fatemeh-khanum': {
 		pitch: 0.96,
-		vocal: 'high',
+		vocal: 'queen',
 		special: 'hiss',
 		forward: 'swipe',
 		down: 'smite',
@@ -184,7 +244,7 @@ const profile = {
 	},
 	ezhdeha: {
 		pitch: 0.72,
-		vocal: 'low',
+		vocal: 'beast',
 		special: 'ember',
 		forward: 'whip',
 		down: 'brace',
@@ -193,7 +253,7 @@ const profile = {
 	},
 	rudabeh: {
 		pitch: 1.09,
-		vocal: 'high',
+		vocal: 'queen',
 		special: 'whip',
 		forward: 'rush',
 		down: 'pull',
@@ -202,7 +262,7 @@ const profile = {
 	},
 	simurgh: {
 		pitch: 0.93,
-		vocal: 'high',
+		vocal: 'beast',
 		special: 'swipe',
 		forward: 'rush',
 		down: 'gale',
@@ -211,7 +271,7 @@ const profile = {
 	},
 	manticore: {
 		pitch: 0.78,
-		vocal: 'low',
+		vocal: 'beast',
 		special: 'rattle',
 		forward: 'rush',
 		down: 'hiss',
@@ -220,7 +280,7 @@ const profile = {
 	},
 	rostam: {
 		pitch: 0.9,
-		vocal: 'low',
+		vocal: 'hero',
 		special: 'brace',
 		forward: 'rumble',
 		down: 'smite',
@@ -229,7 +289,7 @@ const profile = {
 	},
 	zahak: {
 		pitch: 0.97,
-		vocal: 'low',
+		vocal: 'hero',
 		special: 'rattle',
 		forward: 'hiss',
 		down: 'arc',
@@ -238,7 +298,7 @@ const profile = {
 	},
 	gordafarid: {
 		pitch: 1.06,
-		vocal: 'high',
+		vocal: 'queen',
 		special: 'arc',
 		forward: 'rush',
 		down: 'whip',
@@ -247,7 +307,7 @@ const profile = {
 	},
 	'ibn-sina': {
 		pitch: 1.02,
-		vocal: 'low',
+		vocal: 'sage',
 		special: 'shimmer',
 		forward: 'gale',
 		down: 'mirror',
@@ -256,7 +316,7 @@ const profile = {
 	},
 	kaveh: {
 		pitch: 0.85,
-		vocal: 'low',
+		vocal: 'hero',
 		special: 'steel',
 		forward: 'arc',
 		down: 'ember',
@@ -265,7 +325,7 @@ const profile = {
 	},
 	anahita: {
 		pitch: 1.04,
-		vocal: 'high',
+		vocal: 'queen',
 		special: 'spray',
 		forward: 'tide',
 		down: 'shimmer',
@@ -274,7 +334,7 @@ const profile = {
 	},
 	'div-e-sepid': {
 		pitch: 0.69,
-		vocal: 'low',
+		vocal: 'beast',
 		special: 'pull',
 		forward: 'gale',
 		down: 'smite',
@@ -283,7 +343,7 @@ const profile = {
 	},
 	sudabeh: {
 		pitch: 0.98,
-		vocal: 'high',
+		vocal: 'queen',
 		special: 'ember',
 		forward: 'mirror',
 		down: 'shimmer',
@@ -294,7 +354,7 @@ const profile = {
 	FighterId,
 	{
 		pitch: number;
-		vocal: 'low' | 'high';
+		vocal: keyof typeof efforts;
 		special: Cue;
 		forward: Cue;
 		down: Cue;
@@ -334,8 +394,16 @@ export class GameAudio {
 	private duckUntil = 0;
 	private duckLevel = 1;
 	private lastHeavy = -1;
-	private lastEffort = new Map<FighterId, number>();
-	private steps = [0, 1].map(() => ({ air: false, action: 'idle', next: 0 }));
+	// A mirror match has two independent voices. A hit outranks a breath,
+	// and a fall outranks either, even on the same simulation tick.
+	private lungs = [0, 1].map(() => ({
+		attack: 0,
+		hurt: 0,
+		fall: 0,
+		takes: { attack: 0, hurt: 0, fall: 0 },
+		active: undefined as { source: AudioBufferSourceNode; gain: GainNode } | undefined
+	}));
+	private steps = [0, 1].map(() => ({ air: false, action: 'idle', next: 0, slammed: false }));
 	private track?: { bank: Bank; source: AudioBufferSourceNode; volume: GainNode };
 	private banks = new Map<Bank, AudioBuffer>();
 	private scene: Scene = 'menu';
@@ -376,7 +444,7 @@ export class GameAudio {
 			this.bed = ctx.createGain();
 			this.score.connect(this.bed);
 			this.bed.connect(this.master);
-			for (const bank of ['effects', 'menu', 'battle'] as const) {
+			for (const bank of ['effects', 'menu', 'battle', 'efforts'] as const) {
 				void this.load(bank, ctx);
 			}
 		}
@@ -399,6 +467,7 @@ export class GameAudio {
 	prepare(a: FighterId, b: FighterId) {
 		if (this.abort.signal.aborted) return;
 		this.stopCombat();
+		this.resetFootsteps();
 		this.clearLine();
 		this.entrant = undefined;
 		this.opponents = [a, b];
@@ -520,11 +589,12 @@ export class GameAudio {
 		this.resetFootsteps();
 	}
 	private resetFootsteps() {
-		this.lastEffort.clear();
+		this.resetEfforts();
 		this.lastHeavy = -1;
 		for (const step of this.steps) {
 			step.next = 0;
 			step.air = false;
+			step.slammed = false;
 			step.action = 'idle';
 		}
 	}
@@ -846,13 +916,20 @@ export class GameAudio {
 				if (phase === 'ready' && !this.muted) this.clip('drum', 0, 0.39, 0.93);
 			}
 		}
-		if (phase === 'ko' && this.phase !== 'ko') {
+		const knockout = phase === 'ko' && this.phase !== 'ko';
+		if (knockout) {
 			const winner = match.winner === null ? undefined : match.fighters[match.winner];
 			if (winner && winner.wins >= 2) this.say(winner.id, 'win');
 		}
 		this.match = match;
 		this.phase = phase;
-		if (!this.context || this.muted || phase !== 'fight') return;
+		if (!this.context || this.muted || document.hidden || this.scene === 'pause') return;
+		if (knockout) {
+			for (let i = 0; i < 2; i++) {
+				if (match.fighters[i].action === 'ko') this.effort(i, 'fall', 0.93, 0.061);
+			}
+		}
+		if (phase !== 'fight' && phase !== 'ko') return;
 		for (let i = 0; i < 2; i++) {
 			const actor = match.fighters[i],
 				state = this.steps[i];
@@ -860,14 +937,32 @@ export class GameAudio {
 				pan = actor.x * 0.21;
 			const changed = state.action !== actor.action,
 				down = actor.action === 'downed';
-			if ((state.air && !actor.airborne) || (down && changed)) {
+			// Physical touchdown can precede the recovery pose by several
+			// ticks. Play exactly one body drop for that knockdown.
+			const landed = state.air && !actor.airborne;
+			const slam =
+				(landed && (actor.knocked || actor.action === 'ko' || actor.action === 'thrown' || down)) ||
+				(down && changed && !state.slammed);
+			if (
+				actor.airborne ||
+				(!actor.knocked && !down && actor.action !== 'ko' && actor.action !== 'thrown')
+			)
+				state.slammed = false;
+			if (slam) state.slammed = true;
+			if (landed || slam) {
 				this.clip(
-					down ? 'drop' : 'grit',
+					slam ? 'drop' : 'grit',
 					pan,
-					down ? 0.61 : 0.35,
+					slam ? 0.77 : 0.35,
 					profile[actor.id].pitch * variation()
 				);
-				if (!down) this.clip('boot', pan, 0.17, 0.79, 0.042);
+				if (slam) {
+					this.clip('grit', pan, 0.23, 0.82, 0.036);
+					if (phase === 'fight') this.effort(i, 'fall', 0.83, 0.048);
+				} else {
+					this.clip('boot', pan, 0.17, 0.79, 0.042);
+					this.effort(i, 'attack', 0.22, 0.012);
+				}
 				state.next = now + 0.2;
 			} else if (changed && actor.action === 'dash') {
 				this.clip('pull', pan, 0.23, profile[actor.id].pitch);
@@ -887,32 +982,91 @@ export class GameAudio {
 				);
 				state.next = now + Math.PI / 11;
 			}
-			if (actor.action === 'hit' && changed && Math.random() < 0.45 && !this.line) {
-				const style = profile[actor.id];
-				this.clip(
-					style.vocal === 'low'
-						? choose('strain', 'force', 'growl')
-						: choose('exhale', 'breath', 'push'),
-					pan,
-					actor.health <= 25 ? 0.24 : 0.17,
-					style.pitch * variation(),
-					0.061
+			if (phase === 'fight' && !slam && (match.events.length || changed)) {
+				// Events identify the attacker even after a simultaneous trade or
+				// side switch. A second strike can arrive during the same hit pose.
+				const impact = match.events.find(
+					(e) => e.side !== i && (e.type === 'hit' || e.type === 'heavy')
 				);
+				if (impact || (actor.action === 'hit' && changed)) {
+					const thrown = impact?.action === 'throw' || actor.action === 'thrown';
+					this.effort(
+						i,
+						thrown ? 'fall' : 'hurt',
+						thrown ? 0.86 : impact?.type === 'heavy' || actor.health <= 25 ? 0.84 : 0.71,
+						0.054
+					);
+				} else if (!this.line) {
+					const swing = match.events.find(
+						(e) =>
+							e.side === i &&
+							(e.type === 'punch' ||
+								e.type === 'kick' ||
+								e.type === 'special' ||
+								e.type === 'forward')
+					);
+					if (swing) {
+						const strong = swing.action !== 'punch' && swing.action !== 'kick';
+						this.effort(
+							i,
+							'attack',
+							strong ? 0.51 : 0.36,
+							swing.action === 'weapon' ? 0.081 : 0.018
+						);
+					}
+				}
 			}
 			state.air = actor.airborne;
 			state.action = actor.action;
 		}
 	}
 
-	private exert(id: FighterId, pan: number, strong: boolean) {
-		if (!this.context || this.line || (!strong && Math.random() > 0.36)) return;
-		const time = this.context.currentTime;
-		if (time - (this.lastEffort.get(id) ?? -2) < (strong ? 0.48 : 1.1)) return;
-		this.lastEffort.set(id, time);
-		const { pitch, vocal } = profile[id];
-		const cue =
-			vocal === 'high' ? choose('breath', 'push', 'exhale') : choose('growl', 'force', 'effort');
-		this.clip(cue, pan, strong ? 0.26 : 0.18, pitch * variation(), 0.025);
+	private resetEfforts() {
+		for (const voice of this.lungs) {
+			voice.attack = voice.hurt = voice.fall = 0;
+			voice.takes.attack = voice.takes.hurt = voice.takes.fall = 0;
+			voice.active = undefined;
+		}
+	}
+
+	private effort(side: number, kind: Effort, volume: number, delay: number) {
+		const actor = this.match?.fighters[side];
+		if (!actor || !this.context || (kind === 'attack' && this.line)) return;
+		const voice = this.lungs[side],
+			now = this.context.currentTime;
+		if (now < voice[kind]) return;
+		const { vocal, pitch } = profile[actor.id];
+		const choices = efforts[vocal][kind];
+		const take = choices[voice.takes[kind]++ % choices.length];
+		const pan = actor.x * 0.21;
+		const rate = (vocal === 'beast' ? pitch + 0.11 : pitch) * (0.957 + Math.random() * 0.086);
+		// Stay responsive on a cold start or if the effort bank is missing.
+		const fallback =
+			vocal === 'queen'
+				? 'exhale'
+				: vocal === 'beast'
+					? 'growl'
+					: kind === 'attack'
+						? 'effort'
+						: 'strain';
+		const clip = this.clip(
+			this.banks.has('efforts') ? take : fallback,
+			pan,
+			volume,
+			rate,
+			delay,
+			undefined,
+			kind === 'fall' ? 0.94 : 0.52
+		);
+		if (!clip) return;
+		if (voice.active && this.clips.has(voice.active.source)) {
+			voice.active.gain.gain.setTargetAtTime(0, now, 0.004);
+			voice.active.source.stop(now + 0.019);
+		}
+		voice.active = clip;
+		voice.attack = now + (kind === 'attack' ? 0.51 : 0.44);
+		if (kind !== 'attack') voice.hurt = now + (kind === 'fall' ? 0.49 : 0.205);
+		if (kind === 'fall') voice.fall = now + 0.7;
 	}
 
 	private menuCue(bank: AudioBuffer, name: MenuSound, pan: number, elapsed = 0) {
@@ -934,7 +1088,7 @@ export class GameAudio {
 			}
 			this.updateScore();
 		}
-		if (!this.context || this.muted) return;
+		if (!this.context || this.muted || document.hidden) return;
 		const bank = this.banks.get('effects');
 		if (!bank) {
 			if (
@@ -987,6 +1141,12 @@ export class GameAudio {
 			case 'kick': {
 				// Match the wind-up to each move's startup. A whiff has air and
 				// cloth, while all contact transients wait for an actual hit.
+				if (action === 'weapon') {
+					const lead = weapons[id].startup / FPS;
+					this.clip('pull', pan, 0.21, weight, 0, lead);
+					this.clip(weaponSounds[id][0], pan, 0.48, weight, lead * 0.38, 0.49);
+					break;
+				}
 				const sweep = actor?.crouching && name === 'kick';
 				const arc = action === 'uppercut' || action === 'roundhouse';
 				const cue =
@@ -1002,7 +1162,6 @@ export class GameAudio {
 				this.clip(cue, pan, arc ? 0.38 : 0.3, weight * (sweep ? 1.17 : 1));
 				if (sweep) this.clip('scuff', pan, 0.19, 0.86 * speed, 0.076);
 				if (actor?.airborne) this.clip('whip', pan, 0.17, 1.28 * speed);
-				this.exert(id, pan, arc);
 				break;
 			}
 			case 'hit': {
@@ -1026,11 +1185,13 @@ export class GameAudio {
 						: action === 'roundhouse'
 							? 'heel'
 							: action === 'throw'
-								? 'drop'
+								? 'blunt'
 								: repeat
 									? 'solid'
 									: choose('slam', 'hook', 'slam');
 				this.clip(cue, pan, repeat ? 0.65 : 0.97, weight * (repeat ? 1.14 : 0.92));
+				if (action === 'weapon')
+					this.clip(weaponSounds[id][1], pan, repeat ? 0.24 : 0.54, weight, 0.012, 0.83);
 				const signature =
 					action === 'special' || action === 'down' || action === 'forward' || action === 'super';
 				if (signature)
@@ -1113,7 +1274,6 @@ export class GameAudio {
 							this.clip('barbat', -pan, 0.44, 1.5, (move.startup + move.interval) / FPS);
 					}
 					if (id === 'kaveh' && actor?.heat) this.clip('ember', pan, 0.26, 1.17);
-					this.exert(id, pan, false);
 				}
 				break;
 			}
@@ -1125,6 +1285,7 @@ export class GameAudio {
 	// A delayed strike can still be queued when the player skips an intro,
 	// resets practice or pauses. Fade the group before cancelling its sources.
 	private stopCombat() {
+		this.resetEfforts();
 		this.echo?.reset();
 		if (!this.context || !this.combat) return;
 		const now = this.context.currentTime;
@@ -1135,16 +1296,19 @@ export class GameAudio {
 	}
 
 	private clip(
-		cue: Cue | 'barbat',
+		cue: WeaponCue | Region,
 		pan: number,
 		volume: number,
 		rate: number,
 		delay = 0,
 		tail?: number,
-		send = cue === 'barbat' ? 0.6 : reflections[cue]
+		send = typeof cue !== 'string' ? 0 : cue === 'barbat' ? 0.6 : reflections[cue]
 	) {
 		const ctx = this.context;
-		const buffer = ctx && cue === 'barbat' ? barbat(ctx) : this.banks.get('effects');
+		const buffer =
+			ctx && cue === 'barbat'
+				? barbat(ctx)
+				: this.banks.get(typeof cue === 'string' ? 'effects' : 'efforts');
 		if (!ctx || !buffer || !this.bed) return;
 		if (!this.combat) {
 			this.combat = ctx.createGain();
@@ -1166,7 +1330,7 @@ export class GameAudio {
 		} else {
 			gain.connect(this.combat);
 		}
-		const [start, length] = cue === 'barbat' ? [0, 1] : cues[cue];
+		const [start, length] = typeof cue !== 'string' ? cue : cue === 'barbat' ? [0, 1] : cues[cue];
 		const when = ctx.currentTime + delay;
 		source.start(when, start, length);
 		if (tail && tail < length / rate) {
@@ -1174,6 +1338,7 @@ export class GameAudio {
 			gain.gain.linearRampToValueAtTime(0, when + tail);
 			source.stop(when + tail);
 		}
+		return { source, gain };
 	}
 
 	dispose() {
