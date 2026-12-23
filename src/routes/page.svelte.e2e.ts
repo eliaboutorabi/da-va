@@ -1,5 +1,6 @@
 import { expect, test, type Page } from '@playwright/test';
 import { dialogue } from '../lib/game/dialogue';
+import { weapons } from '../lib/game/moves';
 import { roster } from '../lib/game/roster';
 import { lineNames } from '../lib/game/voice-review';
 
@@ -58,16 +59,22 @@ test('all sixteen fighters can be selected and have a guide for their attacks', 
 		}
 		const names = pair.map((id) => roster[id].name);
 		await expect(page.locator('.fighter .name')).toHaveText(names);
+		await expect(page.locator('.armament')).toHaveText(pair.map((id) => weapons[id].name));
 		await page.getByRole('button', { name: 'راهنما' }).click();
 		await guide.getByRole('button', { name: 'حرکات' }).click();
 		await expect(guide.getByRole('heading')).toHaveText(names);
-		const moves = pair.flatMap((id) => roster[id].moves.map(([name]) => name));
+		const moves = pair.flatMap((id) => [
+			weapons[id].name,
+			...roster[id].moves.map(([name]) => name)
+		]);
 		await expect(guide.locator('.move strong')).toContainText(moves);
 		await expect(guide.locator('.move small')).toHaveText([
+			'سلاح · V',
 			'ویژه',
 			'جلو + ویژه',
 			'نهایی',
 			'پایین + ویژه',
+			'سلاح · U',
 			'ویژه',
 			'جلو + ویژه',
 			'نهایی',
@@ -83,6 +90,18 @@ test('the Tech guide explains directional attacks, movement and throw escapes', 
 	await openSelection(page);
 	await page.getByRole('button', { name: 'راهنما' }).click();
 	const guide = page.getByRole('dialog', { name: 'راهنمای بازی و فنون' });
+	await expect(guide.getByRole('row').filter({ hasText: 'سلاح' }).locator('td')).toHaveText([
+		'سلاح',
+		'V',
+		'U',
+		'B / ○'
+	]);
+	await expect(guide.getByRole('row').filter({ hasText: 'پرتاب' }).locator('td')).toHaveText([
+		'پرتاب و رهایی',
+		'B',
+		'P',
+		'LT / L2'
+	]);
 	await guide.getByRole('button', { name: 'فنون' }).click();
 	for (const [move, input] of [
 		['خیز', /دو بار/],
@@ -92,6 +111,8 @@ test('the Tech guide explains directional attacks, movement and throw escapes', 
 		['ضربه از بالا', /جلو \+ لگد/],
 		['زیرپا', /پایین \+ لگد/],
 		['پرتاب', /مشت و لگد.*رهایی/],
+		['پرش مورب', /بالا و جلو/],
+		['دفاع', /پایین و عقب/],
 		['گریز هوایی', /۲۰ واحد نیرو/]
 	] as const) {
 		await expect(
@@ -146,7 +167,7 @@ test('training skips the intro, shows a multi-hit super, then resets health and 
 	await page.getByRole('button', { name: 'تغییر تمرین حریف' }).click();
 	await expect(page.locator('.practice')).toContainText('دفاع نشسته');
 	await advance(page, 150);
-	// A standing jab is guarded, a forward kick breaks the low guard.
+	// A standing jab passes overhead, a forward kick breaks the low guard.
 	await page.keyboard.press('f');
 	await advance(page, 400);
 	await expect(page.locator('.side1 .health')).toHaveAttribute('aria-label', 'سلامتی ضَحّاک ۱۰۰');
@@ -645,4 +666,37 @@ test('both keyboard players can switch rows and use the timed follow-up in train
 	await page.keyboard.press('h');
 	await advance(page, 630);
 	await expect(page.locator('.side0 .chain')).toContainText(/۲\s*ضربه/);
+});
+
+test('training prompts lead into a weapon strike and a single-key escape', async ({ page }) => {
+	await openSelection(page, { freeze: true });
+	await page.getByRole('button', { name: 'تمرین' }).click();
+	await page.locator('.fight').click();
+	await page.locator('.skip').waitFor({ timeout: 15000 });
+	await page.keyboard.press('Enter');
+	await advance(page, 100);
+	await page.keyboard.press('Backspace');
+	await advance(page, 34);
+	const prompt = page.locator('.power.side0 .prompt');
+	for (const [key, delay, next] of [
+		['f', 130, 'F'],
+		['f', 240, 'V'],
+		['v', 385, 'H']
+	] as const) {
+		await page.keyboard.press(key);
+		await advance(page, delay);
+		await expect(prompt.locator('b')).toHaveText(next);
+	}
+	await expect(page.locator('.side0 .chain')).toContainText(/۳\s*ضربه/);
+	await expect(page.locator('.side0 .cue')).toHaveText(weapons.rostam.name);
+	await page.keyboard.press('Backspace');
+	await advance(page, 34);
+	await page.keyboard.press('p');
+	await advance(page, 180);
+	await expect(prompt).toContainText('رهایی');
+	await expect(prompt.locator('kbd')).toHaveText('B');
+	await page.keyboard.press('b');
+	await advance(page, 130);
+	await expect(prompt).toHaveCount(0);
+	await expect(page.locator('.side0 .health')).toHaveAttribute('aria-label', /۱۰۰$/);
 });

@@ -26,9 +26,7 @@
 		Pause,
 		X,
 		Keyboard,
-		RotateCcw,
 		Play,
-		LayoutGrid,
 		BookOpen
 	} from '@lucide/svelte';
 	import { performances } from '../lib/game/performances';
@@ -73,7 +71,8 @@
 	import { drillNames, drills, practicePair, replenish, spar } from '../lib/game/training';
 	import { createCpu } from '../lib/game/cpu';
 	import { FightClock } from '../lib/game/clock';
-	import { Input, bindings, type Command } from '../lib/game/input';
+	import { Input, bindings, keys, type Command } from '../lib/game/input';
+	import { weapons } from '../lib/game/moves';
 	import {
 		ids,
 		type FighterId,
@@ -102,17 +101,23 @@
 			'ضربه در خیز',
 			'هنگام خیز به جلو مشت یا لگد بزن تا ضربه قدرت بیشتری بگیرد. با دفاع می‌توانی خیز را متوقف کنی.'
 		],
-		['ضربه‌های پی‌درپی', 'دو بار مشت بزن، لگد بزن و تا حلقه روشن است ضربهٔ ویژه را اجرا کن.'],
-		['پرش مورب', 'بالا و جلو یا عقب را با هم نگه دار. برای پرش کوتاه، بالا را زود رها کن.'],
+		[
+			'ضربه‌های پی‌درپی',
+			'دو بار مشت بزن، سپس سلاح یا لگد را بزن. تا حلقه روشن است، با فن ویژه تمام کن.'
+		],
+		['پرش مورب', 'بالا و جلو یا عقب را با هم نگه دار. برای پرش کوتاه به جلو، بالا را زود رها کن.'],
 		[
 			'دفاع',
 			'عقب را نگه دار تا ضربه‌های بالا و میانی را بگیری. برای مهار زیرپا، پایین و عقب را هم‌زمان نگه دار.'
 		],
-		['پرتاب به هوا', 'پایین + مشت. حریف را در هوا با لگد یا مشت مستقیم بگیر.'],
+		['پرتاب به هوا', 'پایین + مشت. حریف را در هوا با سلاح، لگد یا مشت مستقیم بگیر.'],
 		['مشت مستقیم', 'جلو + مشت. فاصله را کم کن و به حمله ادامه بده.'],
 		['ضربه از بالا', 'جلو + لگد دفاع نشسته را می‌شکند. برای مهار آن ایستاده دفاع کن.'],
-		['زیرپا', 'پایین + لگد. برای دفاع در برابر آن بنشین.'],
-		['پرتاب', 'مشت و لگد را با هم بزن. برای رهایی همین دو دکمه را هم‌زمان بزن.'],
+		['زیرپا', 'پایین + لگد. برای مهار آن پایین و عقب را با هم نگه دار.'],
+		[
+			'پرتاب',
+			'از نزدیک دکمهٔ پرتاب را بزن یا مشت و لگد را هم‌زمان فشار بده. برای رهایی از پرتاب عادی، همین کار را بلافاصله تکرار کن.'
+		],
 		[
 			'گریز هوایی',
 			'وقتی به هوا پرتاب شدی، دفاع را بزن و جهتی را بگیر. با شروع فرود، ۲۰ واحد نیرو مصرف می‌شود و از ضربهٔ بعدی می‌گریزی.'
@@ -126,24 +131,43 @@
 		['نشستن', 'S', '↓', 'پایین'],
 		['مشت', 'F', 'J', 'X / □'],
 		['لگد', 'G', 'K', 'A / ×'],
+		['سلاح', 'V', 'U', 'B / ○'],
+		['پرتاب و رهایی', 'B', 'P', 'LT / L2'],
 		['دفاع', 'R', 'I', 'LB / L1'],
 		['ویژه', 'H', 'L', 'Y / △'],
 		['نهایی', 'T', 'O', 'RB / R1']
 	];
 	const fa = (n: number) => String(n).replace(/[0-9]/g, (d) => '۰۱۲۳۴۵۶۷۸۹'[Number(d)]);
-	const touchKeys = [
-		'left',
-		'right',
-		'up',
-		'down',
-		'punch',
-		'kick',
-		'block',
-		'special',
-		'super'
-	] as const;
-	const touchLabels = ['◀', '▶', '▲', '▼', 'م', 'ل', 'د', 'و', '★'];
-	const touchNames = ['چپ', 'راست', 'پرش', 'نشستن', 'مشت', 'لگد', 'دفاع', 'ویژه', 'نهایی'];
+	const touchNames: Record<keyof Controls, string> = {
+		left: 'چپ',
+		right: 'راست',
+		up: 'پرش',
+		down: 'نشستن',
+		punch: 'مشت',
+		kick: 'لگد',
+		block: 'دفاع',
+		special: 'ویژه',
+		super: 'نهایی',
+		weapon: 'سلاح',
+		grab: 'پرتاب'
+	};
+	const touchKeys = Object.keys(touchNames) as (keyof Controls)[];
+	const touchLabels = { ...touchNames, left: '◀', right: '▶', up: '▲', down: '▼' };
+	const padLabels = { punch: 'X', weapon: 'B', grab: 'LT', block: 'LB', special: 'Y', super: 'RB' };
+	function binding(side: Side, action: keyof typeof padLabels) {
+		return pads[side] ? padLabels[action] : keys[side][action].slice(3);
+	}
+	function followUp(f: Battle['fighters'][number]) {
+		if (f.beat || f.airborne) return 'special';
+		if (f.action === 'dash' || f.action === 'punch') return 'punch';
+		if (f.action === 'cross' || f.action === 'uppercut' || f.action === 'kick') return 'weapon';
+		return 'special';
+	}
+	function touchHint(f: Battle['fighters'][number]) {
+		if (f.knocked && f.meter >= AIR_RECOVERY_COST) return 'block';
+		if (f.grapple && !f.grapple.command) return 'grab';
+		return f.timing > 0 ? followUp(f) : null;
+	}
 	const audio = new GameAudio();
 	const cast = ids.filter((id) => lines.some((line) => hasRecording(id, line)));
 	const playlist = cast.flatMap((id) =>
@@ -502,6 +526,7 @@
 		index = 0;
 		input.reset();
 		audio.setScene('pause');
+		arena?.draw(game, 0, audio.articulation, true);
 	}
 	function home() {
 		arena?.dispose();
@@ -572,11 +597,21 @@
 		guide = false;
 		dialog.close();
 	}
+	const commands = $derived([
+		...(screen === 'paused' ? ['ادامه', 'راهنما'] : ['نبرد دوباره']),
+		'انتخاب مبارز',
+		muted ? 'وصل صدا' : 'قطع صدا'
+	]);
+	function aimAt(i: number) {
+		if (index !== i) audio.play('select');
+		index = i;
+	}
 	function option(i: number) {
 		if (i === 0) {
 			if (screen === 'paused') resume();
 			else void start();
 		} else if (i === 1 && screen === 'paused') controls();
+		else if (i === commands.length - 1) sound();
 		else home();
 	}
 	function command(cmd: Command, side?: Side) {
@@ -607,7 +642,7 @@
 		} else if (screen === 'game') {
 			if (cmd === 'menu') pause();
 			else if (cmd === 'accept') skip();
-			else if (cmd === 'back') resetPractice();
+			else if (cmd === 'reset') resetPractice();
 			else if (cmd === 'drill') nextDrill();
 		} else if (screen === 'loading') {
 			if (cmd === 'accept' || cmd === 'menu') reveal?.finish();
@@ -621,9 +656,9 @@
 				if (cmd === 'accept') home();
 				return;
 			}
-			const length = screen === 'paused' ? 3 : 2;
+			const length = commands.length;
 			if (cmd === 'up' || cmd === 'down')
-				index = (index + (cmd === 'up' ? -1 : 1) + length) % length;
+				aimAt((index + (cmd === 'up' ? -1 : 1) + length) % length);
 			if (cmd === 'accept') option(index);
 		}
 	}
@@ -655,7 +690,8 @@
 		if (
 			e.code === 'Enter' &&
 			e.target instanceof HTMLButtonElement &&
-			e.target.matches(':focus-visible')
+			e.target.matches(':focus-visible') &&
+			!e.target.closest('.edict')
 		)
 			return;
 		if (e.code === 'Enter' && !guide) {
@@ -722,6 +758,7 @@
 				message =
 					e.action === 'jump' ? 'گریز هوایی' : e.action === 'dash' ? 'جا خالی!' : 'دفع ضربه';
 			if (e.punish) message = 'پاسخ کوبنده!';
+			else if (e.type === 'heavy' && e.action === 'weapon') message = weapons[id].name;
 			if ((e.type === 'forward' || e.type === 'special') && cue[e.side] !== 'بی‌نقص!')
 				message = roster[id].moves[e.action === 'down' ? 3 : e.type === 'forward' ? 1 : 0][0];
 			if (message) {
@@ -893,7 +930,9 @@
 						<ChevronRight />
 					</button>
 				</div>
-				<div class="epithet">{fighter.title}</div>
+				<div class="epithet">
+					{fighter.title}<span class="armament">{weapons[picks[s]].name}</span>
+				</div>
 			</section>
 		{/each}
 		<div class="roster" aria-label="مبارزان">
@@ -951,7 +990,12 @@
 		<div
 			class={[
 				'arena',
-				{ introducing, chargedScene: superSide !== -1, finished: screen === 'over' }
+				{
+					introducing,
+					paused: screen === 'paused',
+					chargedScene: superSide !== -1,
+					finished: screen === 'over'
+				}
 			]}
 		>
 			<div
@@ -973,7 +1017,7 @@
 				}}
 				aria-hidden="true"
 			></canvas>
-			{#if introducing && screen !== 'loading'}
+			{#if introducing && screen === 'game'}
 				{const id = $derived(picks[entrant])}
 				{#key id}
 					<div class={['entry', 'entry' + entrant]}>
@@ -1018,28 +1062,30 @@
 					<div class={['power', 'side' + s, { charged: f.meter === 100 }]}>
 						{#if (local || training || s === 0) && game.phase === 'fight' && f.knocked && f.meter >= AIR_RECOVERY_COST}
 							<div class={['prompt escape', { armed: !!f.recoveryDirection }]}>
-								<kbd>{pads[s] ? 'LB' : s ? 'I' : 'R'}</kbd> گریز هوایی
+								<kbd>{binding(s, 'block')}</kbd> گریز هوایی
 							</div>
 						{:else if (local || training || s === 0) && f.grapple && !f.grapple.command}
 							<div class="prompt escape">
-								<kbd>{pads[s] ? 'X + A' : s ? 'J + K' : 'F + G'}</kbd> رهایی
+								<kbd>{binding(s, 'grab')}</kbd> رهایی
 							</div>
-						{:else if f.timing > 0 && (local || training || s === 0)}<div class="prompt">
-								{#if training && f.action === 'dash'}<span>
-										{pads[s] ? 'X' : s ? 'J' : 'F'} ضدحمله ·
-									</span>
-								{:else if training && f.action === 'punch'}<span>
-										{pads[s] ? 'X' : s ? 'J' : 'F'} مشت مستقیم ·
-									</span>
-								{:else if training && (f.action === 'cross' || f.action === 'uppercut')}<span>
-										{pads[s] ? 'A' : s ? 'K' : 'G'} لگد ·
-									</span>{/if}
-								<b style={'--timer:' + f.timing * 360 + 'deg'}>{pads[s] ? 'Y' : s ? 'L' : 'H'}</b>
-								{f.beat === 'release' ? 'رها کن' : f.beat === 'tap' ? 'دوباره بزن' : 'ویژه'}
+						{:else if f.timing > 0 && (local || training || s === 0)}
+							{const next = $derived(followUp(f))}
+							<div class="prompt follow" data-next={next}>
+								<b style:--timer={f.timing * 360 + 'deg'}>{binding(s, next)}</b>
+								{#if next === 'weapon'}سلاح
+								{:else if next === 'punch'}{f.action === 'dash' ? 'ضدحمله' : 'مشت مستقیم'}
+								{:else}{f.beat === 'release'
+										? 'رها کن'
+										: f.beat === 'tap'
+											? 'دوباره بزن'
+											: 'ویژه'}{/if}
+								{#if next !== 'special'}
+									<span class="alternative">یا <kbd>{binding(s, 'special')}</kbd> ویژه</span>
+								{/if}
 							</div>{/if}
 						<div class="bar"><div style:width={f.meter + '%'}></div></div>
 						<small>
-							{f.meter === 100 ? (pads[s] ? 'RB' : s ? 'O' : 'T') + ' · نهایی' : 'نهایی'}
+							{f.meter === 100 ? binding(s, 'super') + ' · نهایی' : 'نهایی'}
 							{#if f.heat}
 								· گرما ×{fa(f.heat)}{/if}{#if f.chill > 0}
 								· یخ‌زدگی{/if}
@@ -1051,7 +1097,7 @@
 						<button onclick={nextDrill} aria-label="تغییر تمرین حریف">
 							<kbd>{pads[0] ? 'View' : 'Q'}</kbd>{drillNames[drill]}
 						</button>
-						<button onclick={resetPractice}><kbd>{pads[0] ? 'B' : '⌫'}</kbd>بازنشانی</button>
+						<button onclick={resetPractice}><kbd>{pads[0] ? 'L3' : '⌫'}</kbd>بازنشانی</button>
 					</div>
 				{/if}
 				<div class="timer">{training ? '∞' : fa(game.seconds)}</div>
@@ -1077,14 +1123,15 @@
 		</div>
 		{#if screen === 'game'}
 			<div class={['touch', { intro: introducing }]}>
-				{#each touchKeys as key, i (key)}
+				{const hint = $derived(touchHint(game.fighters[0]))}
+				{#each touchKeys as key (key)}
 					<button
-						aria-label={touchNames[i]}
-						class={key}
+						aria-label={touchNames[key]}
+						class={[key, { suggested: hint === key }]}
 						onpointerdown={(e) => pointer(e, key)}
 						onlostpointercapture={(e) => input.pointer(e.pointerId)}
 					>
-						{touchLabels[i]}
+						{key === 'grab' && hint === 'grab' ? 'رهایی' : touchLabels[key]}
 					</button>
 				{/each}
 			</div>
@@ -1108,43 +1155,50 @@
 				</div>
 				<button class="pass" onclick={() => reveal?.finish()}>رد کردن <ChevronLeft /></button>
 			</div>
-		{:else}
-			<div
-				class={[
-					'overlay',
-					{
-						result: screen === 'over',
-						west: screen === 'over' && game.fighters[game.winner ?? 0].facing === -1
-					}
-				]}
-			>
+		{:else if screen === 'error'}
+			<div class="overlay">
 				<div class="panel">
-					{#if screen === 'error'}<h2>میدان بارگذاری نشد</h2>
-						<p>از فعال بودن WebGL 2 در مرورگر مطمئن شو و دوباره تلاش کن.</p>
-						<button onclick={home}>انتخاب مبارز</button>
-					{:else}
-						{#if screen === 'over'}<small>
-								پیروزی · {fa(game.fighters[game.winner ?? 0].wins)} به {fa(
-									game.fighters[game.winner === 0 ? 1 : 0].wins
-								)}
-							</small>{:else}<small>{notice || place.name}</small>{/if}
-						<h2>
-							{screen === 'over' ? roster[picks[game.winner ?? 0]].name + ' پیروز شد' : 'مکث'}
-						</h2>
-						<button class={{ focus: index === 0 }} onclick={() => option(0)}>
-							{#if screen === 'over'}<RotateCcw />نبرد دوباره{:else}<Play />ادامه{/if}
-						</button>
-						{#if screen === 'paused'}<button class={{ focus: index === 1 }} onclick={controls}>
-								<Gamepad2 /> راهنما
-							</button>{/if}
-						<button class={{ focus: index === (screen === 'paused' ? 2 : 1) }} onclick={home}>
-							<LayoutGrid />انتخاب مبارز
-						</button>
-						<button onclick={sound}>
-							{#if muted}<VolumeX />وصل صدا{:else}<Volume2 />قطع صدا{/if}
-						</button>
-					{/if}
+					<h2>میدان بارگذاری نشد</h2>
+					<p>از فعال بودن WebGL 2 در مرورگر مطمئن شو و دوباره تلاش کن.</p>
+					<button onclick={home}>انتخاب مبارز</button>
 				</div>
+			</div>
+		{:else}
+			{const victory = $derived(screen === 'over')}
+			{const winner = $derived(game.fighters[game.winner ?? 0])}
+			<div
+				class={['overlay', 'edict', { result: victory, west: victory && winner.facing === -1 }]}
+				style:--silk="url('./art/arena/indigo.webp')"
+				style:--cinnabar="url('./art/arena/slash.webp')"
+			>
+				<section>
+					<header>
+						<h2 aria-label={victory ? roster[winner.id].name + ' پیروز شد' : 'مکث'}>
+							<img alt="" src={'./art/arena/' + (victory ? 'glory' : 'pause') + '.webp'} />
+						</h2>
+						<div class="fillet">
+							<span>{victory ? roster[winner.id].name : notice || place.name}</span>
+						</div>
+						{#if victory}
+							<div class="tally">
+								{fa(winner.wins)} <i aria-hidden="true"></i><span class="sr-only">به</span>
+								{fa(game.fighters[game.winner === 0 ? 1 : 0].wins)}
+							</div>
+						{/if}
+					</header>
+					<nav aria-label={victory ? 'پایان نبرد' : 'مکث'}>
+						{#each commands as choice, i (i)}
+							<button
+								class={{ focus: index === i }}
+								onfocus={() => aimAt(i)}
+								onpointermove={() => aimAt(i)}
+								onclick={() => option(i)}
+							>
+								{choice}
+							</button>
+						{/each}
+					</nav>
+				</section>
 			</div>
 		{/if}
 	{/if}
@@ -1527,8 +1581,21 @@
 					<strong>{lesson[0]}</strong><span>{lesson[1]}</span>
 				</div>{/each}
 		{:else if moves === 1}
-			{#each picks as id (id)}
+			{#each picks as id, side (id)}
+				{const weapon = $derived(weapons[id])}
 				<h3>{roster[id].name}</h3>
+				<div class="move weapon-move">
+					<strong>
+						{weapon.name}<small>سلاح · <kbd>{binding(side === 0 ? 0 : 1, 'weapon')}</kbd></small>
+					</strong>
+					<span>
+						{weapon.startup <= 12
+							? 'سبک و سریع'
+							: weapon.startup >= 16
+								? 'سنگین و کوبنده'
+								: 'میان‌وزن'} · {fa(weapon.damage)} آسیب. پس از مشت مستقیم یا لگد بزن.
+					</span>
+				</div>
 				{#each roster[id].moves as move, i (move)}
 					<div class="move">
 						<strong>
@@ -1560,7 +1627,7 @@
 			</p>
 			<p>
 				در تمرین، با <bdi>Q</bdi> یا <bdi>View</bdi> رفتار حریف را تغییر بده و با <bdi>⌫</bdi> یا
-				<bdi>B</bdi> مبارزان را به فاصلهٔ نزدیک برگردان.
+				<bdi>L3</bdi> مبارزان را به فاصلهٔ نزدیک برگردان.
 			</p>
 			<p>
 				با کلید <bdi>M</bdi> صدا را قطع و وصل کن. در بخش «صداها» گفت‌وگوهای ضبط‌شده را بشنو. برای جمله‌های
@@ -1569,9 +1636,12 @@
 			</p>
 		{/if}
 		<p>
-			<strong>زمان‌بندی</strong> · لحظه‌ای پیش از برخورد دفاع کن تا ضربه را دفع کنی. با روشن شدن حلقه
-			ضربهٔ ویژه را بزن. برای فن‌های دیگر، جلو یا پایین را هم نگه دار. با پر شدن نوار نیرو می‌توانی ضربهٔ
-			نهایی بزنی.
+			<strong>دفاع</strong> · عقب را نگه دار و برای زیرپا، پایین و عقب را بگیر. برای دفع ضربه، درست پیش
+			از برخورد دکمهٔ دفاع را بزن.
+		</p>
+		<p>
+			<strong>زمان‌بندی</strong> · تا حلقه روشن است دکمهٔ درون آن را بزن یا با فن ویژه حمله را تمام کن.
+			روی صفحهٔ لمسی، دکمهٔ پیشنهادی روشن می‌شود.
 		</p>
 	{/if}
 </dialog>
