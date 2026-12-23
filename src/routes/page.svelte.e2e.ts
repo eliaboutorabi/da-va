@@ -301,3 +301,47 @@ test('review flags survive a refresh and export the speaker, line and pronunciat
 	await expect(page.locator('.marked')).toHaveCount(0);
 	await expect(note).toHaveCount(0);
 });
+
+test('auditioning takes keeps flags separate and only the chosen take plays after a reload', async ({
+	page
+}) => {
+	await page.goto('/?voices=1');
+	const gallery = page.locator('dialog.gallery');
+	const next = gallery.getByRole('button', { name: 'جملهٔ بعدی' });
+	await expect(gallery.locator('.take-nav')).toContainText('۱ از ۱۱');
+	await next.click();
+	await expect(gallery.locator('.line-display')).toContainText('ترس');
+	await gallery.getByRole('button', { name: 'پخش نسخهٔ قبلی' }).click();
+	await gallery.locator('.flag').click();
+	await gallery.locator('.note').fill('قبلی');
+	await gallery.getByRole('button', { name: 'پخش برداشت ۲' }).click();
+	await expect(gallery.locator('.note')).toHaveCount(0);
+	await gallery.getByText('انتخاب برای بازی', { exact: true }).click();
+	await gallery.getByRole('button', { name: 'پخش برداشت ۱' }).click();
+	await expect(gallery.locator('.take-actions span')).toContainText('برداشت ۲');
+	await page.reload();
+	const stream = page.waitForResponse((r) => r.url().endsWith('/audio/fa/zahak/intro-2.mp3'));
+	await next.click();
+	expect((await stream).ok()).toBe(true);
+	await expect(gallery.locator('.take-list .current')).toContainText('برداشت ۲');
+	const href = await gallery.locator('.report a').getAttribute('href');
+	expect(decodeURIComponent(href ?? '')).toContain('انتخاب برای بازی · برداشت ۲');
+	await gallery.locator('.pick').click();
+	await expect(gallery.locator('.take-actions span')).toContainText('برداشت ۱');
+	await gallery.getByRole('button', { name: 'پخش نسخهٔ قبلی' }).click();
+	await expect(gallery.locator('.note')).toHaveValue('قبلی');
+});
+
+test('compare plays only new takes of the current line and stops at the end', async ({ page }) => {
+	const files: string[] = [];
+	page.on('request', (req) => {
+		if (req.url().includes('/audio/fa/')) files.push(req.url().split('/').pop()!);
+	});
+	await page.goto('/?voices=1');
+	await page.locator('.compare').click();
+	await expect(page.locator('.compare')).toContainText('توقف');
+	await expect(page.locator('.compare')).toContainText('مقایسه', { timeout: 10000 });
+	expect(files).toEqual(['rival-1.mp3', 'rival-2.mp3']);
+	await expect(page.locator('.take-list .current')).toHaveText('برداشت ۲');
+	await expect(page.locator('.report a')).toHaveCount(0);
+});

@@ -3,7 +3,7 @@ import { mkdir, writeFile } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
 import type { Plugin } from 'vite';
-import { readNotes, retakes } from '../src/lib/game/voice-review.ts';
+import { readNotes, readPicks, retakes } from '../src/lib/game/voice-review.ts';
 
 // Opt-in handoff from this machine's development build. No server endpoint
 // or local filesystem paths are shipped to the static Pages build.
@@ -35,10 +35,15 @@ async function saveNotes(req: IncomingMessage, res: ServerResponse) {
 		let length = 0;
 		for await (const part of req as AsyncIterable<Buffer>) {
 			length += part.length;
-			if (length > 65536) return res.writeHead(413).end();
+			if (length > 131072) return res.writeHead(413).end();
 			chunks.push(part);
 		}
-		const takes = retakes(readNotes(JSON.parse(Buffer.concat(chunks).toString())));
+		const review: unknown = JSON.parse(Buffer.concat(chunks).toString());
+		// A tab opened before the comparison UI was released sends just the notes.
+		const takes =
+			review && typeof review === 'object' && 'notes' in review
+				? retakes(readNotes(review.notes), readPicks('picks' in review ? review.picks : {}))
+				: retakes(readNotes(review));
 		if (!takes.length) return res.writeHead(400).end();
 		const dir = join(homedir(), '.local', 'share', 'da-va', 'voice-reviews');
 		await mkdir(dir, { recursive: true, mode: 0o700 });

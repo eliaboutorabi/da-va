@@ -1798,7 +1798,9 @@ dialog h3 {
 }
 .gallery {
 	width: min(94vw, 750px);
-	padding: 1.5em;
+	--jade: #93e6ca;
+	padding: 1.15em 1.45em;
+	margin-block: max(2.5dvh, calc(50dvh - 21.5em)) auto;
 }
 .cast-title,
 .voice-row > div {
@@ -1843,12 +1845,12 @@ dialog h3 {
 	grid-template-columns: 1.6fr repeat(4, 1fr);
 	align-items: center;
 	gap: 0.48em;
-	padding: 0.5em 0;
+	padding: 0.33em 0;
 	border-top: 1px solid #b69b693d;
 }
 .voice-row img {
-	width: 2.82em;
-	height: 2.82em;
+	width: 2.5em;
+	height: 2.5em;
 	border: 1px solid #ab8f5a;
 	object-fit: cover;
 	border-radius: 50%;
@@ -1856,9 +1858,7 @@ dialog h3 {
 .voice-row button {
 	font-size: 0.91em;
 }
-.voice-row button:hover,
-.listen-all:hover,
-.voice-row button[aria-pressed='true'] {
+.listen-all:hover {
 	background: var(--gold);
 	color: var(--ink);
 }
@@ -1875,12 +1875,11 @@ dialog h3 {
 	}
 	.gallery {
 		padding: 1em 0.78em;
-	}
-	.cast-title h2 {
-		font-size: 1.57em;
+		font-size: clamp(14px, 4vw, 16px);
+		margin-block: 2.5dvh auto;
 	}
 	.gallery .close {
-		top: 1em;
+		top: 0.76em;
 		right: 0.7em;
 	}
 	.line-display {
@@ -1895,10 +1894,8 @@ dialog h3 {
 	}
 	.voice-row button {
 		font-size: 0.82em;
-		min-height: 3.6em;
+		min-height: 3.4em;
 	}
-}
-@media (max-width: 620px) {
 	.cast-title h2 {
 		font-size: clamp(17px, 5.4vw, 22px);
 		white-space: nowrap;
@@ -1908,9 +1905,6 @@ dialog h3 {
 		min-width: 0;
 		padding: 0.3em 0.6em;
 		white-space: nowrap;
-	}
-	.gallery .close {
-		top: 0.76em;
 	}
 }
 .review {
@@ -1937,6 +1931,9 @@ dialog h3 {
 }
 .replay,
 .flag,
+.pick,
+.compare,
+.take-list button,
 .report button,
 .report a {
 	color: var(--gold);
@@ -1957,6 +1954,15 @@ dialog h3 {
 	height: 2.6em;
 	padding: 0;
 }
+.voice-row button.revised {
+	border-color: #b69b6988;
+	background: #b69b690e;
+}
+.voice-row button.chosen {
+	color: var(--jade);
+	background: #123c3377;
+	border-color: #93e6ca80;
+}
 .flag[aria-pressed='true'],
 .voice-row button.marked {
 	color: #ffaf86;
@@ -1970,10 +1976,10 @@ dialog h3 {
 	border-color: var(--gold);
 	box-shadow: inset 0 -2px 0 var(--gold);
 }
-.voice-row button.marked[aria-pressed='true'] {
-	transition: none;
-	color: #2d140d;
-	background: #ffaf86;
+.voice-row button:hover,
+.voice-row button[aria-pressed='true'] {
+	color: var(--ink);
+	background: var(--gold);
 }
 .note {
 	margin-top: 0.5em;
@@ -2037,15 +2043,141 @@ dialog h3 {
 		outline: 1px solid var(--gold);
 	}
 }
-@media (max-height: 680px) and (min-width: 621px) {
+.take-nav,
+.take-list,
+.take-actions {
+	display: flex;
+	align-items: center;
+	gap: 0.5em;
+}
+.take-nav {
+	justify-content: center;
+	color: var(--gold);
+	font-size: 0.86em;
+	border-bottom: 1px solid #b69b693d;
+	margin-block: -0.45em 0.7em;
+	padding-block: 0.05em 0.25em;
+}
+.take-nav button {
+	color: inherit;
+	padding: 0.45em 0.75em;
+}
+.take-nav button:hover {
+	background: #f4d0971a;
+}
+.take-nav svg {
+	width: 1.35em;
+	height: 1.35em;
+}
+.take-list {
+	margin-block: 0.62em;
+}
+.take-list button {
+	flex: 1;
+	color: var(--paper);
+	background: #ffffff05;
+}
+.take-list button:first-child {
+	color: #c3bdba;
+}
+.take-list button:hover,
+.pick:hover,
+.compare:hover,
+.report button:hover {
+	border-color: var(--gold);
+}
+.take-list button.current {
+	background: var(--gold);
+	border-color: var(--gold);
+	color: #291909;
+}
+.take-list button.marked svg:last-child {
+	fill: #f7a87e;
+	color: #983714;
+}
+.take-actions {
+	justify-content: flex-end;
+	margin-top: 0.5em;
+}
+.take-actions span {
+	margin-left: auto;
+	color: #d5c09d;
+	font-size: 0.86em;
+}
+.pick {
+	color: var(--jade);
+	border-color: #93e6ca80;
+}
+.pick[aria-pressed='true'] {
+	background: #123c33;
+}
+@media (min-width: 621px) {
+	.review {
+		position: relative;
+	}
+	.take-nav {
+		position: absolute;
+		left: 34%;
+		width: 32%;
+		top: 0.94em;
+		border: none;
+		padding: 0;
+		margin: 0;
+	}
+	.take-nav button {
+		padding-inline: 0.4em;
+	}
+	.listen-line .line-display {
+		max-width: calc(38% - 3.1em);
+	}
+	.compare {
+		margin-right: auto;
+		min-width: 7em;
+	}
+	.take-list button:first-child {
+		flex: 0.7;
+	}
+}
+@media (max-height: 700px) and (min-width: 621px) {
 	.gallery {
-		padding: 1em 1.5em;
+		padding: 0.9em 1.45em;
 	}
 	.gallery .voice-row {
-		padding-block: 0.24em;
+		padding-block: 0.21em;
 	}
-	.gallery .voice-row img {
-		width: 2.4em;
-		height: 2.4em;
+	.voice-row img {
+		width: 2.3em;
+		height: 2.3em;
+	}
+}
+@media (max-width: 620px) {
+	.review .take-list button {
+		min-width: 0;
+		padding-inline: 0.12em;
+	}
+	.take-list,
+	.take-actions {
+		gap: 0.32em;
+	}
+	.take-list button {
+		flex-direction: column;
+		gap: 0.15em;
+		position: relative;
+	}
+	.take-list button.marked svg:last-child {
+		position: absolute;
+		top: 0.4em;
+		left: 0.3em;
+	}
+	.take-actions span {
+		font-size: 0.79em;
+		line-height: 1.6;
+	}
+	.pick svg,
+	.compare svg {
+		display: none;
+	}
+	.voice-row button.chosen {
+		box-shadow: inset 0 -2px 0 #93e6ca;
 	}
 }

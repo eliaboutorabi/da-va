@@ -6,6 +6,9 @@
 		Volume2,
 		VolumeX,
 		AudioLines,
+		Check,
+		Headphones,
+		Layers,
 		Flag,
 		Copy,
 		Download,
@@ -27,16 +30,24 @@
 		LayoutGrid,
 		BookOpen
 	} from '@lucide/svelte';
-	import { GameAudio, hasRecording } from '../lib/audio';
+	import { GameAudio, hasRecording, variants } from '../lib/audio';
 	import {
+		defaultVariant,
 		lineNames,
 		lines,
+		noteKey,
+		picksKey,
 		readNotes,
+		readPicks,
 		reviewKey,
 		storageKey,
 		maxNote,
 		report,
-		type Notes
+		variantNames,
+		type Notes,
+		type Picks,
+		type Take,
+		type Variant
 	} from '../lib/game/voice-review';
 	import {
 		createMatch,
@@ -118,34 +129,70 @@
 	const audio = new GameAudio();
 	const cast = ids.filter((id) => lines.some((line) => hasRecording(id, line)));
 	const playlist = cast.flatMap((id) =>
-		lines.filter((line) => hasRecording(id, line)).map((line) => ({ id, line }))
+		lines
+			.filter((line) => hasRecording(id, line))
+			.map((line) => ({ id, line, takes: variants(id, line) }))
 	);
+	const revised = playlist.flatMap((clip, i) => (clip.takes.length > 1 ? [i] : []));
 	let playing = $state<number | null>(null);
-	let selected = $state(0);
+	let selected = $state(revised[0] ?? 0);
 	let selectedTake = $derived(playlist[selected]);
-	let key = $derived(reviewKey(selectedTake));
+	let position = $derived(revised.indexOf(selected));
+	let voicePicks = $state<Picks>({});
+	let lineKey = $derived(reviewKey(selectedTake));
+	function gameTake(take: Take) {
+		return voicePicks[reviewKey(take)] ?? defaultVariant(take);
+	}
+	let preferred = $derived(gameTake(selectedTake));
+	let audition = $state<Variant | undefined>();
+	let variant = $derived(audition ?? preferred);
+	let key = $derived(noteKey(selectedTake, variant));
 	let notes = $state<Notes>({});
 	let count = $derived(Object.keys(notes).length);
-	let summary = $derived(report(notes));
+	let choices = $derived(Object.keys(voicePicks).length);
+	let summary = $derived(report(notes, voicePicks));
 	let flagged = $derived(notes[key] !== undefined);
 	let feedback = $state('');
 	let persistent = $state(true);
 	let saving = $state(false);
 	let localReview = $state(false);
-	function updateReview(value?: string) {
-		if (value === undefined) delete notes[key];
-		else notes[key] = value;
+	function loadReview(storage: string | null = null) {
 		feedback = '';
 		try {
-			localStorage.setItem(storageKey, JSON.stringify(notes));
+			if (!storage || storage === storageKey)
+				notes = readNotes(JSON.parse(localStorage.getItem(storageKey) ?? '{}'));
+			if (!storage || storage === picksKey) {
+				voicePicks = readPicks(JSON.parse(localStorage.getItem(picksKey) ?? '{}'));
+				audio.setPicks(voicePicks);
+			}
+		} catch {
+			persistent = false;
+		}
+	}
+	function persistReview(storage: string, value: Notes | Picks) {
+		feedback = '';
+		try {
+			localStorage.setItem(storage, JSON.stringify(value));
 			persistent = true;
 		} catch {
 			persistent = false;
 		}
 	}
+	function updateReview(value?: string) {
+		if (value === undefined) delete notes[key];
+		else notes[key] = value;
+		persistReview(storageKey, notes);
+	}
+	function chooseTake() {
+		hold();
+		if (voicePicks[lineKey] === variant) delete voicePicks[lineKey];
+		else voicePicks[lineKey] = variant;
+		audio.setPicks(voicePicks);
+		persistReview(picksKey, voicePicks);
+	}
 	function hold() {
 		// Keep the current line selected when the listener starts typing.
-		if (continuous) stopPreview();
+		if (sequence) stopPreview();
 	}
 	async function sendReview(toProject: boolean) {
 		hold();
@@ -156,7 +203,7 @@
 				const response = await fetch('/__dava_voice_review', {
 					method: 'POST',
 					headers: { 'Content-Type': 'application/json' },
-					body: JSON.stringify(notes)
+					body: JSON.stringify({ notes, picks: voicePicks })
 				});
 				if (response.status !== 201) throw new Error('Local save failed');
 			} else await navigator.clipboard.writeText(snapshot);
@@ -170,37 +217,54 @@
 			saving = false;
 		}
 	}
-	let continuous = $state(false);
+	let sequence = $state<'all' | 'compare' | null>(null);
 	let failed = $state(false);
 	let previewSession = 0;
 	function stopPreview() {
 		previewSession++;
 		audio.stopPreview();
 		playing = null;
-		continuous = false;
+		sequence = null;
 		failed = false;
 	}
-	async function listen(index: number, all = false) {
-		const stop = all ? continuous : index === playing;
+	function advance(direction: number) {
+		const from = position < 0 && direction === -1 ? 0 : position;
+		const i = (from + direction + revised.length) % revised.length;
+		void listen(revised[i]);
+	}
+	async function listen(
+		index: number,
+		mode: Variant | 'all' | 'compare' = gameTake(playlist[index])
+	) {
+		const stop =
+			typeof mode === 'string' ? sequence === mode : index === playing && mode === variant;
 		stopPreview();
 		if (stop) return;
 		if (muted) sound();
 		const session = previewSession;
-		continuous = all;
-		for (let i = index; i < playlist.length; i++) {
+		sequence = typeof mode === 'string' ? mode : null;
+		const queue =
+			mode === 'all'
+				? playlist.map((clip, i) => ({ i, v: gameTake(clip) }))
+				: (mode === 'compare' ? playlist[index].takes.slice(1) : [mode]).map((v) => ({
+						i: index,
+						v
+					}));
+		for (const { i, v } of queue) {
 			playing = i;
 			selected = i;
+			audition = v;
 			const { id, line } = playlist[i];
-			const played = await audio.preview(id, line);
+			const played = await audio.preview(id, line, v);
 			if (session !== previewSession) return;
 			if (!played) failed = true;
-			if (!played || !all) break;
+			if (!played || !sequence) break;
 			// Give the listener a beat to mark the line that just ended.
 			await new Promise((resolve) => setTimeout(resolve, 380));
 			if (session !== previewSession) return;
 		}
 		playing = null;
-		continuous = false;
+		sequence = null;
 	}
 	const input = new Input();
 	let picks = $state<[FighterId, FighterId]>(['rostam', 'zahak']);
@@ -389,7 +453,7 @@
 		if (guide) {
 			if (moves === 3) {
 				if (['back', 'menu', 'guide'].includes(cmd)) close();
-				else if (cmd === 'accept') void listen(0, true);
+				else if (cmd === 'accept') void listen(0, 'all');
 				return;
 			}
 			if (['back', 'guide', 'accept', 'menu'].includes(cmd)) close();
@@ -522,11 +586,7 @@
 	onMount(() => {
 		localReview =
 			import.meta.env.DEV && ['localhost', '127.0.0.1', '[::1]'].includes(location.hostname);
-		try {
-			notes = readNotes(JSON.parse(localStorage.getItem(storageKey) ?? '{}'));
-		} catch {
-			persistent = false;
-		}
+		loadReview();
 		if (new URLSearchParams(location.search).has('voices')) voices();
 		let raf = 0;
 		function frame(now: number) {
@@ -575,6 +635,9 @@
 	/>
 </svelte:head>
 <svelte:window
+	onstorage={(event: StorageEvent) => {
+		if (!event.key || event.key === storageKey || event.key === picksKey) loadReview(event.key);
+	}}
 	onkeydown={keydown}
 	onkeyup={(e: KeyboardEvent) => input.key(e.code, false)}
 	onblur={() => pause()}
@@ -912,19 +975,72 @@
 	{#if moves === 3}
 		<div class="cast-title">
 			<h2>صدای مبارزان</h2>
-			<button class="listen-all" onclick={() => void listen(0, true)}>
-				{#if continuous}<Square />توقف{:else}<Play />پخش همه{/if}
+			<button class="listen-all" onclick={() => void listen(0, 'all')}>
+				{#if sequence === 'all'}<Square />توقف{:else}<Play />پخش همه{/if}
 			</button>
 		</div>
 		<div class="review">
+			{#if revised.length}
+				<div class="take-nav">
+					<button aria-label="جملهٔ قبلی" onclick={() => advance(-1)}><ChevronRight /></button>
+					{#if position >= 0}
+						<span>بازخوانی‌ها · {fa(position + 1)} از {fa(revised.length)}</span>
+					{:else}
+						<button onclick={() => advance(1)}>شنیدن بازخوانی‌ها</button>
+					{/if}
+					<button aria-label="جملهٔ بعدی" onclick={() => advance(1)}><ChevronLeft /></button>
+				</div>
+			{/if}
 			<div class="listen-line">
-				<button class="replay" aria-label="پخش دوباره" onclick={() => void listen(selected)}>
+				<button
+					class="replay"
+					aria-label="پخش دوباره"
+					onclick={() => void listen(selected, variant)}
+				>
 					{#if playing === selected}<Square />{:else}<RotateCw />{/if}
 				</button>
 				<div class="line-display" aria-live="polite">
 					<strong>{roster[selectedTake.id].name} · {lineNames[selectedTake.line]}</strong>
 					«{dialogue[selectedTake.id][selectedTake.line]}»
 				</div>
+				{#if position >= 0}
+					<button class="compare" onclick={() => void listen(selected, 'compare')}>
+						{#if sequence === 'compare'}<Square />توقف{:else}<Headphones />مقایسه{/if}
+					</button>
+				{/if}
+			</div>
+			{#if position >= 0}
+				<div class="take-list">
+					{#each selectedTake.takes as v (v)}
+						<button
+							class={{
+								current: v === variant,
+								marked: notes[noteKey(selectedTake, v)] !== undefined
+							}}
+							aria-label={v ? 'پخش ' + variantNames[v] : 'پخش نسخهٔ قبلی'}
+							aria-pressed={playing === selected && v === variant}
+							aria-current={v === variant}
+							onclick={() => void listen(selected, v)}
+						>
+							{#if playing === selected && v === variant}<AudioLines />{:else}<Play />{/if}
+							{variantNames[v]}
+							{#if notes[noteKey(selectedTake, v)] !== undefined}<Flag />{/if}
+						</button>
+					{/each}
+				</div>
+			{/if}
+			<div class="take-actions">
+				{#if position >= 0}
+					<span>در بازی · {variantNames[preferred]}</span>
+					<button
+						class="pick"
+						aria-pressed={voicePicks[lineKey] === variant}
+						onclick={chooseTake}
+						title={voicePicks[lineKey] === variant ? 'بازگشت به پیش‌فرض' : variantNames[variant]}
+					>
+						<Check />{voicePicks[lineKey] === variant ? 'لغو انتخاب' : 'انتخاب برای بازی'}
+					</button>
+				{/if}
 				<button
 					class="flag"
 					aria-pressed={flagged}
@@ -957,10 +1073,16 @@
 					{const index = $derived(
 						playlist.findIndex((clip) => clip.id === id && clip.line === line)
 					)}
+					{const hasNote = $derived(
+						playlist[index]?.takes.some((v) => notes[noteKey({ id, line }, v)] !== undefined)
+					)}
+					{const chosen = $derived(voicePicks[reviewKey({ id, line })] !== undefined)}
 					<button
 						disabled={index < 0}
 						class={{
-							marked: notes[reviewKey({ id, line })] !== undefined,
+							marked: hasNote && !chosen,
+							chosen,
+							revised: revised.includes(index),
 							selected: selected === index
 						}}
 						aria-label={lineNames[line] + ' ' + roster[id].name}
@@ -968,16 +1090,16 @@
 						title={dialogue[id][line]}
 						onclick={() => void listen(index)}
 					>
-						{#if notes[reviewKey({ id, line })] !== undefined}<Flag
-							/>{:else if playing === index}<AudioLines />{:else}<Play />{/if}
+						{#if playing === index}<AudioLines />{:else if chosen}<Check />{:else if hasNote}<Flag
+							/>{:else if revised.includes(index)}<Layers />{:else}<Play />{/if}
 						{lineNames[line]}
 					</button>
 				{/each}
 			</div>
 		{/each}
 		<div class="report">
-			{#if count}
-				<span>بازخوانی ({fa(count)})</span>
+			{#if count || choices}
+				<span>{fa(choices)} انتخاب · {fa(count)} علامت</span>
 				{#if localReview}
 					<button disabled={saving} onclick={() => void sendReview(true)}>
 						<Save /> ثبت در رایانه
@@ -993,15 +1115,15 @@
 					<Download />
 				</a>
 			{:else}
-				<span>هر جمله را بشنو و اگر ایرادی داشت، «نیاز به اصلاح» را بزن.</span>
+				<span>با «مقایسه» برداشت‌های تازه را پشت سر هم بشنو و یکی را برای بازی انتخاب کن.</span>
 			{/if}
 		</div>
 		<small class="save-status" role="status">
 			{feedback ||
 				(!persistent
-					? 'یادداشت‌ها در این مرورگر ذخیره نمی‌شوند.'
-					: count
-						? 'علامت‌ها در این مرورگر ذخیره می‌شوند.'
+					? 'انتخاب‌ها و یادداشت‌ها در این مرورگر ذخیره نمی‌شوند.'
+					: count || choices
+						? 'انتخاب‌ها و یادداشت‌ها در این مرورگر ذخیره می‌شوند.'
 						: '')}
 		</small>
 	{:else}

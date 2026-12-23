@@ -1,6 +1,13 @@
 import { FIRST_INTRO_FRAMES, FPS } from './game/combat';
 import { dialogue, openingLine } from './game/dialogue';
 import type { Action, EventKind, FighterId, Match } from './game/types';
+import {
+	defaultVariant,
+	reviewKey,
+	takeNumbers,
+	type Picks,
+	type Variant
+} from './game/voice-review';
 
 export type Line = keyof (typeof dialogue)[FighterId];
 type Recording = { buffer: AudioBuffer; jaw: Float32Array };
@@ -18,9 +25,13 @@ type ActiveLine = {
 const recorded = new Set(
 	Object.keys(import.meta.glob('/static/audio/fa/*/*.mp3', { query: '?url' }))
 );
-const pathFor = (id: FighterId, kind: Line) => '/audio/fa/' + id + '/' + kind + '.mp3';
-export const hasRecording = (id: FighterId, kind: Line) =>
-	recorded.has('/static' + pathFor(id, kind));
+const pathFor = (id: FighterId, kind: Line, variant: Variant) =>
+	'/audio/fa/' + id + '/' + kind + (variant ? '-' + variant : '') + '.mp3';
+export const hasRecording = (id: FighterId, kind: Line, variant: Variant = 0) =>
+	recorded.has('/static' + pathFor(id, kind, variant));
+export function variants(id: FighterId, kind: Line): Variant[] {
+	return takeNumbers({ id, line: kind }).filter((v) => hasRecording(id, kind, v));
+}
 
 // Vowel energy drives the jaw. Smooth on both sides of each frame, so the
 // mouth anticipates each syllable slightly. Cache this once per decoded line.
@@ -206,6 +217,8 @@ export class GameAudio {
 	private line?: ActiveLine;
 	private opponents?: readonly [FighterId, FighterId];
 	private voices = new Map<string, Promise<Recording | undefined>>();
+	private picks: Picks = {};
+	private prepared = new Map<string, Promise<Recording | undefined>>();
 	private sample?: { source?: AudioBufferSourceNode };
 	private match?: Match;
 	private phase?: Match['phase'];
@@ -265,6 +278,10 @@ export class GameAudio {
 		if (this.context.state !== 'running') void this.context.resume().catch(() => {});
 	}
 
+	setPicks(picks: Picks) {
+		this.picks = picks;
+	}
+
 	/** Warm only the chosen fighters. Intro clips have first priority on a cold launch. */
 	prepare(a: FighterId, b: FighterId) {
 		if (this.abort.signal.aborted) return;
@@ -276,6 +293,7 @@ export class GameAudio {
 		this.fighting = false;
 		this.updateScore();
 		this.unlock();
+		this.prepared.clear();
 		// Some engines enumerate the local voices asynchronously on first use.
 		if (typeof speechSynthesis !== 'undefined') speechSynthesis.getVoices();
 		const ctx = this.context;
@@ -283,17 +301,34 @@ export class GameAudio {
 		const opening = openingLine(a, b);
 		for (const line of [opening, 'super', 'win'] as const) {
 			for (const id of [a, b]) {
-				void this.warm(id, line, ctx);
+				const clip = this.warm(id, line, ctx);
+				if (clip) this.prepared.set(reviewKey({ id, line }), clip);
 			}
 		}
-		return this.voices.get(pathFor(a, opening));
+		return this.prepared.get(reviewKey({ id: a, line: opening }));
 	}
 
-	private warm(id: FighterId, kind: Line, ctx: AudioContext) {
-		const path = pathFor(id, kind);
-		if (hasRecording(id, kind) && !this.voices.has(path))
-			this.voices.set(path, this.voiceBuffer(path, ctx));
-		return this.voices.get(path);
+	private warm(id: FighterId, kind: Line, ctx: AudioContext, requested?: Variant) {
+		// An explicit audition must never silently present another recording
+		// under the requested label.
+		if (requested !== undefined) return this.cachedVoice(id, kind, ctx, requested);
+		const take = { id, line: kind };
+		const pick = this.picks[reviewKey(take)];
+		const variant =
+			pick !== undefined && variants(id, kind).includes(pick) ? pick : defaultVariant(take);
+		const clip = this.cachedVoice(id, kind, ctx, variant);
+		if (variant === 0) return clip;
+		// Fall back to the original in a match, keeping failures out of the cache.
+		const original = () => this.cachedVoice(id, kind, ctx, 0);
+		return clip ? clip.then((recording) => recording ?? original()) : original();
+	}
+
+	private cachedVoice(id: FighterId, kind: Line, ctx: AudioContext, variant: Variant) {
+		if (this.abort.signal.aborted || !hasRecording(id, kind, variant)) return;
+		const path = pathFor(id, kind, variant);
+		const clip = this.voices.get(path) ?? this.voiceBuffer(path, ctx);
+		this.voices.set(path, clip);
+		return clip;
 	}
 
 	stopPreview() {
@@ -304,14 +339,14 @@ export class GameAudio {
 	}
 
 	/** The voice gallery auditions the same files as the game without triggering match events. */
-	async preview(id: FighterId, kind: Line) {
+	async preview(id: FighterId, kind: Line, variant?: Variant) {
 		this.stopPreview();
 		this.unlock();
 		const ctx = this.context;
 		if (!ctx || this.muted || document.hidden || this.scene !== 'menu') return false;
 		const sample: { source?: AudioBufferSourceNode } = {};
 		this.sample = sample;
-		const recording = await this.warm(id, kind, ctx);
+		const recording = await this.warm(id, kind, ctx, variant);
 		if (this.sample !== sample || !this.master) return false;
 		if (!recording) {
 			this.sample = undefined;
@@ -420,7 +455,7 @@ export class GameAudio {
 		this.line = current;
 		this.onLine?.(id, kind);
 		if (this.muted || typeof document === 'undefined' || document.hidden) return;
-		const clip = this.voices.get(pathFor(id, kind));
+		const clip = this.prepared.get(reviewKey({ id, line: kind }));
 		if (!clip) {
 			this.speakLocal(current);
 			return;
@@ -916,6 +951,7 @@ export class GameAudio {
 		this.stopPreview();
 		this.clearLine();
 		this.abort.abort();
+		this.prepared.clear();
 		this.voices.clear();
 		this.bed = undefined;
 		this.match = undefined;

@@ -7,17 +7,63 @@ export type Line = keyof typeof lineNames;
 export type Take = { id: FighterId; line: Line };
 export const lines = Object.keys(lineNames) as Line[];
 export const reviewKey = ({ id, line }: Take) => `${id}/${line}` as const;
-export type Notes = Partial<Record<ReturnType<typeof reviewKey>, string>>;
+type Key = ReturnType<typeof reviewKey>;
+export type Variant = 0 | 1 | 2 | 3;
+export type Picks = Partial<Record<Key, Variant>>;
+export const picksKey = 'dava:voice-picks:1';
 export const storageKey = 'dava:voice-review:1';
 export const maxNote = 320;
+export const variantNames = ['قبلی', 'برداشت ۱', 'برداشت ۲', 'برداشت ۳'] as const;
+
+// 0 always means the original file. Keep take numbers stable for saved
+// preferences and editorial notes, even if the release choice changes.
+const editions: Partial<Record<Key, { count: Variant; release: Variant }>> = {
+	'rostam/rival': { count: 2, release: 1 },
+	'zahak/intro': { count: 2, release: 1 },
+	'zahak/rival': { count: 3, release: 2 },
+	'zahak/win': { count: 2, release: 1 },
+	'ibn-sina/intro': { count: 2, release: 1 },
+	'ibn-sina/rival': { count: 2, release: 1 },
+	'anahita/intro': { count: 2, release: 1 },
+	'div-e-sepid/super': { count: 3, release: 3 },
+	'div-e-sepid/win': { count: 2, release: 2 },
+	'sudabeh/super': { count: 3, release: 1 },
+	'sudabeh/win': { count: 3, release: 1 }
+};
+export const defaultVariant = (take: Take): Variant => editions[reviewKey(take)]?.release ?? 0;
+export function takeNumbers(take: Take) {
+	return ([0, 1, 2, 3] as const).slice(0, 1 + (editions[reviewKey(take)]?.count ?? 0));
+}
+
+// Original notes keep the old key. A complaint about an earlier take should
+// never look like a complaint about its replacement.
+export function noteKey(take: Take, variant: Variant) {
+	const key = reviewKey(take);
+	return variant === 0 ? key : (`${key}-${variant}` as const);
+}
+export type Notes = Partial<Record<ReturnType<typeof noteKey>, string>>;
+const allLines = ids.flatMap((id) => lines.map((line) => ({ id, line })));
+
+export function readPicks(value: unknown): Picks {
+	const picks: Picks = {};
+	if (!value || typeof value !== 'object') return picks;
+	for (const take of allLines) {
+		const key = reviewKey(take);
+		const pick = (value as Picks)[key];
+		const valid = takeNumbers(take);
+		if (Object.hasOwn(value, key) && valid.length > 1 && pick !== undefined && valid.includes(pick))
+			picks[key] = pick;
+	}
+	return picks;
+}
 
 // An empty note is a deliberate flag. Never infer approval from missing data.
 export function readNotes(value: unknown): Notes {
 	const notes: Notes = {};
 	if (!value || typeof value !== 'object') return notes;
-	for (const id of ids) {
-		for (const line of lines) {
-			const key = reviewKey({ id, line });
+	for (const take of allLines) {
+		for (const variant of takeNumbers(take)) {
+			const key = noteKey(take, variant);
 			const note = (value as Notes)[key];
 			if (Object.hasOwn(value, key) && typeof note === 'string')
 				notes[key] = note.slice(0, maxNote);
@@ -26,31 +72,39 @@ export function readNotes(value: unknown): Notes {
 	return notes;
 }
 
-export function retakes(notes: Notes) {
-	return ids.flatMap((id) =>
-		lines.flatMap((line) => {
-			const key = reviewKey({ id, line });
-			const note = notes[key];
-			return note === undefined
-				? []
-				: [
-						{
-							key,
-							name: roster[id].name,
-							kind: lineNames[line],
-							text: dialogue[id][line],
-							note: note.trim()
-						}
-					];
-		})
-	);
+export function retakes(notes: Notes, picks: Picks = {}) {
+	return allLines.flatMap((take) => {
+		const { id, line } = take;
+		const key = reviewKey(take);
+		return takeNumbers(take).flatMap((variant) => {
+			const note = notes[noteKey(take, variant)];
+			const chosen = picks[key] === variant;
+			if (note === undefined && !chosen) return [];
+			return [
+				{
+					key,
+					name: roster[id].name,
+					kind: lineNames[line],
+					text: dialogue[id][line],
+					...(variant || chosen ? { variant } : {}),
+					...(chosen ? { chosen: true } : {}),
+					...(note === undefined ? {} : { note: note.trim() })
+				}
+			];
+		});
+	});
 }
 
-export function report(notes: Notes) {
-	return retakes(notes)
-		.map(
-			({ key, name, kind, text, note }) =>
-				`${name} · ${kind} (${key})\n«${text}»` + (note ? '\n' + note : '')
-		)
+export function report(notes: Notes, picks: Picks = {}) {
+	return retakes(notes, picks)
+		.map(({ key, name, kind, text, variant, chosen, note }) => {
+			const label = editions[key] ? ' · ' + variantNames[variant ?? 0] : '';
+			const decision = [chosen && 'انتخاب برای بازی', note !== undefined && 'نیاز به اصلاح']
+				.filter(Boolean)
+				.join(' · ');
+			return [`${name} · ${kind} (${key})`, `«${text}»`, note, decision + label]
+				.filter(Boolean)
+				.join('\n');
+		})
 		.join('\n\n');
 }

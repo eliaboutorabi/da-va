@@ -1,7 +1,8 @@
 import { afterEach, expect, test, vi } from 'vitest';
-import { GameAudio, hasRecording, jawTrack } from './audio';
+import { GameAudio, hasRecording, jawTrack, variants } from './audio';
 import { createMatch, FIRST_INTRO_FRAMES } from './game/combat';
 import { dialogue } from './game/dialogue';
+import { defaultVariant, takeNumbers } from './game/voice-review';
 
 afterEach(() => {
 	vi.unstubAllGlobals();
@@ -12,8 +13,127 @@ test('the six recorded fighters have a complete set of four takes', () => {
 	for (const id of ['rostam', 'zahak', 'ibn-sina', 'div-e-sepid', 'anahita', 'sudabeh'] as const) {
 		for (const line of ['intro', 'rival', 'super', 'win'] as const) {
 			expect(hasRecording(id, line), id + ' ' + line).toBe(true);
+			expect(variants(id, line)).toEqual(takeNumbers({ id, line }));
+			expect(variants(id, line)).toContain(defaultVariant({ id, line }));
 		}
 	}
+});
+
+// Carry the requested URL through decoding so assertions cover the recording
+// actually started by the mixer, even when several takes are already cached.
+function recordings(unavailable?: string) {
+	const requests: string[] = [];
+	const played: string[] = [];
+	vi.stubGlobal('document', new EventTarget());
+	vi.stubGlobal('fetch', (url: string) => {
+		if (url.includes('/fa/')) requests.push(url);
+		return { ok: url !== unavailable, arrayBuffer: () => url };
+	});
+	const connect = (target: unknown) => target;
+	vi.stubGlobal(
+		'AudioContext',
+		class {
+			state = 'running';
+			currentTime = 0;
+			createGain = () => ({
+				gain: { setTargetAtTime() {}, setValueAtTime() {}, linearRampToValueAtTime() {} },
+				connect
+			});
+			createDynamicsCompressor = () => ({
+				threshold: {},
+				knee: {},
+				ratio: {},
+				attack: {},
+				release: {},
+				connect
+			});
+			createStereoPanner = () => ({ pan: {}, connect });
+			decodeAudioData = (url: string) => ({
+				url,
+				duration: 1,
+				sampleRate: 60,
+				getChannelData: () => new Float32Array(60)
+			});
+			createBufferSource = () => ({
+				connect,
+				playbackRate: {},
+				buffer: { url: '' },
+				onended: () => {},
+				start() {
+					if (this.buffer.url.includes('/fa/')) {
+						played.push(this.buffer.url);
+						queueMicrotask(this.onended);
+					}
+				},
+				stop() {}
+			});
+			close() {}
+		}
+	);
+	return { audio: new GameAudio(), requests, played };
+}
+
+test('a match warms one chosen take per cue and shares the preview cache', async () => {
+	const { audio, requests, played } = recordings();
+	const original = './audio/fa/rostam/rival.mp3';
+	const chosen = './audio/fa/rostam/rival-1.mp3';
+	expect(variants('rostam', 'rival')).toContain(1);
+	audio.setPicks({ 'rostam/rival': 1 });
+	await audio.prepare('rostam', 'div-e-sepid');
+	expect(requests).toHaveLength(6);
+	expect(requests[0]).toBe(chosen);
+	expect(requests).not.toContain(original);
+	await audio.preview('rostam', 'rival', 0);
+	await audio.preview('rostam', 'rival');
+	audio.setScene('fight');
+	audio.motion(createMatch('rostam', 'div-e-sepid'));
+	await Promise.resolve();
+	expect(played).toEqual([original, chosen, chosen]);
+	audio.setPicks({ 'rostam/rival': 0 });
+	await audio.prepare('rostam', 'div-e-sepid');
+	audio.motion(createMatch('rostam', 'div-e-sepid'));
+	await Promise.resolve();
+	expect(played.at(-1)).toBe(original);
+	expect(requests).toHaveLength(7);
+	audio.dispose();
+});
+
+test('switching takes interrupts an in-flight audition before playback', async () => {
+	const { audio, played } = recordings();
+	const original = audio.preview('rostam', 'rival', 0);
+	const replacement = audio.preview('rostam', 'rival', 1);
+	expect(await original).toBe(false);
+	expect(await replacement).toBe(true);
+	expect(played).toEqual(['./audio/fa/rostam/rival-1.mp3']);
+	audio.dispose();
+});
+
+test('a failed alternative falls back for a match but never for an explicit audition', async () => {
+	const { audio, played } = recordings('./audio/fa/rostam/rival-1.mp3');
+	audio.setPicks({ 'rostam/rival': 1 });
+	await audio.prepare('rostam', 'div-e-sepid');
+	expect(await audio.preview('rostam', 'rival', 1)).toBe(false);
+	audio.setScene('fight');
+	audio.motion(createMatch('rostam', 'div-e-sepid'));
+	await Promise.resolve();
+	expect(played).toEqual(['./audio/fa/rostam/rival.mp3']);
+	audio.dispose();
+});
+
+test('the release take is used until the listener explicitly chooses the original', async () => {
+	const { audio, played } = recordings();
+	const variant = defaultVariant({ id: 'rostam', line: 'rival' });
+	const original = './audio/fa/rostam/rival.mp3';
+	await audio.preview('rostam', 'rival');
+	audio.setPicks({ 'rostam/rival': 0, 'rostam/intro': 3 });
+	await audio.preview('rostam', 'rival');
+	await audio.preview('rostam', 'intro');
+	expect(played).toEqual([
+		variant ? `./audio/fa/rostam/rival-${variant}.mp3` : original,
+		original,
+		'./audio/fa/rostam/intro.mp3'
+	]);
+	audio.dispose();
 });
 
 test('jaw follows a voiced phrase, stays bounded and returns to rest during silence', () => {
