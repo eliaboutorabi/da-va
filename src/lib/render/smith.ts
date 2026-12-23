@@ -43,7 +43,7 @@ const SKIN = palettes.kaveh.skin,
 	PANTS = '#2b2430';
 
 const HAIR = ['#464149', '#5d575f', '#777478', '#37323b'];
-const BEARD = ['#27232a', '#423d42', '#59545a', '#353038'];
+const BEARD = ['#37323b', '#574f51', '#867f7a', '#474248'];
 
 // ---------------------------------------------------------------- tools
 
@@ -476,7 +476,7 @@ function weathered(): Visage {
 			[0, -5.6, 1.6, 0.4, dusk, 0.5],
 			[0, -8.75, 2.9, 0.3, dark, 0.7],
 			[2.4, -7.2, 2.2, 0.8, BEARD[0], 0.6],
-			[0, -13, 6, 2.4, BEARD[0], 0.9],
+			[0, -14.8, 6, 1.9, BEARD[0], 0.8],
 			[8, -9.6, 2.8, 2.8, BEARD[0], 0.85],
 			[10.4, -3.5, 1.5, 4.6, BEARD[0], 0.8]
 		],
@@ -590,27 +590,6 @@ function mouth(b: Sculpt, f: Visage) {
 	);
 }
 
-/** A tight ringlet lying on a surface: a single curl, rising as it winds. */
-function ringlet(
-	b: Sculpt,
-	color: string,
-	place: (dx: number, dy: number, lift: number) => V3,
-	size: number,
-	seed: number
-) {
-	const spin = seed % 2 ? 1 : -1;
-	const path: Knot[] = [];
-	for (let k = 0; k < 7; k++) {
-		const q = seed * 2.4 + k * 0.78 * spin,
-			r = size * (1 - k / 8);
-		path.push([
-			...place(r * Math.cos(q), 1.33 * r * Math.sin(q), -0.15 + 0.13 * k),
-			size * [0.3, 0.69, 0.77, 0.72, 0.62, 0.35, 0.05][k]
-		]);
-	}
-	b.sweep(color, path, 5, 0.12);
-}
-
 /** Elevation of a piecewise outline at a distance from the midline. */
 function outline(keys: [number, number][], u: number) {
 	let i = 1;
@@ -620,21 +599,21 @@ function outline(keys: [number, number][], u: number) {
 	return mix(p, q, clamp((u - a) / (c - a)));
 }
 
-/** A square-cut smith's beard: one dark mass hugging the jaw, densely curled. */
+/** A short smith's beard hugging the jaw, grown in fine, crisp waves. */
 function fullBeard(b: Sculpt, f: Visage) {
 	const top: [number, number][] = [
-		[0, -10.3],
-		[0.17, -10.1],
-		[0.27, -8.5],
-		[0.42, -7.8],
+		[0, -10.72],
+		[0.14, -11.87],
+		[0.27, -10.9],
+		[0.42, -8.4],
 		[0.62, -6],
 		[0.82, -2.6],
 		[1, 3.6]
 	];
 	const hem: [number, number][] = [
-		[0, -18.2],
-		[0.3, -17.9],
-		[0.6, -15.6],
+		[0, -16.75],
+		[0.36, -16.2],
+		[0.64, -14.8],
 		[0.8, -12.8],
 		[1, -5]
 	];
@@ -642,22 +621,23 @@ function fullBeard(b: Sculpt, f: Visage) {
 	const brink = -12.4;
 	const place = (u: number, v: number, lift: number): V3 => {
 		const e = Math.abs(u);
-		const y = mix(outline(hem, e), outline(top, e), v),
-			k = clamp((brink - y) / (brink + 18.2));
+		const ragged = (0.35 * Math.sin(u * 19 + 2) + 0.22 * Math.sin(u * 33)) * clamp(1 - v * 2.5);
+		const y = mix(outline(hem, e), outline(top, e), v) + ragged,
+			k = clamp((brink - y) / (brink + 16.75));
 		const [x, , z] = f.around(u * 1.4, Math.max(y, brink), lift);
-		return [x * (1 - 0.38 * k ** 1.4), y, 5.2 + (z - 5.2) * (1 - 0.3 * k * k) + 1.7 * k];
+		return [x * (1 - 0.06 * k ** 1.4), y, 5.2 + (z - 5.2) * (1 - 0.3 * k * k) + 0.3 * k];
 	};
 	const depth = (u: number, v: number) =>
-		2 * (0.66 + 0.34 * Math.cos(u * 1.4)) * Math.max(0, 4 * v * (1 - v)) ** 0.45;
-	const n = 40,
-		outer = 31;
+		1.15 * (0.66 + 0.34 * Math.cos(u * 1.4)) * Math.max(0, 4 * v * (1 - v)) ** 0.45;
+	const n = 46,
+		outer = 35;
 	b.strip(
 		BEARD[0],
-		11,
+		13,
 		n,
 		(row, a, p) => {
 			const i = Math.round((a * n) / (2 * Math.PI)),
-				v = row / 10;
+				v = row / 12;
 			if (i >= outer) {
 				p.set(...place(1 - (2 * (i - outer + 1)) / (n - outer + 1), v, -0.5));
 				return 0.6;
@@ -668,62 +648,71 @@ function fullBeard(b: Sculpt, f: Visage) {
 		},
 		false
 	);
-	[0.12, 0.39, 0.65, 0.91].forEach((v0, row) => {
-		const count = [12, 14, 15, 16][row];
-		for (let i = 0; i < count; i++) {
-			const seed = i * 7 + row * 3;
-			const u0 = ((2 * (i + 0.25 + 0.5 * (row % 2))) / count - 1) * 0.98,
-				v = v0 + 0.035 * Math.sin(seed * 1.7);
-			// The mouth and lower lip stay clear.
-			if (Math.abs(u0) < 0.2 && v > 0.87) continue;
-			const tall = outline(top, Math.abs(u0)) - outline(hem, Math.abs(u0));
-			ringlet(
-				b,
-				BEARD[seed % 11 === 4 ? 2 : [0, 1, 3, 0, 3][seed % 5]],
-				(dx, dy, lift) =>
-					place(u0 + dx / 14, v + dy / Math.max(6, tall), depth(u0, v) + lift - 0.15),
-				1.36,
-				seed
-			);
-		}
-	});
+	// Many small S-curves, overlapping downwards from roots sunk in the mass.
+	const count = 128;
+	for (let i = 0; i < count; i++) {
+		const u0 = ((i * 0.618034) % 1) * 1.94 - 0.97,
+			from = 0.1 + (0.91 * (i + 0.5)) / count,
+			to = Math.max(-0.08, from - 0.24 - 0.08 * Math.sin(i * 2.9));
+		// The mouth and lower lip stay clear.
+		if (Math.abs(u0) < 0.2 && from > 0.93) continue;
+		const r = 0.2 + 0.06 * Math.sin(i * 4.3),
+			spin = i % 2 ? 1 : -1;
+		b.sweep(
+			BEARD[i % 13 === 6 ? 2 : [0, 1, 3, 0, 3][i % 5]],
+			[0, 0.25, 0.5, 0.75, 1].map((t, j): Knot => {
+				const v = mix(from, to, t),
+					u = u0 + spin * 0.026 * Math.sin(t * 5.2 + i) * t;
+				const lift = depth(u, Math.max(0.07, v)) + [-0.11, 0.07, 0.14, 0.07, 0.03][j];
+				return [...place(u, v, lift), r * [0.25, 1, 0.82, 0.52, 0.04][j]];
+			}),
+			3
+		);
+	}
 }
 
 function whiskers(b: Sculpt, f: Visage) {
-	b.oval(BEARD[3], [0, -14, 6.8], 5.8, 4, 5.2, 0, 12);
+	b.oval(BEARD[3], [0, -13.3, 6.8], 5.8, 3.2, 5.2, 0, 12);
 	fullBeard(b, f);
 	for (const s of sides) {
 		// A full, proud moustache that sweeps down and lifts only at the tips.
 		const stache: Knot[] = [
-			[-s * 0.17, -6.84, 13.22, 0.92],
-			[s * 2.6, -7.1, 14.06, 1.56],
-			[s * 5.2, -8.3, 13.3, 1.55],
-			[s * 7.8, -9.7, 12.26, 1.22],
-			[s * 10.2, -10.1, 10.8, 0.9],
-			[s * 11.8, -9, 10.4, 0.43],
-			[s * 12.1, -7.6, 10, 0.05]
+			[-s * 0.19, -6.74, 13.44, 1.2],
+			[s * 2.6, -7.19, 14.14, 1.95],
+			[s * 4.78, -8, 13.71, 1.91],
+			[s * 6.3, -9.6, 13.4, 1.57],
+			[s * 7.54, -11.03, 13.2, 1.18],
+			[s * 8.7, -11.44, 12.8, 0.64],
+			[s * 9.6, -10.55, 12.2, 0.04]
 		];
-		b.sweep(BEARD[0], curve(stache, 3), 8, 0.14);
-		// Silvered strands combed along the roll.
-		[0.95, 0.15].forEach((phi, i) =>
+		// A slimmer core, so the combed hairs make the outline.
+		b.sweep(BEARD[0], curve(stache.map(([x, y, z, r]): Knot => [x, y, z, r * 0.78])), 8, 0.14);
+		// Fine dark and silvered hairs sweep down across the roll, towards the tip.
+		const track = curve(stache, 3),
+			end = track.length - 1;
+		for (let i = 0; i < 24; i++) {
+			const start = Math.round((i / 23) * (end - 7)),
+				phi = 1.25 - ((i * 0.618034) % 1) * 1.3;
 			b.sweep(
-				BEARD[1 + i],
-				curve(
-					stache.map(([x, y, z, r], k): Knot => [
+				BEARD[[1, 0, 2, 3][i % 4]],
+				[0, 1, 2, 3, 4, 5].map((j): Knot => {
+					const [x, y, z, r] = track[Math.min(end, start + Math.round(j * 1.5))],
+						a = phi - j * 0.24;
+					return [
 						x,
-						y + r * Math.sin(phi),
-						z + r * Math.cos(phi),
-						k === 0 || k === 6 ? 0.05 : 0.21
-					])
-				),
-				4
-			)
-		);
+						y + 0.92 * r * Math.sin(a),
+						z + 0.92 * r * Math.cos(a),
+						[0.05, 0.24, 0.23, 0.18, 0.11, 0.02][j]
+					];
+				}),
+				3
+			);
+		}
 		b.sweep(
 			BEARD[0],
 			[
-				[s * 0.2, -10.6, 14.2, 0.25],
-				[s * 1.1, -11.8, 14.4, 0.65],
+				[s * 0.17, -10.69, 13.66, 0.21],
+				[s * 0.49, -11.69, 13.97, 0.46],
 				[s * 0.7, -13.8, 13.8, 0.05]
 			],
 			5
@@ -763,10 +752,23 @@ function mane(b: Sculpt) {
 					12.9 * ce * sa + u * ca - v * se * sa + lift * ce * sa,
 					4.8 + 12.6 * se + v * ce + lift * se,
 					-2 + 12.4 * ce * ca - u * sa - v * se * ca + lift * ce * ca,
-					k === 0 ? 0.7 : k === 5 ? 0.08 : 1.35 - k * 0.12
+					k === 0 ? 0.55 : k === 5 ? 0.04 : 1.05 - k * 0.14
 				]);
 			}
-			b.sweep(HAIR[(i * 3 + row) % 4], path, 5, 0.18);
+			b.sweep(HAIR[(i * 3 + row) % 4], path, 4, 0.18);
+			// A fine stray riding each curl breaks up its solid outline.
+			b.sweep(
+				HAIR[(i + row) % 3],
+				path
+					.slice(0, 5)
+					.map(([x, y, z, r], k): Knot => [
+						x * 1.035,
+						y + 0.75 * r * spin,
+						z + (z + 2) * 0.035,
+						[0.05, 0.22, 0.2, 0.13, 0.02][k]
+					]),
+				3
+			);
 		}
 	});
 	// A receding hairline. The temples turn back into the ear, and
@@ -887,7 +889,8 @@ class Proud extends Bust {
 export function head(): Sculpt {
 	const face = weathered();
 	const b = new Proud(face);
-	gaze(b, face, '#8a5422');
+	b.hairTones = [...HAIR, ...BEARD];
+	gaze(b, face, '#634124');
 	brow(
 		b,
 		face,
@@ -1666,80 +1669,6 @@ export function forearm(): Sculpt {
 				3
 			);
 	}
-	return b;
-}
-
-/** Heavy forge gauntlet, closed. Wrist at the origin, knuckles downward. */
-export function fist(): Sculpt {
-	const b = new Sculpt();
-	form(
-		b,
-		LEATHER,
-		[
-			[-10.8, 7.2, 3.6, -0.3],
-			[-8, 8.1, 5, 0.2],
-			[-3.5, 7.2, 4.9, 0.2],
-			[1.5, 5.6, 4.8, 0, 0.85],
-			[4.5, 6, 5.4, 0, 0.75]
-		],
-		12
-	);
-	for (let i = 0; i < 4; i++) {
-		const x = i * 3.8 - 5.7,
-			q = i === 3 ? 0.88 : 1;
-		b.sweep(
-			i % 2 ? LEATHER : '#4a2a1c',
-			[
-				[x * 0.9, -4, -2, 1.95 * q],
-				[x, -10.2, -1.5, 2.25 * q],
-				[x, -12.6, 2.3, 1.95 * q],
-				[x, -11.4, 5.7, 1.9 * q],
-				[x, -7.8, 6.3, 1.65 * q],
-				[x * 0.94, -5.8, 4.2, 1.15 * q]
-			],
-			7
-		);
-		b.oval(IRON, [x, -10.6, -2.3], 1.7 * q, 1.85 * q, 1.75 * q, 0, 7);
-		stud(b, [x, -10.6, -4.1 * q], 0.65);
-		cord(
-			b,
-			STITCH,
-			[
-				[x * 0.3, 1, -5],
-				[x * 0.65, -3.5, -5.2],
-				[x * 0.92, -7.8, -4.2]
-			],
-			0.22,
-			3
-		);
-		if (i < 3)
-			cord(
-				b,
-				LEATHER_DEEP,
-				[
-					[x + 1.9, -8.4, -3],
-					[x + 1.9, -13.4, 2],
-					[x + 1.9, -10.4, 6.8],
-					[x + 1.9, -6.8, 6]
-				],
-				0.45,
-				4
-			);
-	}
-	b.oval(LEATHER_LIT, [-4.9, -3.6, 3.5], 3.6, 5.3, 3.7, -0.45, 9);
-	b.sweep(
-		LEATHER_LIT,
-		[
-			[-5.4, -0.5, 2, 3],
-			[-7.3, -5.2, 4.8, 2.75],
-			[-5.7, -8.4, 7.4, 2.25],
-			[-2.2, -9.7, 8.6, 2.05],
-			[1, -9.8, 8.2, 1.15]
-		],
-		8
-	);
-	coil(b, LEATHER_DEEP, 1.6, 6, 5.2, 1, 14, 5);
-	stud(b, [0, 1.6, 6.1], 1.3);
 	return b;
 }
 

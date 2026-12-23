@@ -56,6 +56,14 @@ function atmosphere(c: Paint, m: Match, shot: Shot, reduced: boolean, venue: Are
 	vig.addColorStop(1, '#080611b5');
 	c.fillStyle = vig;
 	c.fillRect(0, 0, w, h);
+	if (shot.opening) {
+		const shadow = c.createLinearGradient(0, h * 0.58, 0, h * 0.94);
+		shadow.addColorStop(0, '#07061300');
+		shadow.addColorStop(1, '#070613a1');
+		c.globalAlpha = shot.opening;
+		c.fillStyle = shadow;
+		c.fillRect(0, h * 0.58, w, h * 0.42);
+	}
 	if (rush) {
 		c.globalAlpha = 0.67 * rush;
 		const fall = c.createRadialGradient(
@@ -77,6 +85,23 @@ function atmosphere(c: Paint, m: Match, shot: Shot, reduced: boolean, venue: Are
 	const forge = venue === 'forge',
 		garden = venue === 'isfahan',
 		dust = venue === 'persepolis';
+	if (shot.opening) {
+		const side = shot.speaker === 0 ? 1 : -1;
+		const tint = garden ? '#8be2ff' : dust ? '#ffcf84' : forge ? '#ff672b' : '#ffa658';
+		// Grazing light at the edge of the lens. Follow the camera move with
+		// a handful of defocused motes, away from the eyes and mouth.
+		const edge = w * (0.5 - side * (0.34 + 0.17 * shot.take));
+		bloom(c, edge, h * 0.07, w * 0.48, h * 0.83, tint, shot.opening * 0.31);
+		for (let i = 0; i < 24; i++) {
+			const [a, b, d, g] = samples[i];
+			const p = (a + t * (0.11 + d * 0.16)) % 1;
+			const x = w * ((b + 0.27 * g * shot.yaw + 1) % 1);
+			const y = h * (1 - p);
+			const r = h * (0.006 + g * g * 0.024);
+			const alpha = Math.sin(Math.PI * p) * shot.opening * ease((Math.abs(x / w - 0.5) - 0.18) * 6);
+			bloom(c, x, y, r, r, tint, alpha * 0.47);
+		}
+	}
 	const speed = forge ? 1.8 : garden ? 0.28 : dust ? 0.57 : 1;
 	for (let i = 0; i < (rush ? 112 : forge ? 80 : 44); i++) {
 		const [a, b, d, g] = samples[i];

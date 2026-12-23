@@ -13,6 +13,7 @@ export const entrance = (match: Match) =>
 // Every cut follows combat time, including during hitstop. No asynchronous
 // timers or camera animations can survive a rematch or outlast an attack.
 export class Director {
+	constructor(private readonly tallScenery = false) {}
 	private superAt = -Infinity;
 	private dodgeAt = -Infinity;
 	private impactAt = -Infinity;
@@ -54,10 +55,13 @@ export class Director {
 		const fighter = m.fighters[this.actor];
 		const frames = m.frame - this.superAt;
 		const intro = entrance(m);
-		const early = intro < 0.41;
-		const subject = early ? m.fighters[0] : m.fighters[1];
-		const take = early ? intro / 0.41 : (intro - 0.41) / 0.41;
-		const opening = (1 - ease((intro - 0.79) / 0.21)) * (reduced ? 0 : 1);
+		const speaker: Side = intro < 0.41 ? 0 : 1;
+		const subject = m.fighters[speaker];
+		const take = unit(intro / 0.41 - speaker);
+		// Pull out on the round call, then let the crane settle over the last
+		// half-second. Both tracks reach rest before input becomes live.
+		const opening = reduced ? 0 : 1 - ease((intro - 0.8) / 0.1375);
+		const crane = reduced ? 0 : (1 - opening) * (1 - ease((intro - 0.91) / 0.09));
 		const charging = frames / SUPER_FREEZE;
 		const zoom = unit((frames + 1) / 4) * (1 - ease((charging - 0.79) / 0.47));
 		const impact = unit(1 - (m.frame - this.impactAt) / 17) ** 2 * this.heavy;
@@ -86,14 +90,21 @@ export class Director {
 					: 0;
 		const chargeHigh = !opening && ['rostam', 'kaveh', 'div-e-sepid'].includes(focus.id);
 		const lift = chargeHigh ? 0.183 : 0;
-		// Move up into the speaker's face and leave room for the headdress.
-		const dolly = ease((take + 0.28) / 1.14);
-		const portrait = 0.19 + 0.19 * dolly;
-		const clearance = focus.id === 'kaveh' ? 0.09 : 0;
+		// Ride up with the salute, keeping the eyes on the same line. The
+		// reverse angle starts closer and arcs in the opposite direction.
+		const dolly = ease((take + 0.17) / 1.15);
+		const shoulder = speaker === 0 ? 1.56 : 1.48;
+		// Frame the chains and standards beyond the speaking fighter's shoulders.
+		const first = this.tallScenery ? 0.61 + 0.12 * take : 0.13 + 0.39 * take;
+		const answer = (this.tallScenery ? 0.92 : 0.82) - 0.31 * take;
+		const portrait = elevated * 0.51 + (focus.id === 'ibn-sina' ? 0.055 : 0.02);
 		return {
 			intro,
+			speaker,
 			take,
 			opening,
+			crane,
+			elevation: opening ? -0.42 + 0.18 * dolly : -0.225,
 			charging,
 			// During a successful backstep only the defender keeps moving through hitstop.
 			dodge: ease((m.frame - this.dodgeAt + 1) / 4),
@@ -104,16 +115,19 @@ export class Director {
 			magic,
 			color,
 			weight: reduced ? 0 : Math.max(zoom, opening, victory * 0.8),
-			aimX: focus.x + dx * (opening ? 0.38 - 0.11 * dolly : 0.29 + finalRound * 0.62),
-			aimY:
-				focus.y +
-				(opening ? 1.29 + portrait + elevated * 0.58 + clearance : 1.31 + elevated * 0.7 + lift),
+			aimX: focus.x + dx * (opening ? 0.48 - 0.18 * dolly : 0.29 + finalRound * 0.62),
+			aimY: focus.y + (opening ? 1.46 + 0.2 * dolly + portrait : 1.31 + elevated * 0.7 + lift),
 			yaw:
 				dx *
 				(opening
-					? 0.61 - 0.3 * unit(take)
+					? speaker === 0
+						? first
+						: answer
 					: (focus.id === 'rostam' ? 0.97 : 0.58) - 0.4 * unit(charging)),
-			size: elevated + lift + (opening ? 1.42 - 0.4 * dolly : 1.84 - 0.33 * unit(charging)),
+			size:
+				elevated +
+				lift +
+				(opening ? shoulder - (shoulder - 0.89) * dolly : 1.84 - 0.33 * unit(charging)),
 			lightX: source ? source.x + source.facing * (0.51 + source.progress * 1.2) : this.hitX,
 			lightY: source ? source.y + 0.96 : Math.max(this.hitY, 0.4)
 		};

@@ -19,8 +19,6 @@ const rest: Pose = {
 test.each(ids)('%s holds floor contact and projects its strikes toward either opponent', (id) => {
 	const model = createFighter(id);
 	const bounds = new Box3();
-	// setFromObject includes invisible geometry. In a closed punch the
-	// unloaded open claws can project past the actual striking knuckles.
 	function measure() {
 		model.root.updateMatrixWorld();
 		bounds.makeEmpty();
@@ -64,8 +62,7 @@ test('Zahak keeps elbows behind his guard and palms aligned to the bracers', () 
 		for (const facing of [-1, 1] as const) {
 			for (const side of ['rear', 'lead']) {
 				const forearm = model.root.getObjectByName(side + ' forearm')!;
-				const palm = model.root.getObjectByName(side + ' palm')!;
-				const fist = model.root.getObjectByName(side + ' fist')!;
+				const wrist = model.root.getObjectByName(side + ' fist') as Mesh;
 				for (const action of [
 					'idle',
 					'walk',
@@ -77,15 +74,14 @@ test('Zahak keeps elbows behind his guard and palms aligned to the bracers', () 
 				] as const) {
 					for (let i = 0; i <= 16; i++) {
 						model.pose({ ...rest, action, progress: i / 16, facing, time: i / 8 });
-						const wrist = palm.visible ? palm : fist;
-						const axis = new Vector3(0, palm.visible ? 1 : -1, 0).applyQuaternion(wrist.quaternion);
+						const axis = new Vector3(0, -1, 0).applyQuaternion(wrist.quaternion);
 						const shaft = wrist.position.clone().sub(forearm.position);
 						expect(shaft.length()).toBeGreaterThan(15);
 						expect(axis.dot(shaft.normalize())).toBeGreaterThan(0.96);
-						expect(fist.visible).toBe(!palm.visible);
+						expect(wrist.visible).toBe(true);
 						if (action === 'idle') {
-							expect(palm.visible).toBe(true);
-							expect(palm.position.x - forearm.position.x).toBeGreaterThan(10);
+							expect(wrist.morphTargetInfluences![0]).toBeGreaterThan(0.6);
+							expect(wrist.position.x - forearm.position.x).toBeGreaterThan(10);
 						}
 					}
 				}
@@ -95,6 +91,34 @@ test('Zahak keeps elbows behind his guard and palms aligned to the bracers', () 
 		model.dispose();
 	}
 });
+
+test.each(['ibn-sina', 'anahita', 'sudabeh', 'zahak', 'div-e-sepid'] as const)(
+	'%s closes the same hand before contact and reopens it in recovery',
+	(id) => {
+		const actor = createFighter(id);
+		const hand = actor.root.getObjectByName('rear fist') as Mesh;
+		const [curl, spread] = hand.geometry.morphAttributes.position!;
+		const { startup, active, recovery } = basics.punch;
+		const duration = startup + active + recovery;
+		const openness = () => hand.morphTargetInfluences![0] * 0.5 + hand.morphTargetInfluences![1];
+		try {
+			actor.pose(rest);
+			let last = openness();
+			expect(last).toBeGreaterThan(0.4);
+			expect(curl.count).toBe(hand.geometry.attributes.position.count);
+			expect(spread.count).toBe(curl.count);
+			for (let frame = 1; frame <= duration; frame++) {
+				actor.pose({ ...rest, action: 'punch', progress: frame / duration, time: frame / 60 });
+				expect(Math.abs(openness() - last)).toBeLessThan(0.28);
+				if (frame >= startup && frame < startup + active) expect(openness()).toBeCloseTo(0);
+				last = openness();
+			}
+			expect(last).toBeGreaterThan(0.4);
+		} finally {
+			actor.dispose();
+		}
+	}
+);
 
 test('a punch can chain from the contact pose into an opposite cross and an arcing uppercut', () => {
 	const model = createFighter('rostam');

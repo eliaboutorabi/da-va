@@ -28,7 +28,6 @@ const pelage = ['#ded6c8', '#d6cec1', '#e6dfd2', '#cfc7bb', '#e1d8c7'],
 	slate = '#484b66',
 	slateDeep = '#181829',
 	slateLit = '#747994',
-	pad = '#585266',
 	hide = '#b1a7a3',
 	hideDeep = '#6a626a',
 	keratin = '#d6c6a0',
@@ -656,7 +655,7 @@ function slit(t: number, open: number): [number, number] {
 	];
 }
 
-function glare(b: Sculpt, f: Relief) {
+function glare(b: Bust, f: Relief) {
 	const heart = f.at(4.95, 1.65)[2];
 	for (const s of sides) {
 		/** A convex eyeball front, never sinking behind the socket around it. */
@@ -680,27 +679,29 @@ function glare(b: Sculpt, f: Relief) {
 			false
 		);
 		// The iris falls away into a dark limbal ring.
-		b.strip(
-			highlights.frost,
-			5,
-			16,
-			(j, a, p) => {
-				const r = [1, 0.88, 0.68, 0.33, 0][j];
-				p.set(
-					...seat(
-						4.74 + s * r * 0.92 * Math.cos(a),
-						1.65 + r * 0.82 * Math.sin(a),
-						0.09 + 0.21 * (1 - r * r)
-					)
-				);
-				return [0.06, 0.35, 1.15, 1.4, 0.62][j] * (1 - 0.28 * Math.sin(a));
-			},
-			false
-		);
-		b.oval(pitch, seat(4.72, 1.66, 0.34), 0.19, 0.69, 0.14, -s * 0.12, 6);
-		const [gx, gy, gz] = seat(4.75, 1.66, 0.44);
-		b.oval(highlights.glint, [gx - 0.4, gy + 0.36, gz], 0.16, 0.16, 0.1, 0, 5);
-		// Fleshy lids hug the eyeball; the upper one hoods it in a scowl.
+		b.iris(() => {
+			b.strip(
+				highlights.frost,
+				5,
+				16,
+				(j, a, p) => {
+					const r = [1, 0.88, 0.68, 0.33, 0][j];
+					p.set(
+						...seat(
+							4.74 + s * r * 0.92 * Math.cos(a),
+							1.65 + r * 0.82 * Math.sin(a),
+							0.09 + 0.21 * (1 - r * r)
+						)
+					);
+					return [0.06, 0.35, 1.15, 1.4, 0.62][j] * (1 - 0.28 * Math.sin(a));
+				},
+				false
+			);
+			b.oval(pitch, seat(4.72, 1.66, 0.34), 0.19, 0.69, 0.14, -s * 0.12, 6);
+			const [gx, gy, gz] = seat(4.75, 1.66, 0.44);
+			b.oval(highlights.glint, [gx - 0.4, gy + 0.36, gz], 0.16, 0.16, 0.1, 0, 5);
+		});
+		// Fleshy lids hug the eyeball, hooded by the brow.
 		for (const [open, lift, r] of [
 			[1, 0.52, 0.66],
 			[-1, 0.32, 0.45]
@@ -844,6 +845,7 @@ function maw(b: Sculpt, f: Relief) {
 export function head(): Sculpt {
 	const f = mask(),
 		b = new Bust(f);
+	b.hairTones = mane;
 	b.oval(under, [0, 3, -5], 13.6, 15, 12.5, 0, 16);
 	glare(b, f);
 	maw(b, f);
@@ -1654,6 +1656,7 @@ export function forearm(): Sculpt {
 			[-0.7, -0.7 - 0.06 * i, 0.2],
 			i % 2 === 0
 		);
+	ruff(b, -1, -34, 2200);
 	return b;
 }
 
@@ -1676,215 +1679,6 @@ function ruff(b: Sculpt, dir: number, y: number, seed: number) {
 			1.3
 		);
 	}
-}
-
-/** Closed fist hanging along -Y from the wrist, knuckles down, fingers to +Z. */
-export function fist(): Sculpt {
-	const b = new Sculpt();
-	b.loft(
-		slate,
-		[
-			[-12.4, 7.6, 3.6, 0, -0.5, 0.9],
-			[-9, 9, 5.2, 0, 0.1],
-			[-4, 8.2, 5.4, 0, 0.2],
-			[1.5, 6.4, 5.2, 0, 0, 0.8],
-			[6, 5.8, 5.2, 0, 0, 0.65]
-		],
-		16
-	);
-	for (let i = 0; i < 4; i++) {
-		const x = i * 4.2 - 6.3,
-			k = i === 3 ? 0.86 : i === 1 ? 1.07 : 1;
-		// Full joints and drawn-in shafts give the fingers bone.
-		b.sweep(
-			slate,
-			curve([
-				[x * 0.9, -4, -2.6, 2.1 * k],
-				[x, -10.8, -2.5, 2.85 * k],
-				[x * 1.01, -13.4, 0.8, 2.05 * k],
-				[x * 1.03, -14, 3.8, 2.4 * k],
-				[x * 1.01, -12, 6.6, 1.9 * k],
-				[x * 0.98, -8.8, 7, 2 * k],
-				[x * 0.94, -6.6, 5.2, 1.3 * k]
-			]),
-			8
-		);
-		b.oval(slateLit, [x, -11.3, -4.3], 1.6 * k, 1.5 * k, 0.9, 0, 7);
-		b.sweep(
-			slateDeep,
-			[
-				[x - 1.8 * k, -13.8, 4.8, 0.06],
-				[x, -15.4, 5.6, 0.28],
-				[x + 1.8 * k, -13.8, 4.8, 0.06]
-			],
-			4
-		);
-		// Tendons run up the back of the hand.
-		b.sweep(
-			slateLit,
-			[
-				[x * 0.4, 1.5, -4.8, 0.2],
-				[x * 0.68, -4, -5.2, 0.68],
-				[x * 0.95, -9.5, -4.4, 0.3]
-			],
-			5
-		);
-		if (i % 2 === 0) ferrule(b, gilt, [x, -12.35, -0.95], [0, -0.62, 0.78], 2.4 * k, 1.5);
-		// Talons bite back into the palm.
-		ribbon(
-			b,
-			keratin,
-			[
-				[x * 0.97, -7.6, 7.4, 1.15 * k],
-				[x * 0.95, -4.8, 8.2, 1 * k],
-				[x * 0.9, -1.8, 6.4, 0.05]
-			],
-			[0, 0.1, 1],
-			0.7,
-			6
-		);
-	}
-	b.oval(slate, [-5.6, -4, 3.8], 4.1, 5.8, 4, -0.45, 10);
-	b.sweep(
-		slate,
-		curve([
-			[-6, 0, 2, 3.3],
-			[-8.8, -5, 5, 3.2],
-			[-7.4, -8.8, 8.2, 2.2],
-			[-3.6, -10.6, 9.8, 2.45],
-			[-0.4, -10.9, 9.6, 1.5]
-		]),
-		8
-	);
-	ribbon(
-		b,
-		keratin,
-		[
-			[-1.2, -10.8, 10.6, 1.4],
-			[1.8, -11.1, 11.4, 1.15],
-			[5.2, -12.4, 9.8, 0.05]
-		],
-		[0, 0.1, 1],
-		0.6,
-		6
-	);
-	ruff(b, -1, 6, 2200);
-	return b;
-}
-
-/** Open claw rising along +Y from the wrist, hooked towards +Z. */
-export function palm(): Sculpt {
-	const b = new Sculpt();
-	b.loft(
-		slate,
-		[
-			[-6, 5.6, 4.8, 0, 0, 0.6],
-			[-2, 5.8, 4.6, 0, 0, 0.8],
-			[3, 7.6, 4.4],
-			[8, 8.8, 3.8],
-			[12, 8.4, 3],
-			[14.2, 6.4, 1.5]
-		],
-		16
-	);
-	b.oval(pad, [-4.3, 3.6, 2.8], 3.7, 5.2, 2.8, 0.35, 9);
-	b.oval(pad, [4.9, 3.8, 2.3], 3.2, 5.4, 2.6, -0.12, 9);
-	b.oval(pad, [0.6, 10.8, 2], 7.2, 2.5, 2.1, 0, 10);
-	for (const crease of [
-		[
-			[-5.6, 8.4, 3.9, 0.08],
-			[-1.6, 7.7, 4.2, 0.36],
-			[1.2, 3.2, 4.8, 0.3],
-			[1.2, -1, 4.8, 0.06]
-		],
-		[
-			[-3, 9, 4, 0.08],
-			[1.8, 7.4, 4.2, 0.34],
-			[7, 7.4, 3.1, 0.06]
-		]
-	] as Knot[][])
-		b.sweep(slateDeep, crease, 4);
-	for (let i = 0; i < 4; i++) {
-		const x = i * 4.1 - 6.1,
-			drop = [1.1, 0, 0.6, 3.2][i],
-			k = i === 3 ? 0.85 : 1,
-			tip = 24 - drop;
-		// Long fingers, splayed and hooked, full at each joint.
-		b.sweep(
-			slate,
-			curve([
-				[x * 0.9, 7.5, -0.6, 2.4 * k],
-				[x * 1.12, 13.4, -0.5, 2.6 * k],
-				[x * 1.28, 16.8 - drop * 0.4, 0.8, 1.8 * k],
-				[x * 1.41, 20.2 - drop * 0.7, 2.6, 2.15 * k],
-				[x * 1.5, 22.8 - drop * 0.9, 5.2, 1.6 * k],
-				[x * 1.55, tip, 8, 1.35 * k]
-			]),
-			8
-		);
-		b.oval(slateLit, [x * 1.11, 13.3, -2.4], 1.55 * k, 1.7, 1, 0, 7);
-		b.sweep(
-			slateLit,
-			[
-				[x * 0.4, 0, -4.4, 0.2],
-				[x * 0.72, 6, -3.8, 0.66],
-				[x * 1.02, 11.4, -2.6, 0.3]
-			],
-			5
-		);
-		b.sweep(
-			slateDeep,
-			[
-				[x * 1.27 - 1.6 * k, 16.4 - drop * 0.4, 1.2, 0.06],
-				[x * 1.27, 16.3 - drop * 0.4, 2.7, 0.3],
-				[x * 1.27 + 1.6 * k, 16.4 - drop * 0.4, 1.2, 0.06]
-			],
-			4
-		);
-		if (i === 0 || i === 2)
-			ferrule(b, gilt, [x * 1.2, 15.2 - drop * 0.3, 0.2], [x * 0.05, 1, 0.3], 2.05 * k, 1.5);
-		ribbon(
-			b,
-			keratin,
-			[
-				[x * 1.55, tip - 0.2, 7.3, 1.35 * k],
-				[x * 1.59, tip + 0.9, 10.2, 1.15 * k],
-				[x * 1.62, tip + 0.4, 12.8, 0.72 * k],
-				[x * 1.63, tip - 1.6, 14.8, 0.04]
-			],
-			[0, 1, 0.2],
-			0.75,
-			6,
-			(row) => 0.62 + 0.18 * row
-		);
-	}
-	b.sweep(
-		slate,
-		curve([
-			[-3.5, 0.6, 0.8, 3.7],
-			[-8.6, 4.4, 1.8, 3.25],
-			[-11.2, 8.6, 3.6, 2.2],
-			[-13, 11.8, 6, 2.35],
-			[-13.4, 13.6, 8.8, 1.4]
-		]),
-		8
-	);
-	ferrule(b, gilt, [-10.6, 7.6, 3.2], [-0.55, 0.75, 0.38], 2.45, 1.7);
-	ribbon(
-		b,
-		keratin,
-		[
-			[-13.4, 13.5, 8.2, 1.4],
-			[-13.2, 14.9, 10.8, 1.15],
-			[-11.8, 14.2, 14, 0.05]
-		],
-		[-0.3, 1, 0.2],
-		0.75,
-		6,
-		(row) => 0.65 + 0.24 * row
-	);
-	ruff(b, 1, -6, 2240);
-	return b;
 }
 
 // Legs -----------------------------------------------------------------------

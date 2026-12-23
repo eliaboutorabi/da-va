@@ -7,6 +7,7 @@ import { basics, moves, speeds, riposte as counterStrike } from '../game/moves';
 import { fighterMaterial } from './material';
 import * as details from './regalia';
 import * as art from './models';
+import { handMesh } from './hand';
 import { equipment } from './equipment';
 import { palettes } from './costume';
 import { Sculpt, sides } from './sculpt';
@@ -307,21 +308,20 @@ export function createFighter(id: FighterId) {
 	head.scale.setScalar(div ? 0.985 : hero ? 0.946 : queen ? 0.88 : smith ? 0.835 : 0.87);
 	const limbs = sides.map((s) => {
 		const side = s === -1 ? 'rear' : 'lead';
-		const hand = part(art.fist(id), side + ' fist'),
-			upper = part(art.upperArm(id), side + ' arm'),
+		const hand = handMesh(id, smith && s === -1, material);
+		hand.name = side + ' fist';
+		body.add(hand);
+		parts.push(hand);
+		const upper = part(art.upperArm(id), side + ' arm'),
 			lower = part(art.forearm(id), side + ' forearm');
 		const boot = part(art.foot(id), side + ' boot'),
 			thigh = part(art.thigh(id), side + ' thigh'),
 			shin = part(art.shin(id), side + ' shin');
 		for (const m of [upper, lower, thigh, shin, boot]) m.scale.set(build, 1, build);
-		const palm = caster || div ? part(art.palm(id), side + ' palm') : null;
-		// Fists have fingers down and the open-hand sculptures have
-		// fingers up, so they need opposite handedness when mirrored.
-		if (palm) palm.scale.set(s * build, build, build);
-		hand.scale.set(-s * build, build, build);
+		const size = build * (div ? 1.22 : 1);
+		hand.scale.set(-s * size, size, size);
 		return {
 			s,
-			palm,
 			hand,
 			boot,
 			lastBoot: new Quaternion(),
@@ -826,7 +826,7 @@ export function createFighter(id: FighterId) {
 		train?.(t, dt, drag + 0.33 * dash, free);
 		locks?.(t, dt, drag + 0.21 * lift, free);
 		windCloth?.(t, free * (0.6 + dash + 0.5 * lead + 0.6 * lift + 0.31 * drag));
-		for (const { s, palm, hand, boot, arm, leg, shin, lastBoot } of limbs) {
+		for (const { s, hand, boot, arm, leg, shin, lastBoot } of limbs) {
 			const near = s === -1;
 			const ankleSwing = walkWeight * Math.max(0, s * walkSign * Math.cos(gait * Math.PI * 0.5));
 			const stepHeight = ankleSwing * ankleSwing * 15;
@@ -1162,23 +1162,33 @@ export function createFighter(id: FighterId) {
 			const force = near ? Math.max(punch, upper, riposte) : cross;
 			const roll = near ? 0.47 + force * 0.9 : Math.PI - 0.47 - force * 0.9;
 			hand.rotateY(roll - Math.PI);
-			if (palm) {
-				const open =
-					!force &&
-					!hurt &&
-					fall < 0.08 &&
-					!win &&
-					action !== 'block' &&
-					!(div && (superMove || downSpecial));
-				hand.visible = !open;
-				palm.visible = open;
-				// Match the palm to the solved forearm. +Y follows the wrist,
-				// +Z curls towards the palm.
-				palm.position.copy(hand.position);
-				palm.quaternion.copy(hand.quaternion);
-				palm.rotateY(Math.PI + (near ? 1 : -1) * (king ? 0.41 : -0.55));
-				palm.rotateX(Math.PI);
-				palm.rotateZ(s * (king ? 0.18 : 0.33));
+			if (hand.morphTargetInfluences) {
+				// Travel through a partially curled pose to keep finger length
+				// through a clench. Close before the active frame of a strike.
+				const relaxed =
+					king || div
+						? (near ? 0.52 : 0.62) + 0.11 * salute + 0.21 * cast
+						: caster
+							? (near ? 0.67 : 0.87) + 0.13 * Math.max(lift, salute, cast, alchemy, undertow)
+							: 0.18 * entry * (1 - salute);
+				const squeeze = Math.max(
+					force * 1.8,
+					hurt * 2,
+					fall * 6,
+					win,
+					guard,
+					toss * 2,
+					div && (superMove || downSpecial) ? 1 : 0
+				);
+				const goal = Math.max(relaxed, grab) * (1 - ease(squeeze));
+				const weights = hand.morphTargetInfluences;
+				const previous = weights[0] * 0.5 + weights[1];
+				const limit = armStep >= 0 ? armStep * 16 : 1;
+				const open = previous + Math.min(limit, Math.max(-limit, goal - previous));
+				weights[1] = Math.max(0, 2 * open - 1);
+				weights[0] = 2 * (open - weights[1]);
+				hand.rotateY((near ? 1 : -1) * (king ? 0.41 : -0.55) * open);
+				hand.rotateZ(s * (king ? 0.18 : 0.27) * open);
 			}
 			if (grasp && near) {
 				haft = mix(

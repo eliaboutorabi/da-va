@@ -59,13 +59,6 @@ const leather = '#3f1f19',
 
 const dragon = [alloys.dragon, alloys.dragonMid, alloys.dragonLit];
 
-const flesh: Record<FighterId, { deep: string; lit: string }> = {
-	rostam: { deep: '#8c4129', lit: '#c67048' },
-	zahak: { deep: '#88402c', lit: '#c1704a' },
-	gordafarid: { deep: '#b35d39', lit: '#e8915e' },
-	'ibn-sina': { deep: '#a2512f', lit: '#d8824f' }
-};
-
 // ---------------------------------------------------------------- helpers
 
 const clamp = (n: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, n));
@@ -1786,7 +1779,7 @@ function armMuscle(b: Sculpt, id: FighterId, k: number, core: Station[], upper: 
 			p.set(r * Math.sin(a), joint + depth * Math.sin(angle), r * Math.cos(a));
 			return 0.87;
 		}
-		const y = upper ? joint + (45 * ring) / steps : -38 * (1 - ring / steps);
+		const y = upper ? joint + (45 * ring) / steps : -35.5 * (1 - ring / steps);
 		const [w, d, z] = at(core, y);
 		const fade = clamp(Math.abs(y - joint) / 6, 0, 1);
 		const lobe = (center: number, spread: number, axis: number, focus: number) =>
@@ -1970,7 +1963,7 @@ export function forearm(id: FighterId) {
 		scholar = id === 'ibn-sina';
 	const k = hero ? 1.14 : id === 'gordafarid' ? 0.88 : king ? 1 : 0.93;
 	const core: Station[] = [
-		[-38, 3.9, 3.5],
+		[-35.5, 2.65, 2.55],
 		[-33, 4.35, 3.85],
 		[-25, 5.2, 5],
 		[-15, 6.9, 6.8],
@@ -1981,6 +1974,9 @@ export function forearm(id: FighterId) {
 		[0, 6.45, 6.45]
 	];
 	armMuscle(b, id, k, core, false);
+	// Bound wrist bridges the rolled hand and the rigid vambrace.
+	band(b, -34.5, 4.65 * k, 4.45 * k, 3.8, king ? bronze : hide);
+	band(b, -35.6, 4.85 * k, 4.65 * k, 0.65, king ? shine : brassOld);
 	if (scholar) {
 		// The violet robe continues through the elbow and opens at the wrist.
 		const bell = cloth(
@@ -2070,152 +2066,6 @@ export function forearm(id: FighterId) {
 			tuft(b, gold, on(bracer, s * 1.57, -14.6, 0), [s * 10.4 * r, -8, 0], 1.3);
 		}
 		cabochon(b, on(bracer, 0, -22.8, 0.4), 1.7, palettes[id].gem);
-	}
-	return b;
-}
-
-// ---------------------------------------------------------------- hands
-
-export function fist(id: FighterId) {
-	const size = id === 'rostam' ? 0.92 : id === 'gordafarid' ? 0.86 : 0.88;
-	const b = new Fitted([size, size, size]),
-		{ skin } = palettes[id],
-		{ deep, lit } = flesh[id];
-	const fine = id === 'gordafarid' ? 0.9 : id === 'ibn-sina' ? 0.95 : 1;
-	// The tendons lie just under the skin, fanning towards each knuckle.
-	const hand: Station[] = [
-		[-10.5, 6.6 * fine, 3.4, -0.3],
-		[-8, 7.5 * fine, 4.6, 0.2],
-		[-3.5, 6.8 * fine, 4.6, 0.2],
-		[1.5, 5 * fine, 4.3],
-		[4, 4.4 * fine, 4]
-	];
-	b.strip(skin, 7, 20, (i, a, p) => {
-		const y = -10.5 + (14.5 * i) / 6;
-		const [x, , z] = on(hand, a, y);
-		const relief =
-			0.17 * Math.sin((Math.PI * i) / 6) * Math.cos(4 * a) ** 2 * Math.max(0, -Math.cos(a));
-		p.set(x, y, z - relief);
-		return 1 - 0.25 * (i / 6) ** 4 + relief * 0.42;
-	});
-	for (let i = 0; i < 4; i++) {
-		const x = (i * 3.55 - 5.3) * fine,
-			q = i === 3 ? 0.86 : 1;
-		// Proximal, middle and fingertip segments curl back into the palm.
-		b.sweep(
-			skin,
-			[
-				[x * 0.9, -4, -2, 1.8 * q],
-				[x, -9.8, -1.4, 2.15 * q],
-				[x, -12, 2.2, 1.85 * q],
-				[x, -11, 5.3, 1.8 * q],
-				[x, -7.6, 5.9, 1.55 * q],
-				[x * 0.94, -6, 4, 1.1 * q]
-			],
-			7
-		);
-		b.oval(lit, [x, -10.2, -1.6], 1.75 * q, 1.9 * q, 2 * q, 0, 7);
-		if (i < 3)
-			b.sweep(
-				deep,
-				[
-					[x + 1.75 * fine, -8, -3, 0.15],
-					[x + 1.75 * fine, -12.6, 2, 0.5],
-					[x + 1.75 * fine, -10, 6.4, 0.45],
-					[x + 1.75 * fine, -6.6, 5.6, 0.1]
-				],
-				4
-			);
-	}
-	// Thenar pad and thumb locked across the fingers.
-	b.oval(skin, [-4.6, -3.6, 3.4], 3.5, 5, 3.5, -0.45, 10);
-	b.sweep(
-		skin,
-		[
-			[-5 * fine, -0.5, 2, 2.9],
-			[-6.8 * fine, -5, 4.6, 2.65],
-			[-5.4 * fine, -8, 6.9, 2.1],
-			[-2, -9.2, 8, 1.95],
-			[0.8, -9.4, 7.7, 1.05]
-		],
-		8
-	);
-	b.oval(id === 'zahak' ? '#3d1724' : lit, [-0.3, -9.2, 9.3], 1.5, 0.95, 0.5, 0, 6);
-	if (id === 'rostam') band(b, 1.2, 5.6, 4.9, 2.4, leather);
-	return b;
-}
-
-export function palm(id: FighterId) {
-	const size = id === 'gordafarid' ? 0.86 : 0.9;
-	const b = new Fitted([size, size, size]),
-		{ skin } = palettes[id],
-		{ deep, lit } = flesh[id];
-	const claw = id === 'zahak';
-	form(
-		b,
-		skin,
-		[
-			[-3, 4.6, 3.8, 0, 0.75],
-			[1, 5, 3.4],
-			[5, 6.4, 3],
-			[9.5, 6.8, 2.5],
-			[11.5, 5.4, 1.4]
-		],
-		12
-	);
-	for (let i = 0; i < 4; i++) {
-		const x = i * 3.25 - 4.9,
-			drop = i === 0 ? 0.8 : i === 2 ? 0.2 : i === 3 ? 2.6 : 0;
-		const bend = claw ? 1 : 0.28;
-		const tip: V3 = [x * 1.55, 19.2 - drop - bend * 1.4, 1 + bend * 4.6];
-		b.sweep(
-			skin,
-			[
-				[x, 8, -0.2, 1.75],
-				[x * 1.14, 11.6, 0, 1.75],
-				[x * 1.27, 14 - drop * 0.4, 0.2 + bend * 0.6, 1.35],
-				[x * 1.38, 16 - drop * 0.7, 0.4 + bend * 1.4, 1.55],
-				[x * 1.48, 18 - drop, 0.7 + bend * 2.9, 1.15],
-				knot(tip, 0.92),
-				[tip[0] + x * 0.018, tip[1] + (claw ? 0.14 : 0.64), tip[2] + (claw ? 0.68 : 0.29), 0.55],
-				[tip[0] + x * 0.019, tip[1] + (claw ? 0.16 : 0.82), tip[2] + (claw ? 0.86 : 0.36), 0.12]
-			],
-			7
-		);
-		b.oval(lit, [x * 1.14, 11.6, -0.8], 1.45, 1.5, 1.4, 0, 6);
-		if (claw) tuft(b, '#321322', tip, [tip[0] * 1.02, tip[1] + 0.4, tip[2] + 3.4], 0.95);
-		else b.oval(lit, [tip[0], tip[1] - 0.6, tip[2] - 0.8], 0.75, 1.1, 0.55, 0, 6);
-	}
-	b.sweep(
-		skin,
-		[
-			[-2.6, 1, 0.6, 3],
-			[-6.8, 5, 1.6, 2.5],
-			[-8.4, 8.4, 2.4, 1.7],
-			[-10.4, 10.8, claw ? 4.2 : 3, 1.6],
-			[-10.8, 13, claw ? 6 : 3.8, 0.9],
-			[-10.85, 13.55, claw ? 6.6 : 4, 0.62],
-			[-10.85, 13.85, claw ? 6.8 : 4.1, 0.14]
-		],
-		8
-	);
-	if (claw) tuft(b, '#321322', [-10.8, 13, 6], [-9.6, 14.2, 8.8], 0.9);
-	b.sweep(
-		deep,
-		[
-			[-3.6, 2, 3.1, 0.06],
-			[-2.5, 5.2, 2.71, 0.11],
-			[-1.13, 7.4, 2.62, 0.13],
-			[1, 8.3, 2.6, 0.11],
-			[4, 9.2, 2.04, 0.04]
-		],
-		4
-	);
-	band(b, -1.6, 5.2, 4.3, 1.5, id === 'zahak' ? gold : leather);
-	b.oval(skin, [-3.2, 3.9, 1.85], 2.1, 4.15, 1.74, 0.48, 10);
-	if (claw) {
-		band(b, 12, 1.89, 1.89, 0.8, gold, 0.15, 1.75);
-		b.oval('#78bf4a', [1.75, 12, -1.66], 0.61, 0.73, 0.42, 0, 7);
 	}
 	return b;
 }

@@ -69,7 +69,8 @@ export function createArena(
 	const ambient = new HemisphereLight(place.sky, place.ground, 1.15);
 	const flare = new PointLight(0xffcf97, 0, 4.75, 1.8);
 	const sunset = new Color(place.rim);
-	let director = new Director();
+	const tallScenery = place.id === 'persepolis' || place.id === 'forge';
+	let director = new Director(tallScenery);
 	scene.add(ambient, key, rim, fill, flare);
 	const stage = terrace(place);
 	const plane = new PlaneGeometry(1, 1);
@@ -184,8 +185,7 @@ export function createArena(
 				actor.model = createFighter(f.id);
 				scene.add(actor.model.root);
 			}
-			actor.model.root.visible = actor.contact.visible =
-				shot.opening < 0.93 || i === (shot.intro < 0.41 ? 0 : 1);
+			actor.model.root.visible = actor.contact.visible = shot.opening < 0.93 || i === shot.speaker;
 			actor.model.root.position.set(f.x, f.y, 0);
 			actor.model.pose(
 				f,
@@ -220,31 +220,46 @@ export function createArena(
 		const x = MathUtils.lerp(center, shot.aimX, shot.weight) + Math.sin(phase) * shake;
 		const y =
 			MathUtils.lerp(view * 0.352 + lift, shot.aimY, shot.weight) +
+			0.09 * shot.crane +
 			Math.cos(phase * 1.36) * shake * 0.52;
 		shake *= Math.exp(-ms * 0.021);
 		const push = reduceMotion.matches ? 0 : Math.min(0.062, shot.impact * 0.048);
 		const distance =
 			MathUtils.lerp(view, Math.max(shot.size, 1.4 / camera.aspect), shot.weight) *
 			distanceFactor *
-			(1 - push);
-		const yaw = shot.yaw * shot.weight;
-		const elevation = MathUtils.lerp(0.71, -0.225, shot.weight);
+			(1 - push + 0.085 * shot.crane);
+		const yaw = shot.yaw * shot.weight - 0.1 * shot.crane;
+		const elevation = MathUtils.lerp(0.71, shot.elevation, shot.weight) + 0.47 * shot.crane;
 		const horiz = Math.sqrt(distance * distance - elevation * elevation);
 		camera.position.set(x + horiz * Math.sin(yaw), y + elevation, horiz * Math.cos(yaw));
 		camera.lookAt(x, y, 0);
 		const gain = shot.power + 0.42 * shot.magic;
-		key.intensity = (place.id === 'isfahan' ? 2.23 : 2.06) - 0.98 * gain;
-		ambient.intensity = (place.id === 'isfahan' ? 1.21 : 0.91) - 0.4 * gain;
-		rim.intensity = 4 + gain * 2.5;
-		flare.color.set(shot.color);
+		const portrait = shot.opening;
+		// Mirror the key and rim for the reverse angle. Reuse the combat
+		// point light as a soft catchlight until the fighters face off.
+		const side = shot.speaker === 0 ? 1 : -1;
+		key.position.set(
+			MathUtils.lerp(2.5, side * 6.75, portrait),
+			5 - portrait * 2,
+			4 - portrait * 5.65
+		);
+		key.intensity = (place.id === 'isfahan' ? 2.23 : 2.06) - 0.98 * gain + 2.15 * portrait;
+		ambient.intensity = (place.id === 'isfahan' ? 1.21 : 0.91) - 0.4 * gain - 0.32 * portrait;
+		fill.position.x = MathUtils.lerp(-4, -side * 5, portrait);
+		rim.position.x = MathUtils.lerp(-1.5, -side * 5, portrait);
+		rim.intensity = 4 + gain * 2.5 + portrait * 3.75;
+		flare.color.set(portrait ? place.sun : shot.color);
 		rim.color.copy(sunset).lerp(flare.color, gain * 0.85);
-		flare.position.set(shot.lightX, shot.lightY, 0.93);
+		flare.position.set(portrait ? shot.aimX : shot.lightX, portrait ? 1.9 : shot.lightY, 0.93);
 		flare.intensity =
-			(shot.power * 4.1 + shot.magic * 2.6 + shot.burst * 3.5) * (reduceMotion.matches ? 0.48 : 1);
+			(shot.power * 4.1 + shot.magic * 2.6 + shot.burst * 3.5 + portrait * 0.35) *
+			(reduceMotion.matches ? 0.48 : 1);
 		stage.draw(m);
 		renderer.render(scene, camera);
 		const parallaxX = Math.round(-x * 95 - yaw * 1520);
-		const parallaxY = Math.round(lift * 220 - shot.weight * 550);
+		const parallaxY = Math.round(
+			lift * 220 - shot.weight * 550 - shot.elevation * portrait * 1900 - shot.crane * 160
+		);
 		if (parallaxX !== bgX || parallaxY !== bgY || shot.weight) {
 			bgX = parallaxX;
 			bgY = parallaxY;
@@ -254,13 +269,15 @@ export function createArena(
 				'%,' +
 				bgY / 100 +
 				'%,0) scale(' +
-				(1.1 + 0.41 * shot.weight) +
+				(1.1 + 0.41 * shot.weight - portrait * (shot.size - 1) * 0.24 - 0.035 * shot.crane) +
 				')';
 		}
-		const grade = shot.weight * 0.48 + gain * 0.37 + 0.12;
+		const grade = shot.weight * 0.48 + gain * 0.37 + 0.12 + 0.45 * portrait;
 		bg.style.filter =
 			'brightness(' +
-			((place.id === 'isfahan' ? 1.12 : place.id === 'persepolis' ? 0.76 : 0.89) - 0.65 * gain) +
+			((place.id === 'isfahan' ? 1.12 : place.id === 'persepolis' ? 0.76 : 0.89) -
+				0.65 * gain -
+				portrait * 0.24) +
 			') blur(' +
 			(grade * 6 + (place.id === 'damavand' ? 0 : 0.63)) +
 			'px)';
@@ -299,7 +316,7 @@ export function createArena(
 	function reset() {
 		initial = true;
 		shake = 0;
-		director = new Director();
+		director = new Director(tallScenery);
 		effects = new Effects(fx, place.id);
 	}
 	function dispose() {

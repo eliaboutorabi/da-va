@@ -120,24 +120,7 @@ const pleat = (a: number, folds: number) => {
 /** A sculpt which can also carry a colour per vertex, for dyed cloth and hair. */
 class Atelier extends Bust {
 	fit: Fit | null = null;
-	private total: number;
 	private dyes: { start: number; tints: number[] }[] = [];
-	constructor(...reliefs: Relief[]) {
-		super(...reliefs);
-		// Reliefs are lofted by Bust and own the leading vertices, caps included.
-		this.total = 0;
-		for (const r of reliefs) this.total += (r.rows + 2) * r.n;
-	}
-	override strip(
-		ink: string,
-		count: number,
-		n: number,
-		sample: (row: number, a: number, p: Vector3) => number,
-		capped = true
-	) {
-		this.total += (count + (capped ? 2 : 0)) * n;
-		return super.strip(ink, count, n, sample, capped);
-	}
 	/** An uncapped strip whose sampler also picks the colour. */
 	dye(count: number, n: number, sample: (row: number, a: number, p: Vector3, c: Color) => void) {
 		const start = this.total,
@@ -500,10 +483,10 @@ function pigment(look: Look, i: number, from = 0.45, to = 1): Pigment {
 /** A cupid's bow above a fuller lower lip. */
 function lips(b: Atelier, f: Relief, id: QueenId) {
 	const water = id === 'anahita';
-	const wide = water ? 3.48 : 3.62,
-		full = water ? 1.07 : 1.16;
+	const wide = water ? 3.32 : 3.85,
+		full = water ? 0.99 : 1.25;
 	// Anahita rests level. One corner of Sudabeh's mouth climbs higher.
-	const parting = (u: number) => -8.5 + u * u * (water ? 0.05 : u > 0 ? 0.57 : 0.21);
+	const parting = (u: number) => -8.5 + u * u * (water ? -0.12 : u > 0 ? 0.63 : 0.2);
 	const bow = (u: number) =>
 		parting(u) +
 		full * (1.05 * (1 - u * u) ** 0.85 - (water ? 0.27 : 0.32) * Math.exp(-((u / 0.14) ** 2))) +
@@ -591,15 +574,15 @@ function features(b: Atelier, face: ReturnType<typeof heroineFace>, id: QueenId)
 		looks[id].tones,
 		water
 			? [
-					[1.75, 3.58, 0.16],
-					[3.2, 4.2, 0.35],
-					[5, 4.6, 0.31],
-					[6.6, 4.45, 0.14],
+					[1.55, 3.41, 0.21],
+					[3.25, 3.82, 0.355],
+					[5.2, 4.11, 0.33],
+					[6.71, 4.15, 0.21],
 					[8, 3.9, 0.02]
 				]
 			: [
-					[1.75, 3.45, 0.14],
-					[3.4, 4.13, 0.35],
+					[1.48, 3.58, 0.2],
+					[3.4, 4.1, 0.41],
 					[5.4, 4.88, 0.34],
 					[6.8, 4.95, 0.21],
 					[8.2, 4.2, 0.02]
@@ -607,7 +590,7 @@ function features(b: Atelier, face: ReturnType<typeof heroineFace>, id: QueenId)
 	);
 	const { deep } = flesh(SKIN);
 	for (const s of sides) {
-		b.oval(deep, face.at(s, -4.91, -0.12), 0.43, 0.239, 0.46, s * 0.29, 8);
+		b.oval(deep, face.at(s, -4.92, -0.12), 0.51, 0.259, 0.5, s * 0.29, 8);
 		// Short curved lash clusters above the kohl, longest at the outer corner.
 		for (let i = 0; i < 8; i++) {
 			const t = i / 8;
@@ -884,14 +867,17 @@ export function head(id: QueenId): Sculpt {
 	Object.assign(
 		f.lids,
 		id === 'anahita'
-			? { reach: 2.36, tilt: 0.18, upper: 1.08, lower: 0.6 }
-			: { reach: 2.42, tilt: 0.32, upper: 0.94, lower: 0.55 }
+			? { reach: 2.35, tilt: 0.055, upper: 0.81, lower: 0.53 }
+			: { reach: 2.44, tilt: 0.16, upper: 0.82, lower: 0.54 }
 	);
 	complexionQueen(f, id);
 	const b = new Atelier(f);
+	b.hairTones = look.tones;
 	features(b, f, id);
+	b.hairTones = [...look.tones, '#ffffff'];
 	coiffure(b, look, id);
 	hairline(b, look, f);
+	b.hairTones = [];
 	if (id === 'anahita') diadem(b, look);
 	else coronet(b, look, f);
 	b.fit = portrait(id);
@@ -1659,7 +1645,7 @@ export function forearm(id: QueenId): Sculpt {
 		b = new Atelier(),
 		water = id === 'anahita';
 	const arm: Station[] = [
-		[-38, 3.7, 3.3, 0, 0.85],
+		[-35, 2.8, 2.6, 0, 0.85],
 		[-33, 4.1, 3.6],
 		[-25, 5, 4.7],
 		[-15, 5.8, 5.7],
@@ -1778,143 +1764,6 @@ export function forearm(id: QueenId): Sculpt {
 	}
 	band(b, -33.6, 5.3, 4.9, 0.9, look.metalLit);
 	band(b, -35, 4.9, 4.5, 0.8, look.metal);
-	return b;
-}
-
-// ---------------------------------------------------------------- hands
-
-/** Closed hand. Fingers run down -Y, thumb on -X, like armor.ts. */
-export function fist(id: QueenId): Sculpt {
-	const look = looks[id],
-		b = new Atelier();
-	b.fit = slim(0.84, 0.94, 0.88);
-	const { shadow, light } = flesh(SKIN);
-	form(
-		b,
-		SKIN,
-		[
-			[-9.2, 5.6, 2.9, -0.3],
-			[-7, 6.2, 3.9, 0.1],
-			[-3, 5.6, 3.9, 0.1],
-			[1.5, 4.2, 3.5, 0, 0.88],
-			[5, 3.7, 3.3, 0, 0.8]
-		],
-		12
-	);
-	for (let i = 0; i < 4; i++) {
-		const x = i * 2.95 - 4.4,
-			q = i === 3 ? 0.84 : i === 0 ? 0.95 : 1;
-		b.sweep(
-			SKIN,
-			[
-				[x * 0.9, -3.6, -1.7, 1.4 * q],
-				[x, -8.7, -1.3, 1.72 * q],
-				[x, -10.7, 1.9, 1.46 * q],
-				[x, -9.8, 4.6, 1.42 * q],
-				[x, -6.9, 5.1, 1.2 * q],
-				[x * 0.94, -5.4, 3.5, 0.85 * q]
-			],
-			7
-		);
-		b.oval(light, [x, -9.1, -1.7], 1.2 * q, 1.3 * q, 1.2 * q, 0, 6);
-		b.sweep(
-			shadow,
-			[
-				[x * 0.4, 0, -3.5, 0.06],
-				[x * 0.7, -3.8, -3.75, 0.24],
-				[x * 0.95, -7.4, -2.9, 0.06]
-			],
-			4
-		);
-	}
-	b.oval(SKIN, [-3.7, -3.2, 2.9], 2.7, 4.2, 2.8, -0.42, 9);
-	b.sweep(
-		SKIN,
-		[
-			[-4.1, -0.4, 1.8, 2.2],
-			[-5.6, -4.4, 4, 2.05],
-			[-4.4, -7, 6, 1.65],
-			[-1.6, -8, 6.9, 1.5],
-			[0.8, -8.2, 6.7, 0.8]
-		],
-		8
-	);
-	b.oval(id === 'sudabeh' ? '#7a1f29' : light, [-0.2, -8, 7.9], 1.1, 0.72, 0.42, 0, 6);
-	if (id === 'sudabeh') stone(b, look, [1.5, -11, 3.3], 1.15);
-	return b;
-}
-
-/** Open, composed hand. Fingers rise along +Y, palm faces +Z, thumb on -X. */
-export function palm(id: QueenId): Sculpt {
-	const look = looks[id],
-		b = new Atelier();
-	b.fit = slim(0.82, 1, 0.86);
-	const { shadow, light } = flesh(SKIN);
-	const nail = id === 'sudabeh' ? '#7a1f29' : light;
-	form(
-		b,
-		SKIN,
-		[
-			[-4, 3.8, 3.3, 0, 0.78],
-			[0.5, 4.1, 2.9],
-			[4.5, 5.3, 2.5],
-			[8.6, 5.6, 2],
-			[10.4, 4.4, 1.1]
-		],
-		12
-	);
-	for (let i = 0; i < 4; i++) {
-		// The middle fingers relax together while the outer two lift away.
-		const x = i * 2.72 - 4.1,
-			long = [16.8, 18.3, 17.6, 14.8][i],
-			curl = [0.5, 1.7, 2.1, 0.7][i],
-			r = i === 3 ? 0.86 : 1;
-		b.sweep(
-			SKIN,
-			[
-				[x, 7.6, -0.1, 1.4 * r],
-				[x * 1.1, 10.6, 0, 1.38 * r],
-				[x * 1.2, mix(10.6, long, 0.4), 0.2 + curl * 0.3, 1.08 * r],
-				[x * 1.26, mix(10.6, long, 0.62), 0.4 + curl * 0.7, 1.14 * r],
-				[x * 1.33, mix(10.6, long, 0.86), 0.5 + curl * 1.2, 0.88 * r],
-				[x * 1.37, long, 0.5 + curl * 1.6, 0.65 * r],
-				[x * 1.38, long + 0.43, 0.67 + curl * 1.67, 0.13 * r]
-			],
-			7
-		);
-		b.oval(
-			nail,
-			[x * 1.35, mix(10.6, long, 0.94), -0.2 + curl * 1.35],
-			0.55 * r,
-			0.95 * r,
-			0.32,
-			0,
-			6
-		);
-	}
-	b.oval(SKIN, [-3, 2.8, 1.3], 2.2, 4, 1.9, 0.35, 9);
-	b.sweep(
-		SKIN,
-		[
-			[-2.4, 1, 0.6, 2.2],
-			[-5.6, 4.4, 1.4, 1.9],
-			[-7.2, 7.4, 2, 1.35],
-			[-8.5, 9.8, 2.4, 1.2],
-			[-9.2, 12, 2.8, 0.55]
-		],
-		8
-	);
-	b.sweep(
-		shadow,
-		[
-			[-2.4, 1.4, 2.95, 0.06],
-			[-1.4, 5, 2.4, 0.12],
-			[2, 7.6, 1.95, 0.13],
-			[4.4, 7.8, 1.5, 0.05]
-		],
-		4
-	);
-	if (id === 'sudabeh') band(b, 11.4, 1.75, 1.65, 0.7, look.metalLit, 0.05, 1.5);
 	return b;
 }
 
