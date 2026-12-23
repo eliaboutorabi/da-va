@@ -87,7 +87,8 @@ export function terrace(venue: Arena) {
 	const root = new Group();
 	const materials = new Set<Material>(),
 		solids = new Set<BufferGeometry>(),
-		maps: Texture[] = [];
+		maps: Texture[] = [],
+		batches: InstancedMesh[] = [];
 	function place<G extends BufferGeometry, M extends Material>(
 		g: G,
 		m: M,
@@ -101,6 +102,14 @@ export function terrace(venue: Arena) {
 		materials.add(m);
 		solids.add(g);
 		return mesh;
+	}
+	function instances(geometry: BufferGeometry, material: MeshPhongMaterial, count: number) {
+		const batch = new InstancedMesh(geometry, material, count);
+		root.add(batch);
+		solids.add(geometry);
+		materials.add(material);
+		batches.push(batch);
+		return batch;
 	}
 	const texture = new TextureLoader().load('./art/basalt.webp');
 	texture.wrapS = texture.wrapT = RepeatWrapping;
@@ -196,26 +205,36 @@ export function terrace(venue: Arena) {
 	const collar = new CylinderGeometry(0.151, 0.143, 0.047, 16);
 	const bead = new CylinderGeometry(0.022, 0.012, 0.17, 5);
 	const face = new BoxGeometry(1.25, 0.118, 0.028);
-	for (let i = -8; i <= 8; i++) {
-		place(face, black, i * 1.261, 0.064, -4.343);
+	// Bake the repeated rigid trim once. Keep the animated flames and
+	// translucent lantern glass separate for their per-light uniforms and sorting.
+	const trim = instances(face, black, 17);
+	const anchor = new Object3D();
+	for (let i = 0; i < trim.count; i++) {
+		anchor.position.set((i - 8) * 1.261, 0.064, -4.343);
+		anchor.updateMatrix();
+		trim.setMatrixAt(i, anchor.matrix);
 	}
 	const board = new PlaneGeometry(1, 1);
-	const poles = (
-		garden ? [-6, -3.64, 3.64, 6] : palace ? [-6.4, -4.13, 4.13, 6.4] : [-6.15, -3.44, 3.44, 6.15]
-	).map((x, i) => {
+	const positions = garden
+		? [-6, -3.64, 3.64, 6]
+		: palace
+			? [-6.4, -4.13, 4.13, 6.4]
+			: [-6.15, -3.44, 3.44, 6.15];
+	const prongs = instances(bead, black, positions.length * 16);
+	const bars = garden ? instances(bead, bronze, positions.length * 7) : undefined;
+	const poles = positions.map((x, i) => {
 		place(plinth, black, x, 0.255, -4.5);
 		place(plinth, bronze, x, 0.32, -4.5).scale.set(0.76, 0.16, 0.76);
 		place(collar, bronze, x, 0.765, -4.5);
 		place(collar, bronze, x, 0.69, -4.5).scale.set(0.87, 0.52, 0.87);
 		place(rim, bronze, x, 0.99, -4.5).scale.y = 0.52;
+		anchor.scale.setScalar(1);
 		for (let j = 0; j < 16; j++) {
 			const a = (j * Math.PI) / 8;
-			place(bead, black, x + 0.174 * Math.sin(a), 0.862, -4.5 + 0.174 * Math.cos(a)).rotation.set(
-				0.69,
-				a,
-				0,
-				'YXZ'
-			);
+			anchor.position.set(x + 0.174 * Math.sin(a), 0.862, -4.5 + 0.174 * Math.cos(a));
+			anchor.rotation.set(0.69, a, 0, 'YXZ');
+			anchor.updateMatrix();
+			prongs.setMatrixAt(i * 16 + j, anchor.matrix);
 		}
 		place(base, bronze, x, 0.57, -4.5);
 		place(metal, bronze, x, 0.87, -4.5);
@@ -223,7 +242,7 @@ export function terrace(venue: Arena) {
 		const fire = place(board, plume(), x, 1.38, -4.5);
 		fire.scale.set(forge ? 1.38 : garden ? 0.53 : 0.95, forge ? 1.52 : garden ? 0.64 : 1.05, 1);
 		fire.position.y = forge ? 1.62 : garden ? 1.22 : 1.38;
-		if (garden) {
+		if (bars) {
 			place(new CylinderGeometry(0.045, 0.26, 0.24, 8), bronze, x, 1.54, -4.5);
 			place(
 				new CylinderGeometry(0.115, 0.148, 0.41, 8),
@@ -237,15 +256,17 @@ export function terrace(venue: Arena) {
 				1.2,
 				-4.5
 			);
-			place(bead, bronze, x, 1.71, -4.5);
+			anchor.rotation.set(0, 0, 0);
+			anchor.position.set(x, 1.71, -4.5);
+			anchor.updateMatrix();
+			bars.setMatrixAt(i * 7, anchor.matrix);
 			place(collar, bronze, x, 1.42, -4.5).scale.set(1.73, 1, 1.73);
+			anchor.scale.set(0.7, 2.87, 0.7);
 			for (let j = 0; j < 6; j++) {
 				const a = (j * Math.PI) / 3;
-				place(bead, bronze, x + 0.21 * Math.cos(a), 1.19, -4.5 + 0.21 * Math.sin(a)).scale.set(
-					0.7,
-					2.87,
-					0.7
-				);
+				anchor.position.set(x + 0.21 * Math.cos(a), 1.19, -4.5 + 0.21 * Math.sin(a));
+				anchor.updateMatrix();
+				bars.setMatrixAt(i * 7 + j + 1, anchor.matrix);
 			}
 		}
 
@@ -303,12 +324,9 @@ export function terrace(venue: Arena) {
 		}
 	}
 	// Both chains share one draw call. The pitch keeps consecutive links interlocked.
-	let chains: InstancedMesh | undefined;
 	if (forge) {
 		const link = new TorusGeometry(0.094, 0.022, 7, 14);
-		solids.add(link);
-		chains = new InstancedMesh(link, black, 64);
-		const anchor = new Object3D();
+		const chains = instances(link, black, 64);
 		for (let i = 0; i < 64; i++) {
 			const j = i % 32;
 			const side = i < 32 ? -1 : 1;
@@ -318,7 +336,6 @@ export function terrace(venue: Arena) {
 			anchor.updateMatrix();
 			chains.setMatrixAt(i, anchor.matrix);
 		}
-		root.add(chains);
 	}
 
 	const shard: BufferGeometry = new ConeGeometry(0.15, 1, 5);
@@ -334,16 +351,11 @@ export function terrace(venue: Arena) {
 		shininess: 27,
 		specular: 0xec9a41
 	});
-	materials.add(ore);
-	const spikes = new InstancedMesh(shard, ice, 17);
+	const spikes = instances(shard, ice, 17);
 	spikes.frustumCulled = false;
-	root.add(spikes);
-	solids.add(shard);
 	const rock = new DodecahedronGeometry(1);
-	const scatter = new InstancedMesh(rock, ore, 44);
+	const scatter = instances(rock, ore, 44);
 	scatter.frustumCulled = false;
-	root.add(scatter);
-	solids.add(rock);
 	const chunk = new Object3D();
 	const overhead = place(rock, ice, 0, 0, 0);
 	// One instanced draw for the rubble. Each piece follows an independent
@@ -429,9 +441,7 @@ export function terrace(venue: Arena) {
 		root,
 		draw,
 		dispose() {
-			chains?.dispose();
-			spikes.dispose();
-			scatter.dispose();
+			for (const batch of batches) batch.dispose();
 			for (const m of materials) m.dispose();
 			for (const s of solids) s.dispose();
 			for (const t of maps) t.dispose();
