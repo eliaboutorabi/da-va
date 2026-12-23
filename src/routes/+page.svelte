@@ -602,6 +602,11 @@
 		'انتخاب مبارز',
 		muted ? 'وصل صدا' : 'قطع صدا'
 	]);
+	// CSS variables resolve relative URLs beside the generated stylesheet.
+	// Use the page URL so static deployments under a subdirectory work too.
+	function menuImage(name: 'slash' | 'indigo') {
+		return 'url("' + new URL('./art/arena/' + name + '.webp', document.baseURI).href + '")';
+	}
 	function aimAt(i: number) {
 		if (index !== i) audio.play('select');
 		index = i;
@@ -1168,8 +1173,8 @@
 			{const winner = $derived(game.fighters[game.winner ?? 0])}
 			<div
 				class={['overlay', 'edict', { result: victory, west: victory && winner.facing === -1 }]}
-				style:--silk="url('./art/arena/indigo.webp')"
-				style:--cinnabar="url('./art/arena/slash.webp')"
+				style:--silk={menuImage('indigo')}
+				style:--cinnabar={menuImage('slash')}
 			>
 				<section>
 					<header>
