@@ -1,3 +1,4 @@
+import { VICTORY_FRAMES, type Battle } from '../game/combat';
 import { stature } from './stature';
 import type { Arena } from '../game/arenas';
 import {
@@ -40,7 +41,7 @@ export function createArena(
 	canvas: HTMLCanvasElement,
 	fx: HTMLCanvasElement,
 	bg: HTMLElement,
-	match: Match,
+	match: Battle,
 	place: Arena
 ) {
 	const renderer = new WebGLRenderer({
@@ -169,7 +170,7 @@ export function createArena(
 		phase = 0,
 		bgX = NaN,
 		bgY = NaN;
-	function draw(m: Match, dt: number, speech?: { id: FighterId; open: number }, pause = false) {
+	function draw(m: Battle, dt: number, speech?: { id: FighterId; open: number }, pause = false) {
 		paused = pause;
 		current = m;
 		adapt(dt);
@@ -234,7 +235,20 @@ export function createArena(
 		let elevation = MathUtils.lerp(0.71, shot.elevation, shot.weight) + 0.47 * shot.crane;
 		// A lens shift makes room for the menu without changing the simulation
 		// or panning away from either fighter on the next gameplay frame.
-		if (paused || (m.phase === 'over' && m.winner !== null)) {
+		// Finish the camera move before the menu fades in. The victory
+		// line plays over the same lens, with no cut when control returns.
+		const crowning =
+			m.phase === 'ko' &&
+			m.winner !== null &&
+			m.fighters[m.winner].wins >= 2 &&
+			!reduceMotion.matches;
+		const framingMenu =
+			paused || m.phase === 'over'
+				? 1
+				: crowning
+					? MathUtils.smoothstep(m.phaseFrame, VICTORY_FRAMES - 62, VICTORY_FRAMES - 4)
+					: 0;
+		if (framingMenu) {
 			const stacked = canvas.clientWidth <= canvas.clientHeight;
 			const panel = camera.aspect <= 1.4 ? 0.4 : 0.35;
 			const subject = m.fighters[m.winner ?? 0];
@@ -248,22 +262,23 @@ export function createArena(
 				yaw = 0;
 				elevation = 0.49;
 			} else {
-				x = subject.x;
-				y = stature(subject.id) * 1.34;
-				distance =
+				x = MathUtils.lerp(x, subject.x, framingMenu);
+				y = MathUtils.lerp(y, stature(subject.id) * 1.34, framingMenu);
+				const settled =
 					distanceFactor *
 					Math.max(
 						(stacked ? 4.18 : 2.34) * stature(subject.id),
 						(stacked ? 1.38 : 2.2) / camera.aspect
 					);
-				yaw = subject.facing * 0.74;
-				elevation = -0.23;
+				distance = MathUtils.lerp(distance, settled, framingMenu);
+				yaw = MathUtils.lerp(yaw, subject.facing * 0.74, framingMenu);
+				elevation = MathUtils.lerp(elevation, -0.23, framingMenu);
 			}
 			camera.setViewOffset(
 				width,
 				height,
-				stacked ? 0 : width * panel * 0.5 * (paused ? 1 : subject.facing),
-				stacked ? height * 0.25 : 0,
+				stacked ? 0 : framingMenu * width * panel * 0.5 * (paused ? 1 : subject.facing),
+				stacked ? framingMenu * height * 0.25 : 0,
 				width,
 				height
 			);

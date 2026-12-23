@@ -18,6 +18,8 @@ export class Director {
 	private superAt = -Infinity;
 	private dodgeAt = -Infinity;
 	private impactAt = -Infinity;
+	private throwAt = -Infinity;
+	private thrower: Side = 0;
 	private heavy = 0;
 	private actor: Side = 0;
 	private hitX = 0;
@@ -25,6 +27,10 @@ export class Director {
 	private hue = '#ffc083';
 	event(e: GameEvent, m: Match) {
 		if (e.type === 'parry' && e.action === 'dash') this.dodgeAt = m.frame;
+		if (e.type === 'heavy' && e.action === 'throw') {
+			this.throwAt = m.frame;
+			this.thrower = e.side;
+		}
 		if (e.type === 'super') {
 			this.superAt = m.frame;
 			this.actor = e.side;
@@ -104,13 +110,22 @@ export class Director {
 		const contact = source ? ease(burst * 3) : 1;
 		const castX = source ? source.x + source.facing * (0.51 + source.progress * 1.2) : 0;
 		const castY = source ? source.y + 0.96 * stature(source.id) : 0;
+		// Use the nine frozen ticks on a confirmed release to see over the
+		// thrower's shoulder. An escaped throw never moves the camera.
+		const age = m.frame - this.throwAt;
+		const close =
+			m.phase === 'fight' && !reduced && age < 19
+				? 0.73 * ease((age + 1) / 6) * (1 - ease((age - 6) / 13))
+				: 0;
+		const pair = m.fighters;
+		const thrower = pair[this.thrower];
 		return {
 			intro,
 			speaker,
 			take,
 			opening,
 			crane,
-			elevation: opening ? -0.42 + 0.18 * dolly : -0.225,
+			elevation: close ? 0.05 : opening ? -0.42 + 0.18 * dolly : -0.225,
 			charging,
 			// During a successful backstep only the defender keeps moving through hitstop.
 			dodge: ease((m.frame - this.dodgeAt + 1) / 4),
@@ -120,23 +135,28 @@ export class Director {
 			power,
 			magic,
 			color,
-			weight: reduced ? 0 : Math.max(zoom, opening, victory * 0.8),
-			aimX: focus.x + dx * (opening ? 0.48 - 0.18 * dolly : 0.29 + finalRound * 0.62),
-			aimY:
-				focus.y +
-				stature(focus.id) *
-					(opening ? 1.46 + 0.2 * dolly + portrait : 1.31 + elevated * 0.7 + lift),
-			yaw:
-				dx *
-				(opening
-					? speaker === 0
-						? first
-						: answer
-					: (focus.id === 'rostam' ? 0.97 : 0.58) - 0.4 * unit(charging)),
-			size:
-				elevated +
-				lift +
-				(opening ? shoulder - (shoulder - 0.89) * dolly : 1.84 - 0.33 * unit(charging)),
+			weight: reduced ? 0 : Math.max(zoom, opening, victory * 0.8, close),
+			aimX: close
+				? (pair[0].x + pair[1].x) * 0.5
+				: focus.x + dx * (opening ? 0.48 - 0.18 * dolly : 0.29 + finalRound * 0.62),
+			aimY: close
+				? 1.19
+				: focus.y +
+					stature(focus.id) *
+						(opening ? 1.46 + 0.2 * dolly + portrait : 1.31 + elevated * 0.7 + lift),
+			yaw: close
+				? thrower.facing * (-0.57 + 0.61 * unit(age / 18))
+				: dx *
+					(opening
+						? speaker === 0
+							? first
+							: answer
+						: (focus.id === 'rostam' ? 0.97 : 0.58) - 0.4 * unit(charging)),
+			size: close
+				? 2.22
+				: elevated +
+					lift +
+					(opening ? shoulder - (shoulder - 0.89) * dolly : 1.84 - 0.33 * unit(charging)),
 			lightX: castX + (this.hitX - castX) * contact,
 			lightY: castY + (Math.max(this.hitY, 0.4) - castY) * contact
 		};

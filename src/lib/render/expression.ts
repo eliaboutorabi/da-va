@@ -3,6 +3,7 @@ import { FIRST_INTRO_FRAMES, FPS, SUPER_FREEZE } from '../game/combat';
 import { openingLine } from '../game/dialogue';
 import type { FighterId, Match } from '../game/types';
 import type { Shot } from './direction';
+import { stature } from './stature';
 import { portrait } from './portrait';
 import { fighterMaterial } from './material';
 
@@ -196,13 +197,16 @@ export function expression(id: FighterId) {
 		// Root mirroring keeps the opponent on local +X for either player.
 		const opponent = match.fighters[1 - side];
 		const height =
-			(opponent.y - f.y || 0) + (f.crouching ? 0.47 : 0) - (opponent.crouching ? 0.47 : 0);
+			(opponent.y - f.y || 0) +
+			(f.crouching ? 0.47 : 0) -
+			(opponent.crouching ? 0.47 : 0) +
+			1.64 * (stature(opponent.id) - stature(id));
 		const glance = 0.055 * Math.tanh(4 * Math.sin(3.35 * t + phase));
 		tension.set(
 			restingBrow + effort + 0.31 * mouth,
 			lift * (id === 'sudabeh' || id === 'zahak' ? 0.57 : 0.22),
 			(f.action === 'victory' ? 0 : 0.28) + glance,
-			0.34 * Math.tanh(height) + 0.028 * Math.sin(4 * t + phase)
+			(f.action === 'victory' ? 0 : 0.34 * Math.tanh(height)) + 0.028 * Math.sin(4 * t + phase)
 		);
 		// A guarded gaze settles during combat and releases in victory.
 		const squint =
