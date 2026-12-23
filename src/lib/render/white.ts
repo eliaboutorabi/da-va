@@ -189,10 +189,10 @@ function tress(b: Sculpt, color: string, knots: Knot[], facing: V3, flat = 0.52,
 	if (turn < 0.35) return;
 	const fringe = path.map(([x, y, z, r], i): Knot => {
 		const t = i / (path.length - 1);
-		const spread = r * 0.66 * Math.sin(Math.PI * t) + t * t * 0.88;
+		const spread = r * 0.53 * Math.sin(Math.PI * t) + t * t * 0.32;
 		return [
-			x + facing[0] * spread + Math.sin(t * 6 + turn * 7) * r * 0.33,
-			y + facing[1] * spread + 0.91 * t,
+			x + facing[0] * spread + Math.sin(t * 6 + turn * 7) * r * 0.31,
+			y + facing[1] * spread + 0.37 * t,
 			z + facing[2] * spread,
 			Math.max(0.015, r * 0.116)
 		];
@@ -449,8 +449,91 @@ function link(b: Sculpt, [x, y, z]: V3, dir: V3, edge: boolean) {
 
 // Head -----------------------------------------------------------------------
 
+/** A ridge (positive) or furrow (negative) carved along |x|, y points:
+ * soft cross-section, push in centimetres, then the path. */
+type Carving = [number, number, ...[number, number][]];
+
+const carvings: Carving[] = [
+	// Knotted brow muscle, low at the nose and flaring to the temples.
+	[1.15, 1.7, [1.3, 3.3], [3.2, 4.1], [6, 5], [8.8, 5.6]],
+	// Frown knots and the fold where the lid tucks beneath the brow.
+	[0.42, -0.75, [0.75, 2.8], [1, 4.2], [1.7, 5.8]],
+	[0.5, -0.45, [2.6, 2.5], [4.6, 3.3], [7.4, 3.8]],
+	[0.35, -0.3, [0, 7], [3.2, 6.7], [6.6, 7.9]],
+	// Weathered pouch under the eye, and crow's feet.
+	[0.5, 0.45, [2.8, -0.1], [4.8, -0.45], [7.2, 0.45]],
+	[0.4, -0.45, [2.7, -0.9], [5, -1.45], [7.8, -0.2]],
+	[0.33, -0.35, [7.9, 2.1], [9.3, 1.9], [10.8, 2.5]],
+	[0.33, -0.35, [7.9, 1.3], [9.2, 0.3], [10.3, -0.3]],
+	// Zygomatic arch sweeping from the ear down into the muzzle.
+	[1.64, 1.17, [11, 0.6], [8.6, -1.6], [6.4, -2.9]],
+	[1.25, -0.8, [10.4, -3.8], [8.2, -5.6], [7.6, -8.4]],
+	[0.9, 0.55, [10.4, -6], [9.2, -9], [7.2, -12]],
+	// The snarl: bunched bridge, flared wing and deep fold to the mouth.
+	[0.54, -0.37, [0, 0.55], [1.3, 0.3], [2.7, -1]],
+	[0.54, -0.33, [0, -1], [1.1, -1.15], [2.4, -2.3]],
+	[0.55, 0.65, [1.4, -0.7], [3.1, -1.9], [3.9, -3]],
+	[0.58, -0.71, [2.6, -2.8], [3.9, -3.6], [3.6, -4.9]],
+	[0.82, -0.76, [3.8, -3.2], [5.3, -5.4], [6.4, -8.3], [6.6, -11]],
+	[0.8, 0.6, [3.4, -2.6], [5.6, -4], [7.1, -7], [7.5, -10]]
+];
+
+const folds = carvings.map(([width, push, ...path]) => {
+	const ys = path.map((point) => point[1]);
+	return { width, push, path, low: Math.min(...ys) - 3 * width, high: Math.max(...ys) + 3 * width };
+});
+
+function carve(x: number, y: number) {
+	let sum = 0;
+	for (const { width, push, path, low, high } of folds) {
+		if (y < low || y > high) continue;
+		let near = Infinity;
+		for (let i = 1; i < path.length; i++) {
+			const [ax, ay] = path[i - 1],
+				dx = path[i][0] - ax,
+				dy = path[i][1] - ay,
+				t = clamp(((x - ax) * dx + (y - ay) * dy) / (dx * dx + dy * dy), 0, 1);
+			near = Math.min(near, (x - ax - dx * t) ** 2 + (y - ay - dy * t) ** 2);
+		}
+		sum += push * Math.exp(-near / (width * width));
+	}
+	return sum;
+}
+
+/** The demon's face: rounded profile, fine rows over the features and carved folds. */
+class Visor extends Relief {
+	override section(y: number): Knot {
+		const lo = super.section(y - 1.2),
+			mid = super.section(y),
+			hi = super.section(y + 1.2);
+		return mid.map((v, i) => 0.25 * lo[i] + 0.5 * v + 0.25 * hi[i]) as Knot;
+	}
+	override height(row: number) {
+		if (row <= 6) return mix(-18, -11.5, row / 6);
+		if (row <= 49) return mix(-11.5, 8, (row - 6) / 43);
+		return mix(8, 17, (row - 49) / 8);
+	}
+	protected override bearing(i: number) {
+		const a = (2 * Math.PI * i) / this.n;
+		return a - 0.52 * Math.sin(a);
+	}
+	protected override press(x: number, y: number, front: number): [number, number] {
+		const [side, out] = super.press(x, y, front);
+		return [side, front > 0 ? out + clamp(front * 2.5, 0, 1) * carve(Math.abs(x), y) : out];
+	}
+	override vertex(...[row, i, p, color]: Parameters<Relief['vertex']>) {
+		super.vertex(row, i, p, color);
+		if (p.z < 0) return;
+		const f = clamp(Math.cos(this.bearing(i)) * 2.5, 0, 1),
+			x = Math.abs(p.x);
+		// Hollows gather shade, crests catch frost, and old hide is mottled.
+		const mottle = 0.035 * Math.sin(x * 2.3 + p.y * 1.1) * Math.sin(x * 0.9 - p.y * 2.7);
+		color.multiplyScalar(1 + f * (clamp(carve(x, p.y) * 0.11, -0.18, 0.13) + mottle));
+	}
+}
+
 function mask() {
-	return new Relief(
+	return new Visor(
 		slate,
 		[
 			[-18, 4.4, 4.4, 7.6, 0.5],
@@ -467,20 +550,22 @@ function mask() {
 		],
 		[
 			// Heavy brow lifting to the temples, knotted glabella, deep sockets.
-			[4.6, 4.3, 3.6, 1.4, 2.8],
-			[8.6, 6, 3, 1.3, 1.7],
-			[0, 3.8, 1.8, 1.7, 1.7],
-			[4.9, 1.7, 2.9, 1.6, -2.5],
-			[11, 7, 2.4, 3, -0.8, -0.8],
-			// High cheekbones above lean cheeks.
-			[8.4, -1.6, 3.2, 1.6, 2.5, 1.1],
-			[8.6, -7.4, 2.4, 2.8, -1.8, -0.9],
-			// Long, proud nose over a compact muzzle.
-			[0, -7.4, 5.4, 4, 2.5],
-			[0, 0.4, 1.5, 3.2, 2.3],
-			[0, -3.5, 2, 1.5, 2.7],
-			[2.7, -4.1, 1.2, 1.2, 1.9],
-			[4.9, -4.6, 1.2, 2.2, 1.2],
+			[4.6, 4.7, 3.4, 1.5, 1.5],
+			[8.6, 6, 3, 1.5, 1.2],
+			[0, 3.6, 1.7, 1.6, 1.8],
+			[4.9, 1.6, 2.7, 1.5, -2.2],
+			[11.2, 6.5, 2.4, 3, -0.9, -0.6],
+			// Broad cheek mass; the arch and hollow are carved across it.
+			[8.2, -2, 3, 2.4, 1.1, 0.5],
+			[9, -6.8, 2.6, 3, -0.7, -0.5],
+			// Broad leonine nose over a full muzzle with heavy whisker pads.
+			[0, -7.2, 5.2, 3.6, 2.1],
+			[2.9, -6.3, 1.9, 1.5, 1.1],
+			[0, 0.2, 1.6, 3.2, 2.1],
+			[0, -3.4, 1.88, 1.45, 2.83],
+			[2.55, -4, 1.3, 1.1, 2.2],
+			[1.55, -5.15, 0.7, 0.5, -1.2],
+			[0, -6.4, 0.45, 1.3, -0.45],
 			// Grim parted mouth over a strong chin.
 			[0, -9.6, 4.2, 1.1, -2.8],
 			[0, -11.6, 4.4, 1, 1.5],
@@ -488,25 +573,29 @@ function mask() {
 			[8.8, -12, 2.4, 2.4, 0.5, 1]
 		],
 		[
-			[4.9, 1.7, 3, 1.7, slateDeep, 0.9],
-			[0, 2.6, 1.2, 1.6, slateDeep, 0.35],
-			[8.8, -7.2, 2.3, 3, slateDeep, 0.6],
+			[4.9, 1.7, 2.9, 1.6, slateDeep, 0.72],
+			[8.8, -6.6, 2.6, 2.8, slateDeep, 0.35],
 			[11.2, 6, 2, 4, slateDeep, 0.5],
-			[3.2, -1.4, 0.8, 2.4, slateDeep, 0.55],
-			[5.8, -6.2, 0.8, 2.6, slateDeep, 0.45],
-			[0, -5.5, 2.4, 0.55, slateDeep, 0.65],
+			[1.72, -4.98, 0.84, 0.62, pitch, 0.98],
+			[0, -6.5, 3.4, 0.8, slateDeep, 0.3],
 			[0, -9.6, 4.4, 1, '#1a0810', 1],
+			// Duskier, warmer muzzle and nose leather.
+			[0, -3.6, 2.8, 1.5, '#382c44', 0.55],
+			[3.4, -6.6, 2.8, 2, '#56425a', 0.4],
+			// Cold light spilling from the eyes onto the orbit.
+			[4.8, 0.3, 2.4, 0.8, '#55789c', 0.34],
 			// Frost-bitten highlights.
-			[8.2, -1.3, 2.6, 0.9, slateLit, 0.85],
-			[5, 5.3, 4, 0.9, slateLit, 0.65],
-			[0, 0, 0.7, 3.2, slateLit, 0.65],
-			[0, -3, 1.5, 0.8, slateLit, 0.55],
+			[8.4, -1.2, 2.4, 1.1, slateLit, 0.6],
+			[4.6, 4.8, 3.4, 0.9, slateLit, 0.5],
+			[0, 0, 0.8, 2.8, slateLit, 0.55],
+			[0, -2.9, 1.1, 0.7, slateLit, 0.6],
+			[2.6, -3.8, 0.7, 0.6, slateLit, 0.35],
 			[0, 7.5, 4, 1.6, slateLit, 0.35],
-			[0, -14.6, 2.4, 1.1, slateLit, 0.45],
-			[4.9, -4.2, 0.8, 1.8, slateLit, 0.4]
+			[0, -14.6, 2.4, 1.1, slateLit, 0.45]
 		],
-		46,
-		60
+		58,
+		68,
+		0.9
 	);
 }
 
@@ -557,142 +646,99 @@ function horn(b: Sculpt, s: number) {
 	}
 }
 
+/** Almond opening of a demon eye: t runs from the inner (-1) to the outer corner,
+ * `open` from the lower lid (-1) to the upper (1). */
+function slit(t: number, open: number): [number, number] {
+	const bow = Math.max(0, 1 - t * t) ** 0.8;
+	return [
+		4.95 + 2.55 * t,
+		1.65 + 0.68 * t + open * bow * (open > 0 ? 0.95 + 0.24 * t : 0.9 - 0.1 * t)
+	];
+}
+
 function glare(b: Sculpt, f: Relief) {
+	const heart = f.at(4.95, 1.65)[2];
 	for (const s of sides) {
-		b.sweep(
-			pitch,
-			on(f, s, 0.1, [
-				[2, 0.5, 0.1],
-				[3.4, 1.2, 0.95],
-				[5, 1.65, 1.05],
-				[6.6, 2.3, 0.75],
-				[8.4, 3.2, 0.05]
-			]),
-			7
-		);
-		// Narrow glacier-blue eyes with a slit pupil, burning under the brow.
-		ribbon(
-			b,
+		/** A convex eyeball front, never sinking behind the socket around it. */
+		const seat = (x: number, y: number, lift = 0): V3 => {
+			const globe = heart + 1 - ((x - 4.95) / 3.4) ** 2 - 0.7 * ((y - 1.65) / 2.2) ** 2;
+			return [s * x, y, Math.max(f.at(x, y)[2] + 0.15, globe) + lift];
+		};
+		// Glacial eyeball filling the almond, brightest at heart.
+		b.strip(
 			highlights.ice,
-			on(f, s, 0.9, [
-				[2.8, 0.85, 0.05],
-				[3.8, 1.4, 0.58],
-				[5, 1.7, 0.68],
-				[6.2, 2.15, 0.46],
-				[7.4, 2.75, 0.05]
-			]),
-			[0, 0, 1],
-			0.6,
-			6,
-			() => 1.2
+			4,
+			20,
+			(row, a, p) => {
+				const k = 1 - row / 3,
+					// Run the mirrored eye the other way round, to keep it facing out.
+					angle = s > 0 ? a : Math.PI - a,
+					[x, y] = slit(Math.cos(angle), Math.sign(Math.sin(angle)));
+				p.set(...seat(mix(4.95, x, k), mix(1.65, y, k)));
+				return [0.5, 0.82, 1.12, 1.3][row];
+			},
+			false
 		);
-		ribbon(
-			b,
+		// The iris falls away into a dark limbal ring.
+		b.strip(
 			highlights.frost,
-			on(f, s, 1.2, [
-				[3.6, 1.35, 0.04],
-				[4.5, 1.6, 0.4],
-				[5.5, 1.85, 0.32],
-				[6.3, 2.18, 0.03]
-			]),
-			[0, 0, 1],
-			0.5,
 			5,
-			() => 1.65
+			16,
+			(j, a, p) => {
+				const r = [1, 0.88, 0.68, 0.33, 0][j];
+				p.set(
+					...seat(
+						4.74 + s * r * 0.92 * Math.cos(a),
+						1.65 + r * 0.82 * Math.sin(a),
+						0.09 + 0.21 * (1 - r * r)
+					)
+				);
+				return [0.06, 0.35, 1.15, 1.4, 0.62][j] * (1 - 0.28 * Math.sin(a));
+			},
+			false
 		);
-		b.oval(pitch, f.at(s * 4.8, 1.66, 1.45), 0.16, 0.5, 0.14, -s * 0.2, 6);
-		// Hooded lid slanting down to the nose, lower lid and a weathered fold.
-		b.sweep(
-			slate,
-			on(f, s, 0.7, [
-				[1.5, 1.2, 0.3],
-				[3.2, 2.3, 0.85],
-				[5, 2.8, 1],
-				[6.8, 3.3, 0.82],
-				[9.2, 4, 0.06]
-			]),
-			7
-		);
-		b.sweep(
-			slateLit,
-			on(f, s, 0.4, [
-				[2.6, 0, 0.06],
-				[4, 0.1, 0.38],
-				[5.8, 0.75, 0.38],
-				[7.8, 2.3, 0.05]
-			]),
-			6
-		);
-		b.sweep(
-			slateDeep,
-			on(f, s, 0, [
-				[3, -1, 0.05],
-				[4.9, -1, 0.24],
-				[7.4, 0.3, 0.04]
-			]),
-			4
-		);
-		// Carved brow sweeping up like a blade.
-		b.sweep(
-			slate,
-			on(f, s, 0.3, [
-				[0.8, 2.9, 0.7],
-				[2.6, 3.7, 1.35],
-				[5, 4.6, 1.45],
-				[7.8, 5.9, 1.15],
-				[10.6, 6.8, 0.08]
-			]),
-			7
-		);
-		b.sweep(
-			slateLit,
-			on(f, s, 1.55, [
-				[1.6, 3.9, 0.08],
-				[4.6, 4.9, 0.36],
-				[8.4, 6.4, 0.06]
-			]),
-			5
-		);
-		// The snarl gathers in folds along the nose.
-		for (let i = 0; i < 2; i++) {
-			const y = 0.4 - i * 1.4;
+		b.oval(pitch, seat(4.72, 1.66, 0.34), 0.19, 0.69, 0.14, -s * 0.12, 6);
+		const [gx, gy, gz] = seat(4.75, 1.66, 0.44);
+		b.oval(highlights.glint, [gx - 0.4, gy + 0.36, gz], 0.16, 0.16, 0.1, 0, 5);
+		// Fleshy lids hug the eyeball; the upper one hoods it in a scowl.
+		for (const [open, lift, r] of [
+			[1, 0.52, 0.66],
+			[-1, 0.32, 0.45]
+		]) {
+			const margin = [-1.08, -0.72, -0.36, 0, 0.36, 0.72, 1.08].map((t): Knot => {
+				const [x, y] = slit(t, open),
+					taper = 1 - 0.78 * Math.abs(t / 1.08) ** 3;
+				return knot(seat(x, y + open * r * 0.5 * taper, lift * taper - 0.12), r * taper);
+			});
+			b.sweep(slate, curve(margin), 7);
+			// Dark wet rim, tucked under the lid.
 			b.sweep(
-				i ? slateLit : slateDeep,
-				on(f, s, 0.02, [
-					[0.4, y + 0.3, 0.06],
-					[1.6, y, 0.22],
-					[3.1 + i * 0.4, y - 1.2, 0.05]
-				]),
+				pitch,
+				[-1, -0.66, -0.33, 0, 0.33, 0.66, 1].map((t): Knot => {
+					const [x, y] = slit(t, open);
+					const taper = 1 - 0.86 * t * t;
+					return knot(seat(x, y, lift * taper + 0.05), taper * (open > 0 ? 0.18 : 0.14));
+				}),
 				4
 			);
 		}
-		b.sweep(
-			slateDeep,
-			on(f, s, 0, [
-				[3.9, -4.2, 0.08],
-				[6, -6, 0.32],
-				[7.3, -9, 0.28],
-				[7.4, -12, 0.05]
-			]),
-			5
-		);
-		b.oval(pitch, f.at(s * 1.7, -4.75, 0.05), 0.85, 0.5, 0.55, s * 0.35, 7);
-		// Long frosted brows streaming back into the mane.
+		// Frosted brows bristle along the ridge and stream back into the mane.
 		for (let i = 0; i < 6; i++) {
-			const x0 = 1.8 + i * 1.45,
+			const x0 = 1.7 + i * 1.3,
 				h = noise(i + 60),
-				[x, y, z] = f.at(s * x0, 5 + 0.25 * x0, 0.3);
-			tress(
-				b,
-				pick(mane, i + 60),
+				y0 = 3.47 + 0.35 * x0,
+				[x, y, z] = f.at(s * x0, y0, 0.51),
+				[mx, my, mz] = f.at(s * (x0 + 1.5), y0 + 0.76 + 0.3 * h, 1.2);
+			const path = curve(
 				[
-					[x, y, z, 0.6],
-					[x + s * 2.8, y + 1.1 + 0.6 * h, z + 0.5, 0.95],
-					[x + s * (6 + 0.6 * i), y + 1.6 + h, z - 2.5 - 0.7 * i, 0.72],
-					[x + s * (9 + i), y + 0.4 + 3 * h, z - 6 - i, 0.04]
+					[x, y, z, 0.35],
+					[mx, my, mz, 0.9 + 0.05 * i],
+					[x + s * (4.2 + 0.6 * i), y + 1.9 + 0.5 * h, z - 1.6 - 0.6 * i, 0.68],
+					[x + s * (7 + i), y + 1.5 + 2.6 * h, z - 5 - i, 0.04]
 				],
-				[s * 0.3, 0.35, 0.9]
+				3
 			);
+			ribbon(b, pick(mane, i + 60), path, [s * 0.25, 0.3, 0.92], 0.56, 5, silk(path.length));
 		}
 	}
 }
@@ -732,15 +778,20 @@ function diadem(b: Sculpt, f: Relief) {
 }
 
 function maw(b: Sculpt, f: Relief) {
+	// Upper lip curled back off the fangs in a snarl.
 	b.sweep(
 		'#3b3249',
-		across(f, 0.2, [
-			[0, -8.2, 0.75],
-			[1.8, -8, 0.92],
-			[3.7, -8.5, 0.82],
-			[5.5, -10, 0.55],
-			[6.7, -12.2, 0.1]
-		]),
+		curve(
+			across(f, 0.2, [
+				[0, -7.95, 0.68],
+				[1.6, -7.7, 0.82],
+				[3.1, -7.15, 0.88],
+				[4.5, -8.1, 0.76],
+				[5.6, -10, 0.55],
+				[6.6, -12.1, 0.08]
+			]),
+			2
+		),
 		7
 	);
 	b.sweep(
@@ -759,16 +810,20 @@ function maw(b: Sculpt, f: Relief) {
 			[0.7, -1.05, 0.42],
 			[1.75, -1.15, 0.42],
 			[3, -2.5, 0.6]
-		])
+		]) {
+			// Roots follow the curled lip up over the fang.
+			const top = x > 2 ? -7.8 : -8.4,
+				drop = x > 2 ? len - 0.7 : len;
 			b.sweep(
 				keratin,
 				[
-					[s * x, -8.5, upper - 0.5 - x * 0.2, r * 0.85],
-					[s * x, -8.5 + len * 0.45, upper - 0.2 - x * 0.2, r],
-					[s * x, -8.5 + len, upper - 0.5 - x * 0.2, 0.05]
+					[s * x, top, upper - 0.5 - x * 0.2, r * 0.85],
+					[s * x, top + drop * 0.45, upper - 0.2 - x * 0.2, r],
+					[s * x, top + drop, upper - 0.5 - x * 0.2, 0.05]
 				],
 				6
 			);
+		}
 		// Slender tusks curving up past the lip, each with a gold ring.
 		const [x, , z] = f.at(s * 4.1, -11.2);
 		b.sweep(
@@ -864,15 +919,15 @@ export function head(): Sculpt {
 				1.5
 			);
 		}
-	// Flowing moustache, parted around the tusks and falling over the beard.
+	// Frosted whiskers begin at the cheek pads and fall behind the tusks.
 	for (const s of sides)
 		for (let i = 0; i < 3; i++)
 			tress(
 				b,
 				pick(mane, i + 90),
 				[
-					[s * 0.8, -6.3 - i * 0.2, 16.9 - i * 0.4, 0.7],
-					[s * (5.4 + i * 0.5), -6.9 - i * 0.5, 16.3 - i * 0.7, 1.55 - i * 0.2],
+					[s * (4.18 + 0.4 * i), -5.35 - i * 0.18, 12.7 - i * 0.4, 0.88],
+					[s * (6.6 + i * 0.6), -7.15 - i * 0.5, 14.9 - i * 0.5, 1.17 - i * 0.14],
 					[s * (8.4 + i * 1.4), -13 - i * 0.6, 16.4 - i * 1.6, 1.45 - i * 0.2],
 					[s * (8.8 + i * 2.8), -22 + i, 19 - i * 2.6, 1],
 					[s * (13 + i * 3), -28 + i * 3 - i * i, 18.4 - i * 3, 0.04]

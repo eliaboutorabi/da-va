@@ -54,11 +54,15 @@ class Relief {
 		this.skin = skin;
 		this.sections = sections;
 		this.strokes = strokes;
-		this.stains = stains.map((at) => ({ at, tint: new Color(at[4]) }));
+		this.stains = [];
+		this.stain(...stains);
 		this.base = new Color(skin);
 		this.rows = rows;
 		this.n = n;
 		this.box = box;
+	}
+	stain(...stains: Stain[]) {
+		for (const at of stains) this.stains.push({ at, tint: new Color(at[4]) });
 	}
 	height(row: number) {
 		const s = this.sections;
@@ -185,28 +189,84 @@ interface Lids {
 	front: number;
 }
 
+/** A soft wrinkle pressed into the skin itself: |x|, y path, breadth, depth, pigment. */
+interface Furrow {
+	path: [number, number][];
+	width: number;
+	depth: number;
+	tint: number;
+	side?: -1 | 1;
+	healed?: Color;
+}
+/** Influence of a wrinkle, fading at its ends unless it crosses the midline. */
+function trace({ path, width, side }: Furrow, x: number, y: number) {
+	if (side && x * side < 0) return 0;
+	x = Math.abs(x);
+	let most = 0;
+	for (let i = 1; i < path.length; i++) {
+		const [ax, ay] = path[i - 1],
+			dx = path[i][0] - ax,
+			dy = path[i][1] - ay;
+		const k = clamp(((x - ax) * dx + (y - ay) * dy) / (dx * dx + dy * dy)),
+			t = (i - 1 + k) / (path.length - 1);
+		const d = (x - ax - k * dx) ** 2 + (y - ay - k * dy) ** 2;
+		const fade = Math.min(1, 3.5 * (1 - t), path[0][0] === 0 ? 1 : 3.5 * t);
+		most = Math.max(most, fade * Math.exp(-d / (width * width)));
+	}
+	return most;
+}
+
 /** A human face: smooth skull, continuous nose, and lids drawn over real eyeballs. */
-class Visage extends Smooth {
+export class Visage extends Smooth {
+	// The shadow of the close-shaved hair follows the real beard line,
+	// fading into the cheek instead of leaving a sharp geometric seam.
+	growth?: { hair: Color; outline: Groom['top'] };
 	readonly lids: Lids;
 	private bridge: Bridge[];
+	private furrows: Furrow[];
+	private crease: Color;
 	constructor(
 		skin: string,
 		sections: Section[],
 		strokes: Stroke[],
 		stains: Stain[],
 		bridge: Bridge[],
-		lids: Lids
+		lids: Lids,
+		furrows: Furrow[] = []
 	) {
-		super(skin, sections, strokes, stains, 50, 76);
+		super(skin, sections, strokes, stains, 56, 80);
 		this.bridge = bridge;
 		this.lids = lids;
+		this.furrows = furrows;
+		this.crease = new Color(blend(skin, '#4a1714', 0.68));
 	}
-	/** Half-centimetre rows from chin to brow, sparse ones under beard and hat. */
+	/** Fine rows from chin to forehead, sparse ones under beard and hat. */
 	override height(row: number) {
 		const s = this.sections;
-		if (row <= 7) return mix(s[0][0], -11.2, row / 7);
-		if (row <= 42) return mix(-11.2, 5.6, (row - 7) / 35);
-		return mix(5.6, s[s.length - 1][0], (row - 42) / 7);
+		if (row <= 6) return mix(s[0][0], -11.2, row / 6);
+		if (row <= 50) return mix(-11.2, 6.4, (row - 6) / 44);
+		return mix(6.4, s[s.length - 1][0], (row - 50) / 5);
+	}
+	/** Wrinkles are stained as well as carved; living skin is never one even tone. */
+	override vertex(row: number, i: number, p: Vector3, color: Color) {
+		super.vertex(row, i, p, color);
+		const f = clamp(Math.cos(this.bearing(i)) * 2.5);
+		if (f <= 0) return;
+		const { x, y } = p;
+		for (const w of this.furrows)
+			color.lerp(w.healed ?? this.crease, clamp(f * w.tint * trace(w, x, y)));
+		color.multiplyScalar(
+			1 +
+				f *
+					(0.032 * Math.sin(x * 1.25 + y * 0.7) * Math.sin(y * 1.05 - x * 0.5) +
+						0.014 * Math.sin(x * 2.3 + 2) * Math.sin(y * 2.1 + 0.6))
+		);
+		if (!this.growth || p.y > 3) return;
+		const u = Math.abs(this.bearing(i)) / 1.36;
+		if (u > 1) return;
+		const edge = spline(this.growth.outline, u, 1);
+		const k = clamp((edge + 1.9 - p.y) / 2.1);
+		color.lerp(this.growth.hair, 0.88 * k * k * (3 - 2 * k));
 	}
 	/** Even columns across the features, however square the section. */
 	protected override bearing(i: number) {
@@ -225,7 +285,10 @@ class Visage extends Smooth {
 		const [, d, cz] = this.section(y);
 		const half = spline(this.bridge, y, 1),
 			rise = spline(this.bridge, y, 2);
+		let fold = 0;
+		if (c > 0) for (const w of this.furrows) fold += w.depth * trace(w, x, y);
 		return (
+			-clamp(c * 2.5) * fold +
 			cz +
 			d * Math.sign(c) * Math.abs(c) ** this.box +
 			this.press(x, y, c)[1] +
@@ -242,9 +305,9 @@ class Visage extends Smooth {
 	/** Elevation of a lid margin; t runs from the inner (-1) to the outer corner. */
 	edge(t: number, upper: boolean) {
 		const e = this.lids,
-			bow = Math.max(0, 1 - t * t),
+			bow = Math.max(0, 1 - t * t) ** 0.86,
 			mid = e.y + e.tilt * t;
-		return upper ? mid + e.upper * bow * (1 - 0.08 * t) : mid - e.lower * bow * (1 + 0.13 * t);
+		return upper ? mid + e.upper * bow * (1 - 0.14 * t) : mid - e.lower * bow * (1 + 0.23 * t);
 	}
 	/** Skin stretched over the eyeball, as if the eye were shut. */
 	private shut(x: number, y: number, c: number) {
@@ -393,7 +456,7 @@ function spot(
 	b.strip(
 		color,
 		2,
-		9,
+		7,
 		(row, a, p) => {
 			const k = row * r * (1 + 0.2 * Math.sin(a * 3 + seed) + 0.13 * Math.sin(a * 5 + seed * 2));
 			p.set(...place(k * Math.sin(a), 1.2 * k * Math.cos(a), row ? low : high));
@@ -560,7 +623,7 @@ function complexion(skin: string) {
 		fold: blend(skin, '#4a1a16', 0.5),
 		flush: blend(skin, '#b0382a', 0.42),
 		lit: blend(skin, '#ffd3a0', 0.36),
-		lip: blend(skin, '#7e2a2c', 0.6),
+		lip: blend(skin, '#8a3535', 0.56),
 		dark: blend(skin, '#1a070d', 0.88)
 	};
 }
@@ -572,10 +635,15 @@ interface Portrait {
 	nose: number;
 	/** Aquiline rise at the top of the bridge. */
 	hump: number;
+	/** Projection of the cheekbone, droop of the nose tip, and weathering (0..1). */
+	cheek: number;
+	droop: number;
+	age: number;
 	lids: Partial<Lids>;
+	furrows?: Furrow[];
 }
 function heroFace(skin: string, o: Portrait, beard: string) {
-	const { jaw, hollow, ridge, nose, hump } = o;
+	const { jaw, hollow, ridge, nose, hump, cheek, droop, age } = o;
 	const { dusk, flush, lit, dark } = complexion(skin);
 	return new Visage(
 		skin,
@@ -604,72 +672,167 @@ function heroFace(skin: string, o: Portrait, beard: string) {
 			[3.6, 1.4, 2.5, 2.1, -1.57],
 			[7.3, 3.2, 1.5, 1.7, 0.45 * ridge],
 			// Tear trough, cheekbone, and the plane that falls away beneath it.
-			[4.3, -1.3, 1.7, 0.6, -0.18],
-			[6.7, -1.9, 2.7, 2, 0.68],
-			[6.6, -6.2, 2.5, 3.1, -0.66 * hollow],
-			[3.4, -5.7, 0.6, 1.3, -0.24],
-			// Wings of the nose.
-			[1.8, -4.35, 0.7, 0.75, 1.24 * nose],
-			// Muzzle, philtrum, lips, chin.
-			[0, -8, 3.5, 2.5, 0.9],
-			[0, -6.6, 0.45, 0.7, -0.18],
-			[0.9, -7.7, 1.3, 0.55, 0.3],
-			[0, -8.38, 2.8, 0.36, -0.32],
-			[0, -9.15, 1.8, 0.6, 0.45],
-			[0, -10.7, 2.4, 0.8, -0.7],
+			[4.6, -0.18, 1.67, 0.44, 0.16 + 0.19 * age],
+			[6.8, -1.9, 2.5, 1.7, 0.95 * cheek],
+			[4.5, -3.5, 1.5, 1.5, 0.42],
+			[6.7, -6.2, 2.3, 2.7, -0.82 * hollow],
+			[9.7, 4.3, 1.5, 2.6, -0.45],
+			// Rounded tip between full, clearly separate wings.
+			[0, -4, 1.14, 1.02, 0.09 * nose],
+			[1.95, -4.35, 0.72, 0.75, 1.37 * nose],
+			// Muzzle, philtrum, lips, tucked corners, chin.
+			[0, -8, 3.5, 2.5, 0.95],
+			[0, -6.6, 0.45, 0.7, -0.2],
+			[0.9, -7.8, 1.3, 0.55, 0.25],
+			[0, -8.5, 2.8, 0.36, -0.28],
+			[3.6, -8.7, 0.7, 0.8, -0.3],
+			[0, -9.2, 1.8, 0.6, 0.35],
+			[0, -10.7, 2.4, 0.8, -0.8],
 			[0, -12.9, 2.7 * jaw, 1.6, 1.2]
 		],
 		[
-			[4.4, 2.46, 2.99, 1.26, dusk, 0.69],
-			[2.9, 1, 0.8, 1.5, dusk, 0.42],
-			[4.6, -0.8, 1.9, 0.5, dusk, 0.26],
-			[6.5, -6, 2.4, 2.5, dusk, 0.34 * hollow],
-			[10.4, 4.5, 1.6, 3.6, dusk, 0.42],
-			[1.9, -1, 0.7, 2.3, dusk, 0.3],
-			[2.75, -4.3, 0.45, 0.8, dusk, 0.45],
-			[6.4, -1.6, 2.2, 0.9, lit, 0.5],
-			[0, -1, 0.6, 3, lit, 0.45],
-			[0, 7.2, 4.5, 1.6, lit, 0.28],
-			[0, -3.8, 1.3, 0.9, flush, 0.38],
-			[5.6, -3.3, 2.2, 1.3, flush, 0.32],
-			[0, -5.6, 1.6, 0.4, dusk, 0.5],
-			[0, -8.36, 2.9, 0.26, dark, 0.8],
+			[4.4, 2.49, 3, 1.33, dusk, 0.77],
+			[2.8, 1.2, 0.8, 1.6, dusk, 0.48],
+			[4.5, -0.3, 1.9, 0.6, '#6a2f38', 0.24 + 0.18 * age],
+			[6.7, -6, 2.3, 2.4, dusk, 0.34 * hollow],
+			[10.2, 4.5, 1.7, 3.4, dusk, 0.42],
+			[1.95, -1, 0.7, 2.5, dusk, 0.4],
+			[6.7, -1.5, 2, 0.8, lit, 0.5],
+			[0, -0.6, 0.55, 2.8, lit, 0.45],
+			[0, 5.2, 4.2, 1.7, lit, 0.24],
+			[0, -4, 1.4, 0.9, flush, 0.5],
+			[2, -4.2, 0.7, 0.7, flush, 0.4],
+			[5.4, -3.2, 2.1, 1.4, flush, 0.42],
+			[0, -5.6, 1.7, 0.42, dusk, 0.6],
+			[0, -8.5, 2.9, 0.26, dark, 0.7],
+			[3.5, -8.65, 0.6, 0.5, dusk, 0.5],
+			[0, -10.3, 1.7, 0.45, dusk, 0.4],
 			// Stubble carries the beard into the skin.
-			[2.4, -6.9, 1.9, 0.6, beard, 0.5],
+			[1.8, -6.7, 1.9, 0.87, beard, 0.74],
+			[3.4, -7.89, 1.2, 0.96, beard, 0.64],
 			[0, -13, 6, 2.2, beard, 0.88],
 			[7.6, -9.8, 2.6, 2.7, beard, 0.78],
 			[10, -4, 1.4, 4.4, beard, 0.75]
 		],
 		[
 			[-6.7, 1.3, 0],
-			[-5.9, 1.5, 0.4 * nose],
-			[-5.3, 1.6, 1.5 * nose],
-			[-4.7, 1.9, 3.27 * nose],
-			[-3.9, 1.85, 3.93 * nose],
-			[-2.8, 1.65, 3.54 * nose],
-			[-1.2, 1.54, 2.82 * nose],
-			[0.6, 1.46, 2 * nose + hump],
+			[-5.9, 1.5, 0.54 * nose],
+			[-5.3, 1.55, 1.5 * nose + droop],
+			[-4.7, 1.75, 3.3 * nose + droop * 0.7],
+			[-3.9, 1.7, 3.82 * nose],
+			[-2.8, 1.54, 3.34 * nose + hump * 0.3],
+			[-1.2, 1.45, 2.64 * nose + hump],
+			[0.6, 1.41, 1.76 * nose + hump],
 			[2.2, 1.3, 0.75 + hump * 0.5],
 			[4, 1.5, 0]
 		],
 		{
 			x: 4.65,
 			y: 1,
-			reach: 2.15,
+			reach: 2.28,
 			tilt: 0.23,
-			upper: 0.82,
-			lower: 0.48,
+			upper: 0.9,
+			lower: 0.52,
 			front: 11.15,
 			...o.lids
-		}
+		},
+		[
+			...wings(1),
+			// From the nostril around the muzzle, then the hollow under the eye.
+			{
+				path: [
+					[2.9, -4],
+					[4, -5.4],
+					[4.8, -7.1],
+					[5, -8.8]
+				],
+				width: 0.5,
+				depth: 0.17 + 0.2 * age,
+				tint: 0.28 + 0.26 * age
+			},
+			{
+				path: [
+					[2.7, 0.1],
+					[3.6, -0.75],
+					[5, -1],
+					[6.7, -0.45]
+				],
+				width: 0.42,
+				depth: 0.1 + 0.17 * age,
+				tint: 0.16 + 0.28 * age
+			},
+			{
+				path: [
+					[0.7, 2.5],
+					[1, 3.6],
+					[0.75, 5]
+				],
+				width: 0.36,
+				depth: 0.18 + 0.1 * age,
+				tint: 0.4 + 0.15 * age
+			},
+			...(o.furrows ?? [])
+		]
 	);
+}
+
+/** The crease that seats each wing of the nose in the cheek. */
+function wings(wide: number): Furrow[] {
+	return [
+		{
+			path: [
+				[2.2 * wide, -2.9],
+				[2.95 * wide, -3.8],
+				[2.85 * wide, -4.8],
+				[2.2 * wide, -5.4]
+			],
+			width: 0.38,
+			depth: 0.26,
+			tint: 0.55
+		}
+	];
+}
+/** Lines fanning from the outer corner of the eye. */
+function crowsFeet(age: number): Furrow[] {
+	return [
+		[
+			[7.1, 1.6],
+			[8, 2.1],
+			[9.1, 2.8]
+		],
+		[
+			[7.1, 0.8],
+			[8.1, 0.4],
+			[9.2, -0.3]
+		]
+	].map((path) => ({
+		path: path as [number, number][],
+		width: 0.34,
+		depth: 0.15 * age,
+		tint: 0.42 * age
+	}));
+}
+/** One long line of thought across the forehead. */
+function worry(y: number, tint: number): Furrow {
+	return {
+		path: [
+			[0, y],
+			[2.4, y + 0.3],
+			[5, y + 0.1]
+		],
+		width: 0.36,
+		depth: 0.15,
+		tint
+	};
 }
 
 export function heroineFace(skin: string, id: 'anahita' | 'sudabeh' | 'gordafarid' = 'gordafarid') {
 	const water = id === 'anahita',
-		queen = id === 'sudabeh';
-	const jaw = water ? 1.02 : queen ? 0.93 : 1;
-	const bridge = water ? 1 : queen ? 0.86 : 1.05;
+		queen = id === 'sudabeh',
+		warrior = id === 'gordafarid';
+	const jaw = water ? 1.02 : queen ? 0.93 : 1.06;
+	const bridge = water ? 0.94 : queen ? 0.87 : 0.99;
+	const seam = warrior ? -8.5 : -8.38;
 	const { dusk, flush, lit, dark } = complexion(skin);
 	return new Visage(
 		skin,
@@ -694,22 +857,29 @@ export function heroineFace(skin: string, id: 'anahita' | 'sudabeh' | 'gordafari
 			[3.6, 4.6, 3, 1.2, 0.52],
 			[0, 4.4, 1.5, 1.5, 0.3],
 			[3.35, 1.55, 2.2, 2, -1.4],
-			[6.4, -1.9, 2.8, 2, queen ? 0.82 : 0.57],
-			[6.3, -6.3, 2.5, 2.9, -0.33],
-			[1.55, -4.35, 0.69, 0.73, 1.02],
-			[0, -8.1, 3.1, 2.2, 0.85],
-			[0, -6.5, 0.4, 0.7, -0.18],
-			[0.8, -7.7, 1.2, 0.55, 0.32],
-			[0, -8.38, 2.6, 0.36, -0.32],
+			[6.4, -1.9, 2.5, 1.8, queen ? 0.86 : warrior ? 0.9 : 0.66],
+			[4.6, -3.7, 1.7, 1.6, 0.4],
+			[6.5, -6.4, 2.3, 2.6, warrior ? -0.5 : -0.38],
+			[0, -4, 0.85, 0.81, 0.12],
+			[1.6, -4.35, 0.66, 0.7, 1.15],
+			[0, -8.1, 3.1, 2.2, 0.9],
+			[0, -6.5, 0.4, 0.7, -0.2],
+			[0.8, -7.7, 1.2, 0.55, 0.3],
+			[0, seam, 2.6, 0.36, -0.3],
+			[3.4, seam - 0.15, 0.7, 0.75, -0.26],
 			[0, -9.15, 1.6, 0.65, 0.5],
 			[0, -10.8, 2, 0.7, -0.55],
 			[0, -12.9, 2.1, 1.5, 0.95]
 		],
 		[
-			[4.3, 2.36, 2.83, 1.27, dusk, 0.62],
-			[6.4, 1.8, 1.61, 1.19, '#5a1c28', 0.57],
-			[2.7, 1.1, 0.7, 1.3, dusk, 0.3],
-			[6.6, -6, 2.2, 2, dusk, 0.24],
+			[4.3, 2.42, 2.8, 1.25, dusk, warrior ? 0.74 : 0.52],
+			[6.4, 1.8, 1.6, 1.1, '#5a1c28', warrior ? 0.34 : 0.5],
+			[2.7, 1.1, 0.7, 1.4, dusk, 0.36],
+			[4.4, -0.3, 1.8, 0.55, '#7a3540', 0.18],
+			[6.8, -6, 2.2, 2.3, dusk, warrior ? 0.34 : 0.26],
+			// Sun-warmed skin across the nose and cheeks.
+			[2.4, -2.4, 3, 1.1, flush, warrior ? 0.24 : 0.12],
+			[3.4, seam - 0.15, 0.55, 0.45, dusk, 0.4],
 			[9.9, 4.8, 1.5, 3.6, dusk, 0.36],
 			[1.7, -0.8, 0.65, 2.3, dusk, 0.22],
 			[2.3, -4.3, 0.4, 0.7, dusk, 0.34],
@@ -720,29 +890,63 @@ export function heroineFace(skin: string, id: 'anahita' | 'sudabeh' | 'gordafari
 			[0, -3.9, 1.1, 0.8, flush, 0.28],
 			[0, -5.5, 1.3, 0.35, dusk, 0.45],
 			[0, -10.7, 1.7, 0.45, dusk, 0.3],
-			[0, -8.38, 2.7, 0.26, dark, 0.7]
+			[0, seam, 2.7, 0.26, dark, 0.6]
 		],
 		[
 			[-6.5, 1.1, 0],
 			[-5.7, 1.25, 0.35],
 			[-5.1, 1.35, 1.4],
 			[-4.5, 1.58, 2.93 * bridge],
-			[-3.8, 1.65, 3.38 * bridge],
-			[-2.8, 1.41, 2.9 * bridge],
-			[-1, 1.31, 2.08 * bridge],
-			[0.8, 1.22, 1.38 * bridge],
+			[-3.8, 1.65, 3.22 * bridge],
+			[-2.8, 1.49, 2.72 * bridge],
+			[-1, 1.32, 2.0 * bridge + (warrior ? 0.22 : 0)],
+			[0.8, 1.22, 1.29 * bridge + (warrior ? 0.18 : 0)],
 			[2.6, 1.05, 0.4],
 			[4.2, 1.4, 0]
 		],
 		{
 			x: 4.4,
 			y: 1.15,
-			reach: 2.24,
+			reach: 2.34,
 			tilt: water ? 0.15 : queen ? 0.31 : 0.25,
-			upper: water ? 1.04 : 0.97,
-			lower: 0.56,
+			upper: water ? 1.04 : queen ? 0.98 : 0.9,
+			lower: 0.58,
 			front: 11.09
-		}
+		},
+		[
+			...wings(0.82),
+			{
+				path: [
+					[2.5, -4.2],
+					[3.6, -5.5],
+					[4.4, -7.2]
+				],
+				width: 0.55,
+				depth: 0.12,
+				tint: 0.17
+			},
+			{
+				path: [
+					[2.6, 0.2],
+					[3.5, -0.65],
+					[4.9, -0.9],
+					[6.4, -0.4]
+				],
+				width: 0.42,
+				depth: 0.1,
+				tint: 0.15
+			},
+			{
+				path: [
+					[0.7, 2.8],
+					[0.9, 3.8],
+					[0.7, 4.9]
+				],
+				width: 0.36,
+				depth: warrior ? 0.13 : 0.06,
+				tint: warrior ? 0.26 : 0.1
+			}
+		]
 	);
 }
 
@@ -750,22 +954,24 @@ export function heroineFace(skin: string, id: 'anahita' | 'sudabeh' | 'gordafari
  * carved lids crop them naturally and nothing bulges out of the face. */
 export function gaze(b: Sculpt, f: Visage, iris: string, woman = false) {
 	const e = f.lids,
-		{ dusk, fold } = complexion(f.skin);
-	const lash = woman ? '#120a12' : '#1f1015';
+		{ dusk } = complexion(f.skin);
+	const lash = woman ? '#120a12' : '#1f1015',
+		hood = blend(f.skin, '#5a211c', 0.24),
+		rim = blend(f.skin, '#c4695c', 0.42);
 	// Radius and light of the pupil, iris, limbal ring.
 	const rings = [
 		[0, 0.04],
-		[0.39, 0.025],
-		[0.46, 0.6],
-		[0.65, 1.15],
+		[0.42, 0.025],
+		[0.49, 0.48],
+		[0.68, 1.08],
 		[0.82, 0.84],
-		[0.91, 0.23],
+		[0.93, 0.24],
 		[1, 0.13]
 	];
 	for (const s of sides) {
 		const cx = s * e.x;
 		b.strip(
-			'#e2d2c0',
+			'#dccab8',
 			5,
 			16,
 			(row, a, p) => {
@@ -773,13 +979,14 @@ export function gaze(b: Sculpt, f: Visage, iris: string, woman = false) {
 					x = cx + r * (e.reach + 0.25) * Math.sin(a),
 					y = e.y + 0.15 + r * 1.35 * Math.cos(a);
 				p.set(x, y, f.globe(x, y));
-				return 1 - 0.34 * r * Math.max(0, Math.cos(a)) - 0.18 * r * r;
+				// The upper lid shades the ball, which turns away at both corners.
+				return 1 - 0.5 * r * Math.max(0, Math.cos(a)) - 0.3 * r * r;
 			},
 			false
 		);
 		// Both eyes converge slightly on the opponent.
 		const ix = cx - s * 0.06,
-			iy = e.y + 0.13;
+			iy = e.y + 0.08;
 		b.strip(
 			iris,
 			rings.length,
@@ -789,7 +996,7 @@ export function gaze(b: Sculpt, f: Visage, iris: string, woman = false) {
 					x = ix + r * Math.sin(a),
 					y = iy + r * Math.cos(a);
 				p.set(x, y, f.globe(x, y) + 0.05);
-				return light * (1 - 0.3 * Math.cos(a));
+				return light * (1 - 0.42 * Math.cos(a)) * (1 + 0.1 * Math.sin(a * 5 + s));
 			},
 			false
 		);
@@ -804,28 +1011,48 @@ export function gaze(b: Sculpt, f: Visage, iris: string, woman = false) {
 		);
 		const lid = (upper: boolean, lift: number, path: [number, number][]) =>
 			path.map(([t, r]): Knot => [...f.margin(s, t, upper, lift), r]);
+		// Moist inner corner, sunk between the lids.
+		const tx = e.x - 0.88 * e.reach,
+			ty = e.y - 0.88 * e.tilt;
+		b.oval('#a85a50', [s * tx, ty, f.globe(tx, ty) + 0.02], 0.27, 0.15, 0.13, 0, 6);
+		// A fleshy upper lid rolls over the ball above a fine line of lashes.
+		b.sweep(
+			hood,
+			on(
+				f,
+				s,
+				-0.05,
+				[-1.02, -0.62, -0.2, 0.25, 0.68, 1.08].map((t, i): Mark => [
+					e.x + t * e.reach,
+					f.edge(t, true) + 0.24,
+					[0.04, 0.2, 0.25, 0.25, 0.21, 0.04][i]
+				])
+			),
+			7
+		);
 		b.sweep(
 			lash,
-			lid(true, 0, [
-				[-1.02, 0.06],
-				[-0.55, 0.16],
-				[0, woman ? 0.23 : 0.17],
-				[0.55, woman ? 0.27 : 0.2],
-				[1, 0.17],
-				[woman ? 1.23 : 1.08, 0.03]
+			lid(true, 0.03, [
+				[-0.98, 0.04],
+				[-0.55, 0.11],
+				[-0.1, woman ? 0.17 : 0.12],
+				[0.4, woman ? 0.21 : 0.14],
+				[0.92, woman ? 0.18 : 0.12],
+				[woman ? 1.2 : 1.06, 0.02]
 			]),
 			6
 		);
+		// The lower rim has thickness and catches light along its wet edge.
 		b.sweep(
-			woman ? dusk : fold,
-			lid(false, -0.09, [
-				[-1, 0.06],
-				[-0.45, 0.13],
-				[0.1, 0.14],
-				[0.6, 0.14],
-				[1.02, 0.05]
+			rim,
+			lid(false, -0.06, [
+				[-0.98, 0.05],
+				[-0.5, 0.13],
+				[0, 0.15],
+				[0.5, 0.15],
+				[1, 0.05]
 			]),
-			5
+			6
 		);
 		// The fold where the lid tucks under the brow.
 		b.sweep(
@@ -836,8 +1063,8 @@ export function gaze(b: Sculpt, f: Visage, iris: string, woman = false) {
 				-0.05,
 				[-0.82, -0.3, 0.25, 0.75, 1.12].map((t, i): Mark => [
 					e.x + t * e.reach,
-					f.edge(t, true) + 0.44 + 0.12 * Math.max(0, 1 - t * t),
-					[0.04, 0.1, 0.11, 0.1, 0.03][i]
+					f.edge(t, true) + 0.5 + 0.12 * Math.max(0, 1 - t * t),
+					[0.04, 0.11, 0.12, 0.11, 0.03][i]
 				])
 			),
 			5
@@ -846,9 +1073,10 @@ export function gaze(b: Sculpt, f: Visage, iris: string, woman = false) {
 }
 
 /** A low ridge of brow overlaid with individual hairs that sweep to the temple. */
-export function brow(b: Sculpt, f: Visage, tones: string[], path: Mark[]) {
+export function brow(b: Sculpt, f: Visage, tones: string[], path: Mark[], arch = 0) {
 	for (const s of sides) {
-		const track = curve(on(f, s, 0, path), 3),
+		const shape = path.map(([x, y, r]): Mark => [x, y + arch * s * Math.sin((Math.PI * x) / 9), r]);
+		const track = curve(on(f, s, 0, shape), 3).map(([x, y, , r]): Knot => [...f.at(x, y, 0.02), r]),
 			last = track.length - 1;
 		b.sweep(
 			tones[0],
@@ -872,72 +1100,67 @@ export function brow(b: Sculpt, f: Visage, tones: string[], path: Mark[]) {
 	}
 }
 
-/** Nostrils, the crease around each wing, a held frown, folds by the mouth. */
+/** Nostrils tucked under the tip. Every crease around them is part of the skin. */
 export function modelling(b: Sculpt, f: Visage, woman = false) {
-	const { dark, fold } = complexion(f.skin);
+	const { dark } = complexion(f.skin);
 	const wide = woman ? 0.82 : 1;
-	for (const s of sides) {
-		b.oval(dark, f.at(s * 1.05 * wide, -4.98, -0.12), 0.42 * wide, 0.22, 0.48, 0, 6);
-		b.sweep(
-			fold,
-			on(f, s, -0.05, [
-				[2.5 * wide, -3.4, 0.03],
-				[2.75 * wide, -4.3, 0.1],
-				[2.3 * wide, -5.05, 0.04]
-			]),
-			5
-		);
-		b.sweep(
-			fold,
-			on(f, s, -0.05, [
-				[0.72, 2.9, 0.03],
-				[0.8, 3.8, woman ? 0.07 : 0.12],
-				[0.55, 4.8, 0.02]
-			]),
-			5
-		);
-		if (!woman)
-			b.sweep(
-				fold,
-				on(f, s, -0.1, [
-					[2.8, -4.5, 0.03],
-					[3.7, -5.7, 0.09],
-					[4.3, -7.2, 0.03]
-				]),
-				5
-			);
-	}
+	for (const s of sides)
+		b.oval(dark, f.at(s * 1.12 * wide, -4.98, -0.14), 0.52 * wide, 0.24, 0.48, s * 0.22, 8);
 }
 
-/** Closed, resolute lips, set almost flush with the muzzle. */
-function lips(b: Sculpt, f: Visage, upper: string, lower: string, full = 1) {
-	b.sweep(
-		upper,
-		across(f, -0.24, [
-			[0, -7.92, 0.36 * full],
-			[0.85, -7.76, 0.45 * full],
-			[2, -8.02, 0.34 * full],
-			[3.15, -8.4, 0.05]
-		]),
-		8
-	);
-	b.sweep(
-		lower,
-		across(f, -0.3, [
-			[0, -9.02, 0.56 * full],
-			[1.2, -8.98, 0.53 * full],
-			[2.3, -8.74, 0.33 * full],
-			[3, -8.45, 0.05]
-		]),
-		8
-	);
+/** Lips with a cupid's bow, a drawn-in seam at the hinge of the jaw and a full
+ * lower roll. `sneer` lifts one corner. */
+function lips(b: Sculpt, f: Visage, upper: string, lower: string, full = 1, sneer = 0) {
+	const half = 3.3,
+		count = 17;
+	const crest = [
+		[0, 0.66],
+		[0.24, 0.84],
+		[0.6, 0.52],
+		[1, 0.02]
+	];
+	const seam = [
+		[0, -8.54],
+		[0.3, -8.48],
+		[0.7, -8.52],
+		[1, -8.66]
+	];
+	const belly = [
+		[0, 1.02],
+		[0.38, 0.95],
+		[0.72, 0.55],
+		[1, 0.02]
+	];
+	const line = (u: number) => spline(seam, Math.abs(u), 1) + sneer * Math.max(0, u) ** 2;
+	const roll = (color: string, top: boolean) =>
+		b.strip(
+			color,
+			count,
+			12,
+			(row, a, p) => {
+				const u = (2 * row) / (count - 1) - 1,
+					e = Math.abs(u),
+					c = Math.cos(a),
+					down = 0.5 + 0.5 * Math.sin(a);
+				const y0 = line(u),
+					tall = full * spline(top ? crest : belly, e, 1);
+				const y = top ? y0 + tall * (1 - down) : y0 - tall * down;
+				const swell = (top ? 0.3 : 0.42) * full * Math.sqrt(Math.max(0, 1 - e * e));
+				const lift = c > 0 ? swell * c ** 0.75 - 0.05 : 0.4 * c - 0.05;
+				p.set(...f.at(u * half, y, lift));
+				// The upper lip turns under into shade; the lower one faces the sky.
+				const light = top ? 1.04 - 0.32 * down : 1.04 - 0.47 * Math.abs(down - 0.39);
+				return light * (1 + 0.045 * (row % 2 ? 1 : -1)) * (1 - 0.2 * e ** 3);
+			},
+			false
+		);
+	roll(upper, true);
+	roll(lower, false);
 	b.sweep(
 		complexion(f.skin).dark,
-		across(f, 0.12, [
-			[0, -8.4, 0.11],
-			[0.9, -8.34, 0.1],
-			[2, -8.42, 0.11],
-			[3.4, -8.58, 0.03]
+		[-1.05, -0.8, -0.5, -0.25, 0, 0.25, 0.5, 0.8, 1.05].map((u): Knot => [
+			...f.at(u * half, line(u), 0.04),
+			0.11 - 0.08 * Math.abs(u) ** 3
 		]),
 		5
 	);
@@ -1008,6 +1231,7 @@ interface Groom {
 /** A beard with one combed volume that hugs the jaw and hangs clear of the
  * throat, broken up by overlapping locks and fine hairs along its edges. */
 function beard(b: Sculpt, f: Visage, tones: string[], g: Groom) {
+	f.growth = { hair: new Color(tones[0]), outline: g.top };
 	const brink = -12.4,
 		tip = g.hem[0][1];
 	const place = (u: number, v: number, lift: number): V3 => {
@@ -1051,14 +1275,14 @@ function beard(b: Sculpt, f: Visage, tones: string[], g: Groom) {
 		const count = g.locks - tier * 2;
 		for (let i = 0; i < count; i++) {
 			const u0 = ((2 * i) / (count - 1) - 1) * (tier ? 0.8 : 0.9),
-				from = tier ? 0.92 : 0.6,
-				to = tier ? 0.3 : -0.1 - 0.05 * (i % 3);
-			const r = g.girth * 0.58 * (1 - 0.3 * Math.abs(u0));
+				from = tier ? 0.97 : 0.66,
+				to = tier ? 0.25 : -0.04 - 0.075 * Math.sin(i * 3.5) ** 2;
+			const r = g.girth * 0.46 * (1 - 0.3 * Math.abs(u0));
 			b.sweep(
 				tones[(i * 2 + tier + 1) % tones.length],
 				[0, 0.35, 0.72, 1].map((t, j): Knot => {
 					const v = mix(from, to, t),
-						u = u0 + 0.03 * Math.sin(i * 2.3 + t * 4) * t;
+						u = u0 + 0.04 * Math.sin(i * 2.3 + t * 4) * t;
 					return [
 						...place(u, v, depth(u, Math.max(0.06, v)) - 0.4 * r),
 						r * [0.25, 1, 0.78, 0.03][j]
@@ -1069,35 +1293,56 @@ function beard(b: Sculpt, f: Visage, tones: string[], g: Groom) {
 			);
 		}
 	}
-	// Short hairs feather the cheek line.
+
+	// Break the straight cheek edge into tapered hairs.
 	for (const s of sides)
-		for (let i = 0; i < 8; i++) {
-			const u = s * mix(0.3, 0.98, i / 7);
+		for (let i = 0; i < 16; i++) {
+			const u = s * mix(0.18, 0.98, i / 15),
+				r = 0.12 + 0.08 * Math.sin(i * 4.7);
 			b.sweep(
 				tones[i % tones.length],
 				[
-					[...place(u, 1.05, 0.02), 0.04],
-					[...place(u, 0.9, depth(u, 0.9) + 0.06), 0.17],
-					[...place(u * 0.97, 0.7, depth(u, 0.7) + 0.05), 0.03]
+					[...place(u, 1.015 + 0.03 * Math.sin(i * 2.7), -0.04), 0.012],
+					[...place(u * 0.98, 0.97, depth(u, 0.97)), r],
+					[...place(u * 0.95, 0.82, depth(u, 0.82) + 0.08), r * 0.72],
+					[...place(u * 0.91, 0.58, depth(u, 0.58) + 0.02), 0.018]
 				],
 				4
 			);
 		}
 }
 
-/** Two tapering wings of hair, combed outwards from the philtrum. */
+/** Fine locks combed outwards from the philtrum, tapering into the beard. */
 function moustache(b: Sculpt, f: Visage, tones: string[], path: Mark[]) {
-	const last = path.length - 1;
 	for (const s of sides) {
-		b.sweep(tones[0], curve(on(f, s, 0, path)), 8, 0.2);
-		for (let i = 0; i < 4; i++) {
-			const k = (i / 3 - 0.5) * 1.3,
-				rise = Math.sqrt(1 - k * k);
+		const track = curve(on(f, s, -0.015, path), 3);
+		const end = track.length - 1;
+		const tuft = (k: number, j: number, fray: number): V3 => {
+			const [x, y, z, r] = track[j];
+			const t = j / end,
+				drape = (0.95 + 0.18 * (1 - t)) * k * r;
+			return [
+				x + s * (drape * 0.42 * t + 0.18 * Math.sin(6 * t + k) * t - 0.15 * (1 - t) ** 3),
+				y + drape + fray * t * t,
+				z + r * (0.16 + 0.61 * Math.max(0, 1 - k * k) ** 0.5)
+			];
+		};
+		const n = 14;
+		b.strip(tones[1], track.length, n, (j, a, p) => {
+			const k = -s * Math.sin(a);
+			p.set(...tuft(k, j, 0));
+			const tooth = Math.round((a * n) / (2 * Math.PI)) % 2;
+			p.z -= track[j][3] * (Math.cos(a) < 0 ? 1.15 : tooth * 0.08);
+			return 0.54 + 0.22 * k + 0.4 * tooth;
+		});
+		for (let i = 0; i < 6; i++) {
+			const k = (i / 2.5 - 1) * 0.89;
 			b.sweep(
 				tones[(i + 1) % tones.length],
-				path.map(([x, y, r], j): Knot => {
-					const p = f.at(s * (x + 0.05 * i * j), y - k * r, r * rise * 0.95);
-					return [p[0], p[1], p[2], j === last ? 0.02 : 0.15];
+				track.map(([, , , r], j): Knot => {
+					const t = j / end;
+					const [x, y, z] = tuft(k + 0.15 * Math.sin(5 * t + 3.1 * i), j, ((i % 3) - 1) * 0.5);
+					return [x, y, z - 0.086, 0.018 + (0.07 + r * 0.08) * Math.sin(t * Math.PI)];
 				}),
 				4
 			);
@@ -1152,7 +1397,8 @@ function leopard() {
 			[0, 8.4, 0.45, 1.5, SPOT, 0.7],
 			[0, 6.4, 14, 0.7, '#3a1016', 0.85]
 		],
-		30
+		24,
+		48
 	);
 }
 
@@ -1195,7 +1441,7 @@ function pelt(b: Sculpt) {
 	};
 	const n = 64,
 		outer = 55,
-		rows = 25;
+		rows = 21;
 	b.strip(
 		FUR[0],
 		rows,
@@ -1243,24 +1489,16 @@ function pelt(b: Sculpt) {
 				0.2 + 0.03 * Math.sin(k * 2.1),
 				0.95,
 				0.5,
-				0.03 * Math.sin(k)
+				0.03 * Math.sin(k),
+				4
 			);
 		}
 	for (let i = 0; i < 27; i++) {
 		const u = (i / 26) * 1.94 - 0.97,
 			long = 0.05 * Math.sin(i * 4.3);
-		lock(FUR[(i * 3 + 2) % 4], u, 0.17, 0.27 + long, 1.45, 0.6, 0.025 * Math.sin(i * 2.7), 6);
-		for (const s of sides)
-			lock(
-				FUR[(i + (s > 0 ? 1 : 0)) % 4],
-				u + s * 0.022,
-				0.13,
-				0.2 - long + 0.03 * s,
-				0.5,
-				1.7,
-				s * 0.02,
-				4
-			);
+		lock(FUR[(i * 3 + 2) % 4], u, 0.17, 0.27 + long, 1.45, 0.6, 0.025 * Math.sin(i * 2.7));
+		const s = i % 2 ? 1 : -1;
+		lock(FUR[(i + 1) % 4], u + s * 0.022, 0.13, 0.2 - long + 0.03 * s, 0.6, 1.7, s * 0.02, 4);
 	}
 	// The open edges curl softly in towards the cheeks and chest.
 	for (const s of sides)
@@ -1294,12 +1532,33 @@ function rostamHead(skin: string) {
 	const face = heroFace(
 		skin,
 		{
-			jaw: 1.07,
-			hollow: 0.7,
-			ridge: 1.15,
-			nose: 1.03,
-			hump: 0.15,
-			lids: { upper: 0.82, lower: 0.49 }
+			// Broad, weathered and steady: heavy brow, strong nose, solid cheeks.
+			jaw: 1.1,
+			hollow: 0.65,
+			ridge: 1.28,
+			nose: 0.98,
+			hump: 0.25,
+			cheek: 0.95,
+			droop: 0,
+			age: 0.5,
+			lids: { tilt: 0.18, upper: 0.75, lower: 0.5 },
+			furrows: [
+				...crowsFeet(0.5),
+				// A healed cut across Rostam's right cheekbone.
+				{
+					path: [
+						[7.98, 1.14],
+						[7.15, -1.12],
+						[6.56, -2.24],
+						[5.33, -4.86]
+					],
+					side: -1,
+					width: 0.27,
+					depth: 0.18,
+					tint: 0.64,
+					healed: new Color('#e4a581')
+				}
+			]
 		},
 		hair
 	);
@@ -1308,15 +1567,21 @@ function rostamHead(skin: string) {
 	const { lip, flush } = complexion(skin);
 
 	gaze(b, face, '#8a5422');
-	brow(b, face, tones, [
-		[1.3, 3, 0.34],
-		[2.7, 3.45, 0.56],
-		[4.6, 4.2, 0.58],
-		[6.6, 4.7, 0.42],
-		[8.3, 4.05, 0.05]
-	]);
+	brow(
+		b,
+		face,
+		tones,
+		[
+			[1.4, 3.05, 0.4],
+			[2.8, 3.44, 0.59],
+			[4.7, 3.92, 0.59],
+			[6.7, 4.15, 0.44],
+			[8.5, 3.3, 0.05]
+		],
+		-0.13
+	);
 	modelling(b, face);
-	lips(b, face, lip, blend(lip, flush, 0.5), 0.95);
+	lips(b, face, lip, blend(lip, flush, 0.5), 0.88);
 
 	// Dark hair fills the hood and falls behind the cheekbones.
 	b.oval(hair, [0, 2, -2.4], 11.6, 12.4, 11, 0, 14);
@@ -1361,10 +1626,10 @@ function rostamHead(skin: string) {
 		wave: 0.3
 	});
 	moustache(b, face, tones, [
-		[0.17, -6.51, 0.63],
+		[0.17, -6.49, 0.66],
 		[1.9, -6.98, 1.09],
-		[3.94, -8.15, 1.17],
-		[5.2, -9.5, 0.84],
+		[3.39, -7.88, 1.08],
+		[5.25, -9.46, 0.68],
 		[6.4, -11.6, 0.04]
 	]);
 
@@ -1568,38 +1833,40 @@ function zahakHead(skin: string, gem: string) {
 	const face = heroFace(
 		skin,
 		{
-			jaw: 0.95,
-			hollow: 1.35,
-			ridge: 1.12,
-			nose: 1.08,
-			hump: 0.4,
-			lids: { tilt: 0.34, upper: 0.82, lower: 0.49 }
+			// Gaunt and sleepless: blade cheekbones, hooked nose, hooded slanting eyes.
+			jaw: 0.92,
+			hollow: 1.6,
+			ridge: 1.25,
+			nose: 1.02,
+			hump: 0.51,
+			cheek: 1.25,
+			droop: 0.55,
+			age: 0.85,
+			lids: { tilt: 0.36, upper: 0.72, lower: 0.48 },
+			furrows: [worry(5.5, 0.4), ...crowsFeet(0.45)]
 		},
 		hair
 	);
 	const b = new Bust(face);
-	const { lip, fold } = complexion(skin);
+	const { lip } = complexion(skin);
 
 	gaze(b, face, highlights.venom);
-	brow(b, face, tones, [
-		[1.2, 2.85, 0.26],
-		[2.6, 3.4, 0.45],
-		[4.6, 4.5, 0.42],
-		[6.6, 5.2, 0.27],
-		[8.5, 4.75, 0.03]
-	]);
-	modelling(b, face);
-	lips(b, face, lip, blend(lip, '#8c2a34', 0.3), 0.88);
-	auricle(b, face, ruby);
-	b.sweep(
-		fold,
-		across(face, -0.06, [
-			[0, 5.7, 0.09],
-			[2.4, 6.05, 0.09],
-			[4.8, 6.1, 0.02]
-		]),
-		5
+	brow(
+		b,
+		face,
+		tones,
+		[
+			[1.2, 2.97, 0.26],
+			[2.6, 3.51, 0.45],
+			[4.6, 4.5, 0.42],
+			[6.6, 5.2, 0.27],
+			[8.5, 4.75, 0.03]
+		],
+		0.24
 	);
+	modelling(b, face);
+	lips(b, face, lip, blend(lip, '#8c2a34', 0.3), 0.81, 0.3);
+	auricle(b, face, ruby);
 
 	// A razor-trimmed jawline drawn out to a dagger point.
 	b.oval(hair, [0, -14, 7.4], 4.2, 3.6, 4.6, 0, 10);
@@ -1628,10 +1895,10 @@ function zahakHead(skin: string, gem: string) {
 		wave: 0.45
 	});
 	moustache(b, face, tones, [
-		[0.24, -6.6, 0.34],
-		[1.8, -6.9, 0.46],
-		[3.6, -7.9, 0.46],
-		[4.8, -9.6, 0.3],
+		[0.18, -6.6, 0.37],
+		[1.67, -6.85, 0.46],
+		[3.54, -7.73, 0.47],
+		[4.54, -9.45, 0.43],
 		[5.4, -11.4, 0.03]
 	]);
 
@@ -1820,15 +2087,21 @@ function gordafaridHead(skin: string, gem: string) {
 	const b = new Bust(face, helm);
 
 	gaze(b, face, '#75702c', true);
-	brow(b, face, tones, [
-		[1.5, 3.5, 0.17],
-		[2.8, 3.95, 0.29],
-		[4.6, 4.75, 0.27],
-		[6.4, 5.15, 0.17],
-		[8.1, 4.65, 0.03]
-	]);
+	brow(
+		b,
+		face,
+		tones,
+		[
+			[1.43, 3.24, 0.24],
+			[2.82, 3.72, 0.36],
+			[4.6, 4.45, 0.34],
+			[6.5, 4.7, 0.21],
+			[8.2, 3.95, 0.03]
+		],
+		-0.19
+	);
 	modelling(b, face, true);
-	lips(b, face, blend(skin, '#8a2230', 0.72), blend(skin, '#b23a42', 0.66), 1.08);
+	lips(b, face, blend(skin, '#8a2c36', 0.62), blend(skin, '#b4444a', 0.56), 0.96);
 	auricle(b, face, gem);
 
 	// Hair swept off the temples, over the ears and into the braid.
@@ -2017,50 +2290,44 @@ function gordafaridHead(skin: string, gem: string) {
 
 function ibnSinaHead(skin: string, gem: string) {
 	const hair = '#2a2024',
-		tones = [hair, '#3c3135', '#6e6265', '#332a2e'];
+		tones = [hair, '#4a3a38', '#746368', '#332a2e'];
 	const face = heroFace(
 		skin,
 		{
-			jaw: 0.96,
-			hollow: 1.05,
-			ridge: 0.95,
-			nose: 1.02,
-			hump: 0.3,
-			lids: { tilt: 0.26, upper: 0.86, lower: 0.5 }
+			// Lean and thoughtful: long fine nose, open eyes, the lines of a reader.
+			jaw: 0.95,
+			hollow: 1.1,
+			ridge: 0.88,
+			nose: 0.94,
+			hump: 0.41,
+			cheek: 0.9,
+			droop: 0.25,
+			age: 0.8,
+			lids: { tilt: 0.12, upper: 0.9, lower: 0.52 },
+			furrows: [worry(4.9, 0.32), ...crowsFeet(1)]
 		},
 		hair
 	);
 	const b = new Bust(face);
-	const { lip, flush, fold } = complexion(skin);
+	const { lip, flush } = complexion(skin);
 
 	gaze(b, face, '#7a4a20');
 	brow(
 		b,
 		face,
-		[hair, '#3c3135', '#574a4c'],
+		[hair, '#514245', '#746568'],
 		[
-			[1.5, 3.3, 0.27],
-			[2.8, 3.7, 0.45],
-			[4.6, 4.35, 0.44],
-			[6.5, 4.7, 0.3],
-			[8.1, 4.05, 0.04]
-		]
+			[1.5, 3.55, 0.25],
+			[2.8, 3.9, 0.42],
+			[4.6, 4.25, 0.42],
+			[6.5, 4.15, 0.3],
+			[8.2, 3.2, 0.04]
+		],
+		0.16
 	);
 	modelling(b, face);
-	lips(b, face, lip, blend(lip, flush, 0.45), 0.92);
+	lips(b, face, lip, blend(lip, flush, 0.45), 0.82);
 	auricle(b, face);
-	// Years of reading: fine lines at the corner of each eye.
-	for (const s of sides)
-		for (const drop of [0, 0.75])
-			b.sweep(
-				fold,
-				on(face, s, -0.04, [
-					[7.4, 1.2 - drop * 0.6, 0.03],
-					[8.1, 1.2 - drop, 0.07],
-					[8.8, 1.3 - drop * 1.7, 0.02]
-				]),
-				4
-			);
 	b.oval(hair, [0, 1.5, -3.6], 11.3, 11.4, 10.4, 0, 12);
 	for (const s of sides)
 		for (let i = 0; i < 4; i++)
@@ -2082,16 +2349,16 @@ function ibnSinaHead(skin: string, gem: string) {
 		top: [
 			[0, -10.4],
 			[0.17, -10.2],
-			[0.25, -8.8],
-			[0.36, -8],
+			[0.25, -8.2],
+			[0.36, -7.8],
 			[0.5, -7],
 			[0.75, -4],
 			[1, 1.5]
 		],
 		hem: [
 			[0, -18.6],
-			[0.3, -17.6],
-			[0.6, -14],
+			[0.3, -18.1],
+			[0.6, -15.1],
 			[0.8, -11],
 			[1, -6]
 		],
@@ -2102,10 +2369,10 @@ function ibnSinaHead(skin: string, gem: string) {
 		wave: 0.15
 	});
 	moustache(b, face, tones, [
-		[0.18, -6.6, 0.39],
-		[1.9, -6.95, 0.67],
-		[3.6, -7.9, 0.63],
-		[4.7, -9.6, 0.36],
+		[0.11, -6.56, 0.54],
+		[1.8, -6.85, 0.73],
+		[3.36, -7.89, 0.76],
+		[4.55, -9.6, 0.52],
 		[5.1, -11.4, 0.03]
 	]);
 

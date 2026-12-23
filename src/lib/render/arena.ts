@@ -191,7 +191,8 @@ export function createArena(
 				f,
 				shot.intro < 1 ? clampUnit((shot.intro - (i === 0 ? 0 : 0.41)) / 0.55) : undefined,
 				m.fighters[1 - i],
-				shot.charging
+				shot.charging,
+				shot.dodge
 			);
 			actor.model.animateFace(m, shot, i, speech?.id === f.id ? speech.open : undefined);
 			actor.contact.position.x = f.x;

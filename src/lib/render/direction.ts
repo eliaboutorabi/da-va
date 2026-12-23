@@ -14,6 +14,7 @@ export const entrance = (match: Match) =>
 // timers or camera animations can survive a rematch or outlast an attack.
 export class Director {
 	private superAt = -Infinity;
+	private dodgeAt = -Infinity;
 	private impactAt = -Infinity;
 	private heavy = 0;
 	private actor: Side = 0;
@@ -21,6 +22,7 @@ export class Director {
 	private hitY = 0;
 	private hue = '#ffc083';
 	event(e: GameEvent, m: Match) {
+		if (e.type === 'parry' && e.action === 'dash') this.dodgeAt = m.frame;
 		if (e.type === 'super') {
 			this.superAt = m.frame;
 			this.actor = e.side;
@@ -84,11 +86,17 @@ export class Director {
 					: 0;
 		const chargeHigh = !opening && ['rostam', 'kaveh', 'div-e-sepid'].includes(focus.id);
 		const lift = chargeHigh ? 0.183 : 0;
+		// Move up into the speaker's face and leave room for the headdress.
+		const dolly = ease((take + 0.28) / 1.14);
+		const portrait = 0.19 + 0.19 * dolly;
+		const clearance = focus.id === 'kaveh' ? 0.09 : 0;
 		return {
 			intro,
 			take,
 			opening,
 			charging,
+			// During a successful backstep only the defender keeps moving through hitstop.
+			dodge: ease((m.frame - this.dodgeAt + 1) / 4),
 			zoom: reduced ? 0 : zoom,
 			impact,
 			burst,
@@ -96,16 +104,16 @@ export class Director {
 			magic,
 			color,
 			weight: reduced ? 0 : Math.max(zoom, opening, victory * 0.8),
-			aimX: focus.x + dx * (opening ? 0.45 : 0.29 + finalRound * 0.62),
+			aimX: focus.x + dx * (opening ? 0.38 - 0.11 * dolly : 0.29 + finalRound * 0.62),
 			aimY:
 				focus.y +
-				(opening ? 1.29 + unit(take) * 0.13 + elevated * 0.6 : 1.31 + elevated * 0.7 + lift),
+				(opening ? 1.29 + portrait + elevated * 0.58 + clearance : 1.31 + elevated * 0.7 + lift),
 			yaw:
 				dx *
 				(opening
-					? 0.61 - 0.41 * unit(take)
+					? 0.61 - 0.3 * unit(take)
 					: (focus.id === 'rostam' ? 0.97 : 0.58) - 0.4 * unit(charging)),
-			size: elevated + lift + (opening ? 1.83 - 0.36 * unit(take) : 1.84 - 0.33 * unit(charging)),
+			size: elevated + lift + (opening ? 1.42 - 0.4 * dolly : 1.84 - 0.33 * unit(charging)),
 			lightX: source ? source.x + source.facing * (0.51 + source.progress * 1.2) : this.hitX,
 			lightY: source ? source.y + 0.96 : Math.max(this.hitY, 0.4)
 		};

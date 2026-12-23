@@ -195,6 +195,9 @@
 			if (session !== previewSession) return;
 			if (!played) failed = true;
 			if (!played || !all) break;
+			// Give the listener a beat to mark the line that just ended.
+			await new Promise((resolve) => setTimeout(resolve, 380));
+			if (session !== previewSession) return;
 		}
 		playing = null;
 		continuous = false;

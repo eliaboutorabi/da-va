@@ -1,7 +1,7 @@
 import { palettes } from './costume';
 import { Color, Vector3, type MeshPhongMaterial } from 'three';
 import { Sculpt, alloys, band, sides, type V3 } from './sculpt';
-import { Bust, Relief, flesh, on, heroineFace, brow, gaze, modelling, auricle } from './heads';
+import { Bust, Relief, flesh, on, heroineFace, brow, gaze, auricle } from './heads';
 
 /* Anahita, lady of the waters, and Sudabeh, queen of Kay Kavus.
  * Centimetres, front is +Z, up is +Y. Every export returns a single Sculpt.
@@ -461,12 +461,34 @@ function lock(b: Atelier, path: Knot[], out: V3, pigment: Pigment, n = 8, flat =
 	});
 }
 
+/** Narrow strands ride on the lit side of a lock and separate at its end.
+ * Vary the phase across the part and let the ends trail with the main waves. */
+function filaments(b: Atelier, path: Knot[], out: V3, look: Look, index: number, count: number) {
+	const [ox, , oz] = out;
+	for (let j = 0; j < count; j++) {
+		const phase = 2.4 * index + 0.75 * j;
+		const line = path.map(([x, y, z, r], k): Knot => {
+			const t = k / (path.length - 1);
+			const turn = 0.58 * Math.sin(t * 7 + phase) + (j - (count - 1) * 0.5) * 0.69;
+			const span = Math.sin(turn) * r + (j ? 1 : -1) * 0.72 * ease((t - 0.69) / 0.31);
+			const hi = r * (0.76 + 0.13 * Math.cos(t * 12 + phase)) * Math.cos(turn);
+			return [
+				x + ox * hi + oz * span,
+				y + 0.46 * Math.sin(t * 8 + phase),
+				z + oz * hi - ox * span,
+				0.032 + 0.118 * Math.sin(Math.PI * t)
+			];
+		});
+		lock(b, line, out, pigment(look, index + j + 2, 0.49, 0.88), 4, 0.72);
+	}
+}
+
 function pigment(look: Look, i: number, from = 0.45, to = 1): Pigment {
 	const root = new Color(look.tones[i % look.tones.length]),
 		tip = new Color(look.tips);
 	return (t, c) => {
 		// A soft sheen on the bend of each lock keeps dark hair legible.
-		const sheen = 1 + 0.55 * Math.exp(-(((t - 0.3) / 0.13) ** 2));
+		const sheen = 1.15 + 0.87 * Math.exp(-(((t - 0.3) / 0.13) ** 2));
 		c.copy(root)
 			.lerp(tip, ease((t - from) / (1 - from)) * to)
 			.multiplyScalar(sheen);
@@ -475,104 +497,160 @@ function pigment(look: Look, i: number, from = 0.45, to = 1): Pigment {
 
 // ---------------------------------------------------------------- head
 
-/** Mirror a line across the midline. half[0] has x = 0. */
-const whole = (half: V3[]): V3[] => [
-	...half
-		.slice(1)
-		.reverse()
-		.map(([x, y, r]): V3 => [-x, y, r]),
-	...half
-];
-
-function lips(b: Sculpt, f: Relief, id: QueenId) {
+/** A cupid's bow above a fuller lower lip. */
+function lips(b: Atelier, f: Relief, id: QueenId) {
 	const water = id === 'anahita';
-	const full = water ? 0.92 : 1.08,
-		upper = water ? '#a04f45' : '#8e2531',
-		lower = water ? '#bd6a5b' : '#b03a43',
-		corner = water ? -8.68 : -8.42;
-	carve(
-		b,
-		upper,
-		f,
-		1,
-		-0.05,
-		whole([
-			[0, -7.98, 0.4 * full],
-			[0.75, -7.76, 0.53 * full],
-			[1.9, -8.02, 0.4 * full],
-			[3.15, corner + 0.04, 0.05]
-		]),
-		7
-	);
-	carve(
-		b,
-		lower,
-		f,
-		1,
-		-0.05,
-		whole([
-			[0, -9.32, 0.72 * full],
-			[1.1, -9.25, 0.64 * full],
-			[2.8, corner - 0.16, 0.06]
-		]),
-		7
-	);
-	// The parting lies in the valley between the lips. Sudabeh's corners lift.
-	carve(
-		b,
-		'#4a1a1e',
-		f,
-		1,
-		0.1,
-		whole([
-			[0, -8.58, 0.15],
-			[1.7, -8.5, 0.13],
-			[3.4, corner, 0.04]
-		])
-	);
-	b.sweep(
-		water ? '#d99384' : '#d8696b',
-		on(
-			f,
-			1,
-			0.52 * full,
-			whole([
-				[0, -9.2, 0.14],
-				[1.1, -9.14, 0.03]
-			])
-		),
-		4
+	const wide = water ? 3.48 : 3.62,
+		full = water ? 1.07 : 1.16;
+	// Anahita rests level. One corner of Sudabeh's mouth climbs higher.
+	const parting = (u: number) => -8.5 + u * u * (water ? 0.05 : u > 0 ? 0.57 : 0.21);
+	const bow = (u: number) =>
+		parting(u) +
+		full * (1.05 * (1 - u * u) ** 0.85 - (water ? 0.27 : 0.32) * Math.exp(-((u / 0.14) ** 2))) +
+		0.02;
+	const pout = (u: number) => parting(u) - full * 1.16 * (1 - u * u) ** 0.7 - 0.02;
+	for (const upper of [true, false]) {
+		const base = new Color(upper ? (water ? '#a4544f' : '#771d26') : water ? '#bd6c66' : '#a62934'),
+			sheen = new Color(water ? '#e3a7a0' : '#c8525c');
+		b.dye(19, 12, (row, a, p, c) => {
+			const u = row / 9 - 1,
+				top = upper ? bow(u) : parting(u),
+				low = upper ? parting(u) : pout(u),
+				y = (top + low) / 2 - ((top - low) / 2) * Math.sin(a),
+				front = Math.max(0, Math.cos(a)),
+				swell = (upper ? 0.25 : 0.34) * Math.sqrt(1 - u * u);
+			p.set(...f.at(u * wide, y, Math.cos(a) > 0 ? 0.02 + swell * front : -0.2));
+			const gloss = upper
+				? 0
+				: Math.exp(-((u / 0.45) ** 2) - ((Math.sin(a) + 0.1) / 0.45) ** 2) * front;
+			c.copy(base)
+				.lerp(sheen, 0.55 * gloss)
+				.multiplyScalar(0.86 + 0.18 * front);
+		});
+	}
+	const seam: Knot[] = steps(12).map((t) => {
+		const u = 2 * t - 1;
+		return knot(f.at(u * (wide + 0.12), parting(u), 0.14), 0.025 + 0.07 * (1 - u * u));
+	});
+	b.sweep('#4a1a20', seam, 5);
+}
+
+/** Cool lilac over the water goddess's eyes, warm umber on the queen. */
+function complexionQueen(f: Relief, id: QueenId) {
+	const water = id === 'anahita',
+		shadow = water ? '#583e54' : '#501d21',
+		blush = water ? '#c4706c' : '#b5503f',
+		glow = water ? '#f3d9cc' : '#edbe93';
+	f.stain(
+		[4.9, 2.55, 2.36, 0.95, shadow, water ? 0.64 : 0.72],
+		[6.8, 1.7, 1.3, 0.8, shadow, 0.43],
+		[1.65, -4.91, 0.63, 0.31, shadow, 0.36],
+		[6.3, -2.9, 2.2, 1.6, blush, water ? 0.18 : 0.27],
+		[6.6, -1, 2, 1, glow, water ? 0.3 : 0.18],
+		[0, 7, 4, 2.2, glow, water ? 0.24 : 0.14],
+		[0, -1.2, 0.6, 2.6, glow, 0.2]
 	);
 }
 
-function features(b: Sculpt, face: ReturnType<typeof heroineFace>, id: QueenId) {
+/** Hair swept from a centre parting over the temples, closing the bare skull. */
+function hairline(b: Atelier, look: Look, f: Relief) {
+	const edge: Knot[] = [
+		[0, 9.45, 0, 0],
+		[0.4, 9.65, 0, 0],
+		[0.75, 8, 0, 0],
+		[1.02, 5.2, 0, 0],
+		[1.2, 2.55, 0, 0],
+		[1.37, 0.15, 0, 0]
+	];
+	for (const s of sides) {
+		const root = new Color(look.tones[0]),
+			shine = new Color(look.tones[2]);
+		b.dye(10, 12, (row, a, p, c) => {
+			const t = row / 9,
+				[q, low] = bend(edge, t),
+				top = 13.8,
+				// Mirrored sections keep both sides wound outwards.
+				v = (1 - s * Math.sin(a)) / 2,
+				y = mix(low, top, v),
+				comb = Math.sin(v * 17 + t * 4);
+			const lift =
+				Math.cos(a) > 0 ? 0.12 + Math.cos(a) * (0.55 + 0.12 * comb) * (1 - 0.8 * t ** 3) : -0.15;
+			p.set(...f.around(s * q, y, lift));
+			c.copy(root).lerp(shine, clamp(0.35 + 0.45 * comb) * Math.sin(Math.PI * t));
+		});
+	}
+}
+
+function features(b: Atelier, face: ReturnType<typeof heroineFace>, id: QueenId) {
 	const water = id === 'anahita';
-	gaze(b, face, water ? '#479790' : '#ac682b', true);
-	// Anahita's brow runs level. Sudabeh's climbs to an arch.
+	gaze(b, face, water ? '#4d97a6' : '#b8721f', true);
+	// Fine brows, lifted at the inner end so neither face scowls.
 	brow(
 		b,
 		face,
 		looks[id].tones,
 		water
 			? [
-					[1.8, 3.48, 0.24],
-					[3.3, 4.05, 0.46],
-					[5.1, 4.61, 0.45],
-					[6.7, 4.78, 0.3],
-					[8.4, 4.14, 0.04]
+					[1.75, 3.58, 0.16],
+					[3.2, 4.2, 0.35],
+					[5, 4.6, 0.31],
+					[6.6, 4.45, 0.14],
+					[8, 3.9, 0.02]
 				]
 			: [
-					[1.8, 3.4, 0.22],
-					[3.5, 4.23, 0.45],
-					[5.34, 5.05, 0.46],
-					[6.94, 5.24, 0.32],
-					[8.5, 4.41, 0.04]
+					[1.75, 3.45, 0.14],
+					[3.4, 4.13, 0.35],
+					[5.4, 4.88, 0.34],
+					[6.8, 4.95, 0.21],
+					[8.2, 4.2, 0.02]
 				]
 	);
-	modelling(b, face, true);
+	const { deep } = flesh(SKIN);
+	for (const s of sides) {
+		b.oval(deep, face.at(s, -4.91, -0.12), 0.43, 0.239, 0.46, s * 0.29, 8);
+		// Short curved lash clusters above the kohl, longest at the outer corner.
+		for (let i = 0; i < 8; i++) {
+			const t = i / 8;
+			const [x, y, z] = face.margin(s, t, true);
+			const sweep = 0.16 + t * (water ? 0.27 : 0.42);
+			b.sweep(
+				'#180b13',
+				[
+					[x, y, z, 0.12],
+					[x + s * sweep * 0.4, y + 0.12, z + 0.25, 0.084],
+					[x + s * sweep, y + 0.24 + 0.11 * t, z + 0.47, 0.012]
+				],
+				4
+			);
+		}
+	}
 	auricle(b, face);
+	// The post bridges from the earlobe to the free-hanging ornament.
+	for (const s of sides) {
+		b.oval(looks[id].metalLit, [s * 12.23, -4, 1.68], 0.5, 0.52, 0.47, 0, 7);
+		b.oval(looks[id].gem, [s * 12.49, -4, 1.86], 0.3, 0.35, 0.29, 0, 6);
+	}
 	lips(b, face, id);
-	if (!water) b.oval('#3a1a18', face.at(-4.5, -7.1, 0), 0.2, 0.2, 0.14, 0, 5);
+	if (!water) b.oval('#3a1a18', face.at(-4.5, -7.1, 0), 0.17, 0.17, 0.12, 0, 5);
+}
+
+/** Sculpt the jaw and nose before applying the transform shared with the hair.
+ * Keep the lips and eye centres anchored to the dialogue and blink shader. */
+function portrait(id: QueenId): Fit {
+	const water = id === 'anahita';
+	return (p) => {
+		if (p.z > 0 && p.y < 0 && Math.abs(p.x) < 9) {
+			const front = ease(p.z / 11) * (1 - ease((Math.abs(p.x) - 4) / 5));
+			const tip = Math.exp(-((p.x / 1.8) ** 2) - ((p.y + 3.9) / 1.7) ** 2) * front;
+			p.y += (water ? 0.13 : 0.06) * tip;
+			p.z -= (water ? 0.44 : 0.14) * tip;
+			if (p.y < -9.6) {
+				p.y += 0.115 * front * (-9.6 - p.y);
+				p.z -= 0.34 * front * Math.exp(-((p.x / 3.4) ** 2) - ((p.y + 12.8) / 1.95) ** 2);
+			}
+		}
+		poise(p);
+	};
 }
 
 /** Hair that stays with the skull. The loose length belongs to hair(). */
@@ -604,6 +682,23 @@ function coiffure(b: Atelier, look: Look, id: QueenId) {
 			[s * 0.4, 0.8, 0.6],
 			pigment(look, 1, 0.85, 0.4)
 		);
+		// Sweep fine strands from the part towards the ear.
+		for (let j = 0; j < 3; j++) {
+			const split: Knot[] = [
+				[s * 2.8, 10.4, 9.8, 0.16],
+				[s * (6.6 + 0.32 * j), 8.9 + 0.2 * j, 8.8, 0.38],
+				[s * (9.48 + 0.37 * j), 5.2 + 0.35 * j, 6.8, 0.34],
+				[s * (10.7 + 0.46 * j), 2.1, 4.2, 0.27],
+				[s * (10.65 + 0.49 * j), -1.52 - j * 0.67, 3.2 + 0.27 * j, 0.04]
+			];
+			lock(
+				b,
+				steps(8).map((t) => bend(split, t)),
+				[s * 0.72, 0.06, 0.69],
+				pigment(look, j, 0.7, 0.1),
+				5
+			);
+		}
 		for (let i = 0; i < 6; i++) {
 			// The first lock starts behind the temple, leaving the cheek clear.
 			const q = 1.26 + i * 0.31,
@@ -624,18 +719,19 @@ function coiffure(b: Atelier, look: Look, id: QueenId) {
 		}
 		// Long framing locks reach the collarbone: a slack wave for the river, a
 		// tighter ringlet for the court.
-		const wave = water ? 11 : 17,
+		const wave = water ? 10.4 : 15.2,
 			long = water ? 37 : 32;
-		const curl: Knot[] = steps(water ? 14 : 17).map((t) => {
-			const q = t * wave;
+		const curl: Knot[] = steps(water ? 23 : 26).map((t) => {
+			const q = t * wave + s * 0.43;
 			return [
-				s * (12.3 + (0.6 + 0.8 * t) * Math.sin(q) - 1.2 * t),
-				6.8 - t * long,
-				4.8 - 1.2 * t + (0.5 + 0.7 * t) * Math.cos(q),
-				1.25 * (1 - t ** 3) + 0.04
+				s * (11.8 + (0.89 + 0.87 * t) * Math.sin(q) - 2 * t - 4.2 * (1 - ease(t / 0.15))),
+				10.8 - t * (long + 4),
+				7.1 - 1.85 * t + (0.5 + 0.7 * t) * Math.cos(q),
+				0.87 * (1 - t ** 2) + 0.04
 			];
 		});
 		lock(b, curl, [s, 0, 0.4], pigment(look, 2, 0.5, water ? 0.9 : 0.5), 6, 0.8);
+		filaments(b, curl, [0.24 * s, 0, 0.97], look, s + 1, 3);
 	}
 }
 
@@ -727,7 +823,8 @@ function diadem(b: Atelier, look: Look) {
 		b.sweep(
 			look.metalLit,
 			[
-				[s * 12.6, -3.8, 1.4, 0.18],
+				[s * 11.26, -3.94, 0.32, 0.2],
+				[s * 12.22, -4, 1.65, 0.18],
 				[s * 13.1, -8.6, 1.7, 0.18]
 			],
 			4
@@ -766,7 +863,8 @@ function coronet(b: Atelier, look: Look, f: Relief) {
 		b.sweep(
 			look.metalLit,
 			[
-				[s * 12.6, -3.8, 1.4, 0.2],
+				[s * 11.26, -3.94, 0.32, 0.2],
+				[s * 12.22, -4, 1.65, 0.2],
 				[s * 13.2, -6.4, 1.8, 0.2]
 			],
 			4
@@ -780,13 +878,23 @@ function coronet(b: Atelier, look: Look, f: Relief) {
 
 export function head(id: QueenId): Sculpt {
 	const look = looks[id],
-		f = heroineFace(SKIN, id),
-		b = new Atelier(f);
+		f = heroineFace(SKIN, id);
+	// Almond openings about the shared eye centres: open and calm for the water,
+	// longer, hooded and upswept for the court.
+	Object.assign(
+		f.lids,
+		id === 'anahita'
+			? { reach: 2.36, tilt: 0.18, upper: 1.08, lower: 0.6 }
+			: { reach: 2.42, tilt: 0.32, upper: 0.94, lower: 0.55 }
+	);
+	complexionQueen(f, id);
+	const b = new Atelier(f);
 	features(b, f, id);
 	coiffure(b, look, id);
+	hairline(b, look, f);
 	if (id === 'anahita') diadem(b, look);
 	else coronet(b, look, f);
-	b.fit = poise;
+	b.fit = portrait(id);
 	return b;
 }
 
@@ -828,6 +936,7 @@ export function hair(id: QueenId): Sculpt {
 				return [px + w * z + d * x, py, pz - w * x + d * z, Math.max(0.05, r)];
 			});
 			lock(b, path, [x, 0.1, z], pigment(look, i + layer, water ? 0.4 : 0.5, 0.95));
+			if (layer) filaments(b, path, [x, 0, z], look, i, 1);
 		}
 	}
 	// Flyaway strands feather the silhouette.
@@ -842,7 +951,7 @@ export function hair(id: QueenId): Sculpt {
 				(15 + 11 * t) * x + w * z,
 				-6 - l * t,
 				-8 - 30 * t + (13 + 4 * t) * z - w * x,
-				0.85 * (1 - t ** 3) + 0.04
+				0.5 * (1 - t ** 2) + 0.04
 			];
 		});
 		lock(b, path, [x, 0, z], pigment(look, i + 1, 0.25, 1), 5, 0.8);
@@ -901,9 +1010,9 @@ function neck(b: Sculpt, look: Look) {
 		[
 			[54, 7.8, 6.6, 0, -1.4, 0.6],
 			[60, 5.9, 5.8, 0, -0.8, 0.85],
-			[66, 5.2, 5.4, 0, 0.6],
-			[73, 5.1, 5.3, 0, 1.8, 0.88],
-			[80, 5.1, 5.2, 0, 2.8, 0.55]
+			[66, 4.85, 5.15, 0, 0.6],
+			[73, 4.7, 5.05, 0, 1.8, 0.9],
+			[80, 4.85, 5.1, 0, 2.8, 0.6]
 		],
 		18
 	);
@@ -911,9 +1020,9 @@ function neck(b: Sculpt, look: Look) {
 		b.sweep(
 			SKIN,
 			[
-				[s * 4.6, 75, -0.2, 1.2],
-				[s * 3.5, 66, 3.9, 1.3],
-				[s * 1.1, 58.5, 5.4, 0.8]
+				[s * 4.1, 75, -0.2, 0.9],
+				[s * 3.2, 66, 3.9, 0.9],
+				[s * 1.1, 58.5, 5.4, 0.6]
 			],
 			7
 		);

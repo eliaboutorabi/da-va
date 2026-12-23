@@ -377,7 +377,8 @@ export function createFighter(id: FighterId) {
 		state: Pose & { x?: number; y?: number },
 		intro = 1,
 		rival?: Pose & { x: number; y: number },
-		superCharge = 1
+		superCharge = 1,
+		dodge = 0
 	) {
 		const { action, progress: p, time: t, facing, moving, airborne, crouching } = state;
 		const dt = t - last;
@@ -521,7 +522,7 @@ export function createFighter(id: FighterId) {
 		// Keep the eyes on the attacker while slipping behind the rear shoulder.
 		const evade =
 			action === 'dash' && moving < 0 && state.timing
-				? (0.36 + 0.64 * ease(p / 0.28)) * (1 - ease((p - 0.28) / 0.72))
+				? (0.36 + 0.64 * Math.max(dodge, ease(p / 0.28))) * (1 - ease((p - 0.28) / 0.72))
 				: 0;
 		const win = action === 'victory' ? ease(p * 1.82) : 0;
 		const entry = 1 - ease((intro - 0.61) / 0.39);
@@ -585,7 +586,7 @@ export function createFighter(id: FighterId) {
 			7 * hurt -
 			12 * fold -
 			7 * absorb -
-			9 * evade +
+			14 * evade +
 			14 * grab +
 			14 * toss +
 			(27 + 5 * Number(warrior && special) - 13 * inside) * kick +
@@ -644,7 +645,7 @@ export function createFighter(id: FighterId) {
 				0.23 * launch +
 				0.12 * settle -
 				0.14 * absorb -
-				0.32 * evade +
+				0.43 * evade +
 				(0.24 - stance.lean) * seized -
 				(jab ? 0.02 : 0.12) * wind -
 				0.25 * win -

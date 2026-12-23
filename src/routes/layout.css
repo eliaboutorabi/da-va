@@ -1157,7 +1157,16 @@ h1 {
 .entry {
 	bottom: 13%;
 	left: 7%;
+	isolation: isolate;
 	animation: entry 0.32s ease-out;
+}
+.entry::before {
+	content: '';
+	position: absolute;
+	z-index: -1;
+	inset: -45% -4em;
+	background: radial-gradient(ellipse closest-side, #080508a6, #0b06104f 60%, transparent);
+	pointer-events: none;
 }
 .entry1 {
 	left: auto;

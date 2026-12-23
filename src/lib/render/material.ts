@@ -71,6 +71,8 @@ export function fighterMaterial() {
 				vec3 viewDir = normalize(vViewPosition);
 				float facing = clamp(dot(normal, viewDir),0.,1.);
 				float edge = pow(1.-facing,3.);
+				// Preserve dark hair and lashes under a warm rim light.
+				edge *= mix(.22,1.,max(metal,smoothstep(.004,.11,dot(base,vec3(.30,.60,.10)))));
 				float key = smoothstep(-.35,.49,normal.y+.21*normal.x);
 				vec3 grade = mix(vec3(.45,.49,.66), vec3(1.14,1.12,1.09),key);
 				outgoingLight *= mix(grade,vec3(.73+.27*key),skin);
@@ -86,7 +88,7 @@ export function fighterMaterial() {
 				outgoingLight *= 1. + metal*(sky*.46-.48);
 				outgoingLight += metal*polish*(.041*sky+.064*line*line+.036*edge);
 				// Wet catchlights remain visible under helmets and deep brows.
-    outgoingLight += glint * base * .85;
+				outgoingLight += glint * base * .85;
 				float value = dot(outgoingLight, vec3(.2126,.7152,.0722));
 				outgoingLight = mix(vec3(value),outgoingLight,.94-.09*skin);
 				// Soften hot highlights and preserve detail in bright fur.
