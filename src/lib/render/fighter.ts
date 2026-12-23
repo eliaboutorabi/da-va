@@ -606,7 +606,7 @@ export function createFighter(id: FighterId) {
 					.add(torso.position);
 				// The second head bites on the second damage pulse.
 				const bite = near ? lift : lift * ease((p - beat + 0.03) / 0.17);
-				snakes[near ? 0 : 1](anchor, t, cast, snare, bite, fall, salute, wind);
+				snakes[near ? 0 : 1](anchor, t, cast, snare, bite, fall, salute + win, wind);
 			}
 			arm.start
 				.set(s * 26 * build, 49, 0)
@@ -689,7 +689,11 @@ export function createFighter(id: FighterId) {
 				}
 			}
 			arm.aim(hurt, s * 35, hipY + (near ? 14 : 38));
-			arm.aim(win, near ? (smith ? 29 : -11) : 44, hipY + (near ? (smith ? 99 : 18) : 101));
+			arm.aim(
+				win,
+				near ? (smith ? 29 : -11) : king ? 25 : 44,
+				hipY + (near ? (smith ? 99 : 18) : 101)
+			);
 			arm.aim(fall, near ? -6 : 0, hipY + (near ? 6 : queen ? 70 : 98), -s * 31);
 			arm.aim(tuck, near ? -4 : 45, hipY + (near ? 18 : 51), -s * 29);
 			if (carry) arm.target.lerp(arm.previous, carry);

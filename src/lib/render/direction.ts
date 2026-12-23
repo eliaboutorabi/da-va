@@ -64,10 +64,11 @@ export class Director {
 		const source = power > 0 ? fighter : casting;
 		const color = source ? roster[source.id].color : this.hue;
 		const victory =
-			m.phase === 'ko' && m.winner !== null
+			(m.phase === 'ko' || m.phase === 'over') && m.winner !== null
 				? ease((m.fighters[m.winner].progress - 0.55) / 0.45)
 				: 0;
-		const focus = opening ? subject : victory ? m.fighters[m.winner!] : fighter;
+		const focus = opening ? subject : victory && m.winner !== null ? m.fighters[m.winner] : fighter;
+		const finalRound = victory && focus.wins === 2 ? victory : 0;
 		const dx = focus.facing;
 		const tall = focus.id === 'zahak' || focus.id === 'kaveh';
 		const elevated = tall
@@ -91,7 +92,7 @@ export class Director {
 			magic,
 			color,
 			weight: reduced ? 0 : Math.max(zoom, opening, victory * 0.8),
-			aimX: focus.x + dx * (opening ? 0.45 : 0.29),
+			aimX: focus.x + dx * (opening ? 0.45 : 0.29 + finalRound * 0.62),
 			aimY:
 				focus.y +
 				(opening ? 1.29 + unit(take) * 0.13 + elevated * 0.6 : 1.31 + elevated * 0.7 + lift),

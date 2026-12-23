@@ -536,7 +536,12 @@
 		</footer>
 		{#if notice}<div class="notice">{notice}</div>{/if}
 	{:else}
-		<div class={['arena', { introducing, chargedScene: superSide !== -1 }]}>
+		<div
+			class={[
+				'arena',
+				{ introducing, chargedScene: superSide !== -1, finished: screen === 'over' }
+			]}
+		>
 			<div
 				class="scene"
 				style="background-image:url('./art/ember-pass.webp')"
@@ -655,7 +660,15 @@
 				{/each}
 			</div>
 		{:else}
-			<div class="overlay">
+			<div
+				class={[
+					'overlay',
+					{
+						result: screen === 'over',
+						west: screen === 'over' && game.fighters[game.winner ?? 0].facing === -1
+					}
+				]}
+			>
 				<div class="panel">
 					{#if screen === 'loading'}<h2>Mount Damavand</h2>
 						<p>Entering the arena…</p>
@@ -663,7 +676,11 @@
 						<p>Check that WebGL 2 is enabled and try again.</p>
 						<button onclick={home}>Fighter Select</button>
 					{:else}
-						<small>{notice || (screen === 'over' ? 'Victory' : 'Mount Damavand')}</small>
+						{#if screen === 'over'}<small>
+								Victory · {game.fighters[game.winner ?? 0].wins} – {game.fighters[
+									game.winner === 0 ? 1 : 0
+								].wins}
+							</small>{:else}<small>{notice || 'Mount Damavand'}</small>{/if}
 						<h2>{screen === 'over' ? roster[picks[game.winner ?? 0]].name + ' wins' : 'Paused'}</h2>
 						<button class={{ focus: index === 0 }} onclick={() => option(0)}>
 							{#if screen === 'over'}<RotateCcw />Rematch{:else}<Play />Resume{/if}

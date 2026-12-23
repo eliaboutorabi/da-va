@@ -910,6 +910,7 @@ h3 {
 	.touch {
 		display: block;
 		position: absolute;
+		z-index: 4;
 		inset: auto 0 1.5dvh;
 		--pad: clamp(36px, min(12vw, 12dvh), 65px);
 		height: calc(2.8 * var(--pad));
@@ -977,8 +978,13 @@ h3 {
 			right: 28%;
 		}
 		.arena {
-			height: 95%;
+			height: 100%;
 		}
+		.skip {
+			right: 50%;
+			transform: translateX(50%);
+		}
+
 		.pause {
 			width: 30px;
 			top: 16%;
@@ -1398,7 +1404,54 @@ h1 {
 @media (max-aspect-ratio: 6/5), (pointer: coarse) {
 	.practice {
 		bottom: auto;
-		top: 19%;
+		top: calc(18% + 21px);
 		font-size: 0.84em;
+	}
+}
+
+.finished .hud {
+	display: none;
+}
+.panel,
+dialog {
+	background: linear-gradient(135deg, #221f1f, #0b0b0e 80%);
+	box-shadow:
+		0 14px 44px #06091688,
+		inset 0 0 0 4px #100f10,
+		inset 0 0 0 5px #ffd57743;
+}
+.result .panel small {
+	color: var(--gold);
+	text-transform: uppercase;
+	font-size: 1.05em;
+	letter-spacing: 0.28em;
+}
+@media (min-aspect-ratio: 6/5) and (min-width: 675px) {
+	.result {
+		backdrop-filter: none;
+		background: linear-gradient(to left, #050509f7, #06060bbd 34%, transparent 69%);
+		justify-items: end;
+		padding-inline: 8%;
+	}
+	.result.west {
+		background: linear-gradient(to right, #050509f7, #06060bbd 34%, transparent 69%);
+		justify-items: start;
+	}
+	.result .panel {
+		background: none;
+		border: 0;
+		box-shadow: none;
+		width: min(37vw, 25em);
+		padding: 0.8em;
+		animation: entry 0.38s ease-out;
+	}
+	.result h2 {
+		font-size: clamp(1.6em, 3.2vw, 3em);
+		text-shadow: 0 0.09em 0.2em #000;
+		line-height: 1.06;
+		margin: 0.3em 0 0.6em;
+	}
+	.result button:not(.focus):not(:hover) {
+		background: #0c0d10b0;
 	}
 }
