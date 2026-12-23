@@ -2,7 +2,7 @@
 
 # دعوا | اسطوره‌های ایران
 
-[بازی در مرورگر](https://eliaboutorabi.github.io/da-va/) · [طرح‌های اولیه](docs/concepts/README.md) · [میدان‌های نبرد](docs/arenas.md) · [مدل‌سازی](docs/modeling.md) · [منابع تصویری](docs/game-art-ii.md)
+[بازی در مرورگر](https://eliaboutorabi.github.io/da-va/) · [صدای مبارزان](https://eliaboutorabi.github.io/da-va/?voices=1) · [طرح‌های اولیه](docs/concepts/README.md) · [میدان‌های نبرد](docs/arenas.md) · [مدل‌سازی](docs/modeling.md) · [منابع تصویری](docs/game-art-ii.md)
 
 از میان هشت مبارز، یکی را انتخاب کن و در دامنهٔ دماوند، تخت جمشید، باغِ اصفهان یا کورهٔ کاوه به میدان برو. برای بازی به مرورگری با WebGL 2 نیاز داری. نصب بازی لازم نیست.
 
@@ -40,7 +40,7 @@
 
 ## اولین تمرین
 
-پس از معرفی، با `Q` یا دکمهٔ `View` دسته، یکی از نُه تمرین را انتخاب کن. با `Backspace` یا دکمهٔ `B`، دو مبارز را دوباره در فاصلهٔ نزدیک قرار بده. بازیکن دوم هم می‌تواند در هر تمرین کنترل حریف را به دست بگیرد.
+پس از معرفی، با `Q` یا دکمهٔ `View` دسته، یکی از ده تمرین را انتخاب کن. با `Backspace` یا دکمهٔ `B`، دو مبارز را دوباره در فاصلهٔ نزدیک قرار بده. بازیکن دوم هم می‌تواند در هر تمرین کنترل حریف را به دست بگیرد.
 
 ۱. در حالت «آزاد» از نزدیک دو مشت و یک لگد بزن. بعد از برخورد، تا حلقه روشن است دکمهٔ ویژه را بزن. برای بازیکن اول ترتیب کلیدها `F`، `F`، `G` و `H` است. می‌توانی پس از همان مشت اول هم ویژه بزنی.
 
@@ -48,15 +48,18 @@
 
 ۳. حالت «مشت» را انتخاب کن. درست پیش از برخورد، دفاع بزن تا ضربه را دفع کنی. وقتی حلقه روشن شد، با ضربهٔ ویژه پاسخ بده.
 
-برای تمرین دفاع، «زیرپا» و «پرتاب» را امتحان کن. سپس سراغ سه حملهٔ ترکیبی برو.
+برای تمرین دفاع، «زیرپا» و «پرتاب» را امتحان کن. سپس سراغ چهار تمرین دیگر برو.
 
 - **لگد پرشی** — حریف هنگام فرود لگد می‌زند. ایستاده دفاع کن.
 - **پرتاب به هوا** — حریف با مشت تو را به هوا می‌فرستد و ضربه را با لگد دنبال می‌کند. در هوا دفاع بزن تا از لگد بگریزی.
 - **خیز و ضربه** — حریف با خیز نزدیک می‌شود و یک بار زیرپا می‌زند و بار بعد از بالا حمله می‌کند. برای زیرپا نشسته و برای ضربهٔ بعدی ایستاده دفاع کن.
 
+- **جا خالی و پاسخ** — درست پیش از برخورد لگد، دو بار عقب را بزن. با روشن شدن حلقه، مشت بزن تا با یک ضربهٔ مستقیم پاسخ بدهی.
+
 ## فنون
 
 - **خیز** — یک جهت را دو بار بزن. هنگام خیز به جلو، مشت یا لگد قوی‌تری می‌زنی. با دفاع می‌توانی خیز را متوقف کنی.
+- **پاسخ کوبنده** — اگر حملهٔ حریف به خطا رفت، پیش از اینکه دوباره گارد بگیرد با مشت یا لگد ضربه بزن. این ضربه ۲ واحد بیشتر آسیب می‌زند.
 - **پرتاب به هوا** — پایین و مشت را با هم بزن. پیش از فرود حریف با لگد یا مشت مستقیم (جلو + مشت) به حمله ادامه بده.
 - **پرتاب از نزدیک** — مشت و لگد را هم‌زمان بزن. برای رهایی از پرتاب عادی حریف هم همین دو دکمه را با هم بزن.
 - **گریز هوایی** — اگر به هوا پرتاب شدی، با ۲۰ واحد نیرو دکمهٔ دفاع را بزن و با جهت، مسیر فرود را انتخاب کن. اگر زمین خوردی، هنگام برخاستن یک جهت را نگه دار تا غلت بزنی.
@@ -78,7 +81,7 @@
 
 ![کاوه در نبرد با دیو سپید، هنگام اجرای «خیزش کاوه»](docs/screenshots/uprising.webp)
 
-**صدا و زیرنویس** — بعضی مرورگرها برای پخش صدا به یک کلیک یا فشردن یک کلید نیاز دارند. با `M` صدا را قطع و وصل کن. اگر مرورگر به صدای فارسی نصب‌شده روی دستگاه دسترسی داشته باشد، می‌تواند گفت‌وگوهای مبارزان را بخواند. حتی وقتی صدا قطع است، زیرنویس فارسی نمایش داده می‌شود.
+**صدا و زیرنویس** — بعضی مرورگرها برای پخش صدا به یک کلیک یا فشردن یک کلید نیاز دارند. با `M` صدا را قطع و وصل کن. در بخش «صداها» می‌توانی هر یک از ۲۴ جملهٔ ضبط‌شده را جداگانه یا همه را پشت سر هم بشنوی. برای شنیدن گفت‌وگوی رقیبان، رستم را روبه‌روی دیو سپید یا آناهیتا را روبه‌روی ابن‌سینا بگذار. کاوه و گردآفرید در صورت دسترسی به صدای فارسیِ دستگاه صحبت می‌کنند. حتی وقتی صدا قطع است، زیرنویس فارسی نمایش داده می‌شود.
 
 </div>
 
@@ -115,6 +118,6 @@ BASE_PATH=/da-va npm run preview
 - [Combat](src/lib/game/combat.ts) runs at 60 ticks per second independently of the browser refresh rate. The [clock](src/lib/game/clock.ts) carries fractional time forward and limits catch-up, following the [fixed timestep pattern](https://new.gafferongames.com/post/fix_your_timestep/). A seeded [CPU](src/lib/game/cpu.ts) reacts to visible poses and emits the same actions as a player.
 - [Input](src/lib/game/input.ts) combines two keyboard layouts, touch buttons for P1 and two standard controllers via the [Gamepad API](https://developer.mozilla.org/en-US/docs/Web/API/Gamepad_API/Using_the_Gamepad_API). Losing a controller pauses the match.
 - [Three.js fighters](src/lib/render/fighter.ts) share a two-segment inverse kinematics rig. [Geometry is combined](https://threejs.org/manual/pages/optimize-lots-of-objects.html) per moving part. The arena adjusts shadow cost and render resolution under sustained load. [Camera cuts and lighting](src/lib/render/direction.ts) follow the combat clock. Stage meshes and shaders handle fire and erupted stone. A separate canvas draws trails, sparks, pressure waves and traps.
-- [Audio](src/lib/audio.ts) mixes two local instrumental tracks and 48 sound cues. [Persian dialogue](src/lib/game/dialogue.ts) has captions even when the game is muted. The game plays local recordings when available, then falls back to an installed Persian voice exposed by the browser. Without either, captions remain available. No runtime keys are required.
+- [Audio](src/lib/audio.ts) mixes two local instrumental tracks and 48 sound cues. [Persian dialogue](src/lib/game/dialogue.ts) has captions even when the game is muted. Six fighters have four recorded lines each in `static/audio/fa/<id>/{intro,rival,super,win}.mp3`. Each take was generated with Sound and edited for timing, pronunciation and level. Only match audio files are public. The mixer uses local recordings when available and derives jaw movement from the decoded voice. It falls back to an installed Persian voice exposed by the browser. Without either, captions remain available. No runtime keys are required.
 
 This prototype requires WebGL 2. Multiplayer is local. The models are procedural and some cloth or armor may intersect during moves. Controller tests simulate standard gamepads. Physical pads and lower-end hardware still need hands-on testing.

@@ -32,59 +32,67 @@ export function fighterMaterial() {
 	material.onBeforeCompile = (shader) => {
 		shader.uniforms.grain = { value: grain };
 		shader.vertexShader =
-			'varying vec3 localPoint;\n' +
+			'attribute float finish; varying float finishId; varying vec3 localPoint;\n' +
 			shader.vertexShader.replace(
 				'#include <begin_vertex>',
-				'#include <begin_vertex>\nlocalPoint = position;'
+				'#include <begin_vertex>\nlocalPoint = position; finishId = finish;'
 			);
 		shader.fragmentShader =
-			'varying vec3 localPoint;\nuniform sampler2D grain;\n' +
+			'varying float finishId; varying vec3 localPoint; uniform sampler2D grain;\n' +
 			shader.fragmentShader
 				.replace(
 					'#include <normal_fragment_maps>',
 					`
 				#include <normal_fragment_maps>
 				vec3 base = diffuseColor.rgb;
-				float metal = smoothstep(.23,.65,base.r) * smoothstep(.19,.45,base.g/max(.001,base.r)) *
-					(1.-smoothstep(.34,.67,base.b/max(.001,base.g)));
-				// Keep skin and hair softer than embossed metal and woven cloth.
-    float skin = 0.;
-    #ifdef PORTRAIT
-      skin = smoothstep(3.,9.,localPoint.z) * (1.-smoothstep(5.5,9.,localPoint.y)) *
-        smoothstep(-22.,-14.,localPoint.y) * (1.-smoothstep(9.,13.,abs(localPoint.x)));
-      metal *= 1.-.94*skin;
-    #endif
-    vec2 uv = localPoint.xy + localPoint.z * vec2(.53,.72);
-				vec4 fine = texture2D(grain,uv*.014) - .5;
-				vec4 marks = texture2D(grain,(localPoint.zy+localPoint.x*vec2(-.56,.25))*.0023) - .5;
-				float wear = fine.r*.54 + marks.g*.36 + marks.a*.16;
-				diffuseColor.rgb *= 1.+wear*(1.-.53*skin);
-				normal = normalize(normal + (fine.gba+marks.rba*.48) * (.075+.073*metal));
+				float glint = step(2.5,finishId);
+				float metal = step(1.5,finishId)-glint;
+				float skin = step(.5,finishId)-step(1.5,finishId);
+				vec2 uv = localPoint.xy + localPoint.z * vec2(.53,.72);
+				vec4 fine = texture2D(grain,uv*.026) - .5;
+				vec4 marks = texture2D(grain,(localPoint.zy+localPoint.x*vec2(-.56,.25))*.0038) - .5;
+				float wear = fine.r*.52 + marks.g*.21 + marks.a*.08;
+				diffuseColor.rgb *= 1.+wear*(1.-.70*skin-.48*metal);
+				normal = normalize(normal + (fine.gba + marks.rba*.48) * (.073-.032*skin+.009*metal));
 			`
 				)
 				.replace(
 					'#include <lights_phong_fragment>',
 					`
 				#include <lights_phong_fragment>
-				material.specularColor = mix(specular,vec3(.51,.36,.25),metal);
-				material.specularShininess = mix(shininess,48.,metal);
+				vec3 polish = sqrt(base/max(.012,max(base.r, max(base.g,base.b))));
+				material.specularColor = mix(specular,polish*.36,metal);
+				material.specularShininess = mix(shininess + skin*8.,64.,metal);
 			`
 				)
 				.replace(
 					'#include <opaque_fragment>',
 					`
-				float facing = clamp(dot(normal, normalize(vViewPosition)),0.,1.);
+				vec3 viewDir = normalize(vViewPosition);
+				float facing = clamp(dot(normal, viewDir),0.,1.);
 				float edge = pow(1.-facing,3.);
 				float key = smoothstep(-.35,.49,normal.y+.21*normal.x);
-				outgoingLight *= mix(vec3(.45,.49,.66), vec3(1.14,1.12,1.09),key);
-				outgoingLight += edge*mix(vec3(.022,.034,.063),vec3(.53,.29,.135),key);
-                outgoingLight += skin*base*vec3(.084,.054,.038)*(1.-.55*key);
-                float value = dot(outgoingLight, vec3(.2126,.7152,.0722));
-                outgoingLight = mix(vec3(value),outgoingLight,.91+.014*skin);
-                // Soften hot highlights and preserve detail in bright fur.
-                vec3 lit=max(outgoingLight-.36,0.);
-                outgoingLight=min(outgoingLight,vec3(.36))+lit/(1.+lit*1.24);
-                outgoingLight=pow(outgoingLight,vec3(1.055,1.042,1.019));
+				vec3 grade = mix(vec3(.45,.49,.66), vec3(1.14,1.12,1.09),key);
+				outgoingLight *= mix(grade,vec3(.73+.27*key),skin);
+				outgoingLight += edge*mix(vec3(.022,.034,.063),vec3(.53,.29,.135),key)*(1.-.77*skin);
+				// Warm light wraps across the shadowed cheek. Keep the lids,
+				// hair, and lips separate from the skin's broad highlight.
+				outgoingLight += skin*base*vec3(.148,.108,.083)*(1.-.70*key);
+				// A broad sky reflection over a much darker ground, with a
+				// narrow glint along the horizon of convex armour and beaten gold.
+				float horizon = reflect(-viewDir,normal).y;
+				float sky = smoothstep(-.12,.48,horizon);
+				float line = max(0.,1.-abs(horizon-.21)*7.);
+				outgoingLight *= 1. + metal*(sky*.46-.48);
+				outgoingLight += metal*polish*(.041*sky+.064*line*line+.036*edge);
+				// Wet catchlights remain visible under helmets and deep brows.
+    outgoingLight += glint * base * .85;
+				float value = dot(outgoingLight, vec3(.2126,.7152,.0722));
+				outgoingLight = mix(vec3(value),outgoingLight,.94-.09*skin);
+				// Soften hot highlights and preserve detail in bright fur.
+				vec3 lit=max(outgoingLight-.36,0.);
+				outgoingLight=min(outgoingLight,vec3(.36))+lit/(1.+lit*1.24);
+				outgoingLight=pow(outgoingLight,vec3(1.055,1.042,1.019));
 				#include <opaque_fragment>
 			`
 				);

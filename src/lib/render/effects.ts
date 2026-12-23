@@ -533,6 +533,7 @@ type Burst = {
 	tint: string;
 	size: number;
 	dust: boolean;
+	dodge: boolean;
 	dir: number;
 };
 function burst(c: Paint, b: Burst, p: number) {
@@ -541,7 +542,15 @@ function burst(c: Paint, b: Burst, p: number) {
 	c.save();
 	c.translate(b.x, b.y);
 	c.scale(r * b.dir, r);
-	if (b.dust) {
+	if (b.dodge) {
+		// Wind peels away from the strike. A miss has no impact flash.
+		c.globalAlpha = fade * fade;
+		for (let i = 0; i < 3; i++) {
+			const h = (i - 1) * 0.16;
+			arc(c, b.tint, 0.45 - p, h, -0.58 - 0.78 * p, h + 0.065, h * 0.48 - 0.09, 0.046, p);
+		}
+		spray(c, 0, 0, b.tint, 0.1 + p * 0.9, 24, -1.06, 0.08, 0.48, 0.29);
+	} else if (b.dust) {
 		for (let i = 0; i < 10; i++) {
 			const [a, d, g] = samples[i];
 			bloom(c, (a - 0.5) * 1.39 * p, d * 0.26 * p, 0.24, 0.22 * g + 0.05, '#bf9162', 0.21 * fade);
@@ -578,7 +587,7 @@ export class Effects {
 		const f = m.fighters[e.side];
 		const dust = e.type === 'jump' || e.type === 'forward';
 		const defense = e.type === 'block' || e.type === 'parry';
-		const heavy = e.type === 'heavy' || e.type === 'ko' || e.type === 'parry';
+		const heavy = e.type === 'heavy' || e.type === 'ko' || e.type === 'parry' || e.punish;
 		if (!dust && !defense && !heavy && e.type !== 'hit' && e.type !== 'perfect') return;
 		const ko = e.type === 'ko';
 		const center = e.type === 'perfect' || ko;
@@ -588,7 +597,8 @@ export class Effects {
 			dir: f.facing,
 			x: center ? f.x : e.x,
 			y: dust ? 0 : center ? 0.72 : e.y,
-			tint: dust ? '#ffca81' : defense ? '#92eaff' : roster[f.id].color,
+			tint: dust ? '#ffca81' : defense ? '#92eaff' : e.punish ? '#ffbc52' : roster[f.id].color,
+			dodge: e.type === 'parry' && e.action === 'dash',
 			size: heavy ? 1.05 : e.type === 'perfect' ? 0.62 : 0.82,
 			dust
 		});

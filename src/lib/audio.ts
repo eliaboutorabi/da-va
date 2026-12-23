@@ -2,7 +2,8 @@ import { FIRST_INTRO_FRAMES, FPS } from './game/combat';
 import { dialogue, openingLine } from './game/dialogue';
 import type { Action, EventKind, FighterId, Match } from './game/types';
 
-type Line = keyof (typeof dialogue)[FighterId];
+export type Line = keyof (typeof dialogue)[FighterId];
+type Recording = { buffer: AudioBuffer; jaw: Float32Array };
 type ActiveLine = {
 	id: FighterId;
 	kind: Line;
@@ -11,11 +12,44 @@ type ActiveLine = {
 	volume?: GainNode;
 	utterance?: SpeechSynthesisUtterance;
 	waiting?: AbortController;
+	mouth?: { start: number; rate: number; jaw: Float32Array };
 };
 // Resolve presence at build time. No requests for missing recordings on Pages.
 const recorded = new Set(
 	Object.keys(import.meta.glob('/static/audio/fa/*/*.mp3', { query: '?url' }))
 );
+const pathFor = (id: FighterId, kind: Line) => '/audio/fa/' + id + '/' + kind + '.mp3';
+export const hasRecording = (id: FighterId, kind: Line) =>
+	recorded.has('/static' + pathFor(id, kind));
+
+// Vowel energy drives the jaw. Smooth on both sides of each frame, so the
+// mouth anticipates each syllable slightly. Cache this once per decoded line.
+export function jawTrack(buffer: Pick<AudioBuffer, 'duration' | 'sampleRate' | 'getChannelData'>) {
+	const track = new Float32Array(Math.ceil(buffer.duration * FPS));
+	const samples = buffer.getChannelData(0);
+	const stride = buffer.sampleRate / FPS;
+	const lowPass = 1 - Math.exp((-2 * Math.PI * 1400) / buffer.sampleRate);
+	let low = 0;
+	for (let i = 0; i < track.length; i++) {
+		let energy = 0;
+		const limit = Math.min(samples.length, Math.round((i + 1) * stride));
+		for (let j = Math.round(i * stride); j < limit; j++) {
+			low += (samples[j] - low) * lowPass;
+			energy += low * low;
+		}
+		track[i] = Math.min(1, Math.max(0, Math.sqrt(energy / stride) * 5.8 - 0.03));
+	}
+	return track.map(
+		(x, i) =>
+			((track[i - 2] ?? 0) +
+				2 * (track[i - 1] ?? 0) +
+				3 * x +
+				3 * (track[i + 1] ?? 0) +
+				2 * (track[i + 2] ?? 0) +
+				(track[i + 3] ?? 0)) /
+			12
+	);
+}
 
 type Scene = 'menu' | 'fight' | 'pause';
 type Bank = 'effects' | 'battle' | 'menu';
@@ -171,7 +205,8 @@ export class GameAudio {
 	onLine?: (id: FighterId, line: Line | null) => void;
 	private line?: ActiveLine;
 	private opponents?: readonly [FighterId, FighterId];
-	private voices = new Map<string, Promise<AudioBuffer | undefined>>();
+	private voices = new Map<string, Promise<Recording | undefined>>();
+	private sample?: { source?: AudioBufferSourceNode };
 	private match?: Match;
 	private phase?: Match['phase'];
 	private entrant?: number;
@@ -245,13 +280,66 @@ export class GameAudio {
 		if (typeof speechSynthesis !== 'undefined') speechSynthesis.getVoices();
 		const ctx = this.context;
 		if (!ctx) return;
-		for (const line of [openingLine(a, b), 'super', 'win'] as const) {
+		const opening = openingLine(a, b);
+		for (const line of [opening, 'super', 'win'] as const) {
 			for (const id of [a, b]) {
-				const path = '/audio/fa/' + id + '/' + line + '.mp3';
-				if (recorded.has('/static' + path) && !this.voices.has(path))
-					this.voices.set(path, this.voiceBuffer(path, ctx));
+				void this.warm(id, line, ctx);
 			}
 		}
+		return this.voices.get(pathFor(a, opening));
+	}
+
+	private warm(id: FighterId, kind: Line, ctx: AudioContext) {
+		const path = pathFor(id, kind);
+		if (hasRecording(id, kind) && !this.voices.has(path))
+			this.voices.set(path, this.voiceBuffer(path, ctx));
+		return this.voices.get(path);
+	}
+
+	stopPreview() {
+		if (!this.sample) return;
+		this.sample.source?.stop();
+		this.sample = undefined;
+		this.underSpeech(false);
+	}
+
+	/** The voice gallery auditions the same files as the game without triggering match events. */
+	async preview(id: FighterId, kind: Line) {
+		this.stopPreview();
+		this.unlock();
+		const ctx = this.context;
+		if (!ctx || this.muted || document.hidden || this.scene !== 'menu') return false;
+		const sample: { source?: AudioBufferSourceNode } = {};
+		this.sample = sample;
+		const recording = await this.warm(id, kind, ctx);
+		if (this.sample !== sample || !this.master) return false;
+		if (!recording) {
+			this.sample = undefined;
+			return false;
+		}
+		const source = ctx.createBufferSource();
+		sample.source = source;
+		source.buffer = recording.buffer;
+		source.connect(this.master);
+		this.underSpeech(true);
+		return new Promise<boolean>((resolve) => {
+			source.onended = () => {
+				const played = this.sample === sample;
+				if (played) {
+					this.sample = undefined;
+					this.underSpeech(false);
+				}
+				resolve(played);
+			};
+			source.start();
+		});
+	}
+
+	get articulation() {
+		const mouth = this.line?.mouth;
+		if (!mouth || !this.context || !this.line) return;
+		const frame = Math.floor((this.context.currentTime - mouth.start) * mouth.rate * FPS);
+		return { id: this.line.id, open: mouth.jaw[frame] ?? 0 };
 	}
 
 	resetPractice() {
@@ -271,7 +359,10 @@ export class GameAudio {
 	private async voiceBuffer(path: string, ctx: AudioContext) {
 		try {
 			const response = await fetch('.' + path, { signal: this.abort.signal });
-			if (response.ok) return await ctx.decodeAudioData(await response.arrayBuffer());
+			if (response.ok) {
+				const buffer = await ctx.decodeAudioData(await response.arrayBuffer());
+				return { buffer, jaw: jawTrack(buffer) };
+			}
 		} catch {
 			// A dropped request can fall back to a local Persian voice.
 		}
@@ -329,21 +420,22 @@ export class GameAudio {
 		this.line = current;
 		this.onLine?.(id, kind);
 		if (this.muted || typeof document === 'undefined' || document.hidden) return;
-		const clip = this.voices.get('/audio/fa/' + id + '/' + kind + '.mp3');
+		const clip = this.voices.get(pathFor(id, kind));
 		if (!clip) {
 			this.speakLocal(current);
 			return;
 		}
 		const requested = performance.now();
-		void clip.then((buffer) => {
+		void clip.then((recording) => {
 			const ctx = this.context;
 			if (this.line !== current || this.muted || !ctx || !this.master || document.hidden) return;
 			const wait = (performance.now() - requested) / 1000;
 			if (wait > 0.48) return;
-			if (!buffer) {
+			if (!recording) {
 				this.speakLocal(current);
 				return;
 			}
+			const { buffer, jaw } = recording;
 			const source = ctx.createBufferSource(),
 				volume = ctx.createGain();
 			current.source = source;
@@ -364,7 +456,9 @@ export class GameAudio {
 					this.underSpeech(false);
 				}
 			};
-			source.start(ctx.currentTime + (kind === 'win' ? 0.23 : 0));
+			const start = ctx.currentTime + (kind === 'win' ? 0.23 : 0);
+			current.mouth = { start, rate: source.playbackRate.value, jaw };
+			source.start(start);
 		});
 	}
 
@@ -449,7 +543,10 @@ export class GameAudio {
 
 	setMuted(value: boolean) {
 		this.muted = value;
-		if (value || (typeof document !== 'undefined' && document.hidden)) this.stopVoice();
+		if (value || (typeof document !== 'undefined' && document.hidden)) {
+			this.stopPreview();
+			this.stopVoice();
+		}
 		if (this.master && this.context) {
 			this.master.gain.setTargetAtTime(
 				value || document.hidden ? 0 : 1,
@@ -461,6 +558,7 @@ export class GameAudio {
 
 	setScene(scene: Scene) {
 		if (this.scene === scene) return;
+		this.stopPreview();
 		this.scene = scene;
 		if (scene !== 'fight') this.clearLine();
 		if (scene === 'menu') {
@@ -642,6 +740,7 @@ export class GameAudio {
 		const event = game?.events.find((e) => e.type === name && game.fighters[e.side].id === id);
 		const action = move ?? event?.action ?? actor?.action;
 		const weight = speed * (0.49 + 0.51 * style.pitch);
+		if (event?.punish) this.clip('slam', pan, 0.53, 0.76 * weight, 0.015);
 		switch (name) {
 			case 'ready':
 				this.clip('gong', 0, 0.28, 1.15);
@@ -740,6 +839,12 @@ export class GameAudio {
 					this.clip('steel', pan, 0.23, weight, 0.025, 0.4);
 				break;
 			case 'parry':
+				if (action === 'dash') {
+					this.clip('swipe', pan, 0.63, 0.8);
+					this.clip('shimmer', -pan, 0.36, 1.18, 0.028, 0.49);
+					this.duck(0.24, 0.22);
+					break;
+				}
 				this.clip('parry', pan, 0.81, weight);
 				this.clip(style.contact, -pan, 0.36, weight, 0.06, 0.47);
 				this.duck(0.27, 0.31);
@@ -808,6 +913,7 @@ export class GameAudio {
 	}
 
 	dispose() {
+		this.stopPreview();
 		this.clearLine();
 		this.abort.abort();
 		this.voices.clear();

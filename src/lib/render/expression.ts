@@ -5,7 +5,7 @@ import type { FighterId, Match } from '../game/types';
 import type { Shot } from './direction';
 import { fighterMaterial } from './material';
 
-// Hand-timed jaw opening per syllable in the entrance, rival, super and victory shots.
+// Hand timing for muted play, device speech and unavailable recordings.
 const beats = {
 	rostam: ['36479', '5673876', '696', '576388'],
 	zahak: ['743538', '7560647', '479', '6453856'],
@@ -25,18 +25,30 @@ function articulate(shape: string, time: number, length: number) {
 }
 
 export function expression(id: FighterId) {
+	const queen = id === 'anahita' || id === 'sudabeh';
 	const features = new Vector4(
 		0,
 		0,
-		id === 'kaveh' ? 0.48 : id === 'div-e-sepid' ? 1.65 : 1.05,
-		id === 'kaveh' ? -8.96 : -8.52
+		queen ? 4.2 : id === 'kaveh' ? 0.48 : id === 'div-e-sepid' ? 1.65 : 1.05,
+		queen ? -4.4 : id === 'kaveh' ? -8.96 : -8.52
 	);
 	const material = fighterMaterial();
 	const surface = material.onBeforeCompile.bind(material);
 	material.customProgramCacheKey = () => 'face';
 	material.onBeforeCompile = (shader, renderer) => {
 		surface(shader, renderer);
-		shader.fragmentShader = '#define PORTRAIT\n' + shader.fragmentShader;
+		shader.fragmentShader =
+			'uniform vec4 face;\n' +
+			shader.fragmentShader.replace(
+				'#include <opaque_fragment>',
+				`
+			// Darken the exposed gap between the lips as the mandible rotates.
+			float span = 1.-smoothstep(.2,face.w > -6. ? 2.3 : 2.8,abs(localPoint.x));
+			float part = 1.-smoothstep(.07,.14 + .22 * face.x, abs(localPoint.y-face.w));
+			outgoingLight *= 1.-.95*span*part*smoothstep(7.,10.,localPoint.z)*smoothstep(.02,.38,face.x);
+			#include <opaque_fragment>
+			`
+			);
 		shader.uniforms.face = { value: features };
 		shader.vertexShader =
 			'uniform vec4 face;\n' +
@@ -49,10 +61,11 @@ export function expression(id: FighterId) {
    float front=smoothstep(3.,10.,position.z);
    float jaw=front*(1.-smoothstep(4.,11.,abs(position.x)))*
      (1.-smoothstep(-.9,.37,position.y-face.w))*smoothstep(-32.,-14.,position.y);
-   float angle=.102*face.x*jaw;
+   float angle=.119*face.x*jaw;
    transformed.y-=position.z*angle;
    transformed.z+=(position.y+2.)*angle;
-   float eyelid=front*(1.-smoothstep(1.8,3.5,abs(abs(position.x)-4.7)))*
+   float eyeX=face.z>3. ? 3.85 : 4.7;
+   float eyelid=front*(1.-smoothstep(1.8,3.5,abs(abs(position.x)-eyeX)))*
      (1.-smoothstep(1.08,2.8,abs(position.y-face.z)));
    transformed.y-=(position.y-face.z+.19)*face.y*eyelid;
    `
@@ -61,14 +74,16 @@ export function expression(id: FighterId) {
 	const [intro, rival, superMove, victory] = beats[id];
 	const phase = intro.length * 0.41 + id.length * 0.68;
 	let winAt: number | undefined;
-	function animate(match: Match, shot: Shot, side: number) {
+	function animate(match: Match, shot: Shot, side: number, recordedJaw?: number) {
 		const f = match.fighters[side];
 		const t = match.frame / FPS;
 		const shotTime = ((shot.intro - side * 0.41) * FIRST_INTRO_FRAMES) / FPS;
 		let mouth = 0;
 		if (f.action === 'victory') winAt ??= f.time;
 		else winAt = undefined;
-		if (shot.intro < 1 && shotTime >= 0 && shotTime < 2.12) {
+		if (recordedJaw !== undefined) {
+			mouth = recordedJaw;
+		} else if (shot.intro < 1 && shotTime >= 0 && shotTime < 2.12) {
 			const challenge = openingLine(id, match.fighters[1 - side].id) === 'rival';
 			const shape = challenge ? rival : intro;
 			mouth = articulate(shape, shotTime - 0.12, 0.62 + shape.length * 0.135);

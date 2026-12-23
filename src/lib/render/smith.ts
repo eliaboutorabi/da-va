@@ -1,5 +1,6 @@
+import { palettes } from './costume';
 import { Vector3 } from 'three';
-import { Sculpt, sides, type V3 } from './sculpt';
+import { Sculpt, highlights, alloys, sides, type V3 } from './sculpt';
 import { Bust, manFace, curve, ears, creases } from './heads';
 
 /* Kaveh the blacksmith. Centimetres, front +Z, up +Y.
@@ -18,7 +19,7 @@ type Carving = (a: number, y: number) => number;
 
 // ---------------------------------------------------------------- pigments
 
-const SKIN = '#a65230',
+const SKIN = palettes.kaveh.skin,
 	SKIN_DEEP = '#66291b',
 	SKIN_SHADE = '#83391f',
 	SCAR = '#c07a60',
@@ -32,11 +33,11 @@ const SKIN = '#a65230',
 	LEATHER_LIT = '#623a24',
 	LEATHER_DEEP = '#1d0f0b',
 	STITCH = '#b58a55',
-	BRASS = '#a9762c',
-	BRASS_LIT = '#d6a64c',
-	IRON = '#48434a',
-	IRON_LIT = '#77707a',
-	IRON_DEEP = '#2a262c',
+	BRASS = alloys.brass,
+	BRASS_LIT = alloys.brassLit,
+	IRON = alloys.iron,
+	IRON_LIT = alloys.ironLit,
+	IRON_DEEP = alloys.ironDeep,
 	SAFFRON = '#cf9220',
 	VIOLET = '#552870',
 	CRIMSON = '#97231c',
@@ -420,7 +421,7 @@ function gaze(b: Sculpt, f: Face) {
 		);
 		b.oval('#6a3a17', f.at(s * 4.55, 1.17, 0.47), 0.5, 0.48, 0.22, 0, 7);
 		b.oval(INK, f.at(s * 4.55, 1.19, 0.66), 0.25, 0.27, 0.13, 0, 5);
-		b.oval('#f3e6d2', f.at(s * 4.55 - 0.18, 1.33, 0.78), 0.09, 0.09, 0.07, 0, 4);
+		b.oval(highlights.glint, f.at(s * 4.55 - 0.18, 1.33, 0.78), 0.09, 0.09, 0.07, 0, 4);
 		trace(b, f, SKIN_SHADE, 0.45, [
 			[s * 2.6, 1.2, 0.12],
 			[s * 3.8, 1.83, 0.4],
@@ -681,23 +682,62 @@ function mane(b: Sculpt) {
 			b.sweep(HAIR[(i * 3 + row) % 4], path, 5, 0.18);
 		}
 	});
-	for (let i = -3; i <= 3; i++) {
-		const x = i * 2.6,
-			n = Math.abs(i);
-		b.sweep(
-			HAIR[(i + 4) % 3],
-			curve(
-				[
-					[x * 0.9, 12.4, 8.3 - n * 0.6, 0.7],
-					[x + 0.5, 16.6 - n * 0.3, 8.2 - n * 0.8, 1.75],
-					[x * 1.12 + 2, 18.4 - n * 0.6, 1.5, 1.55],
-					[x * 1.2 + 0.8, 16.4 - n * 0.7, -8, 0.1]
-				],
-				3
-			),
-			7,
-			0.3
-		);
+	// A receding hairline. The temples turn back into the ear, and
+	// streaks of silver follow the longer waves over the crown.
+	const wave = (u: number, t: number, r: number): Knot => {
+		const edge = Math.abs(u),
+			angle = 2.38 * t + 0.035 * Math.sin(u * 6);
+		const x =
+			u * (10.73 + 1.65 * Math.sin(angle)) +
+			0.68 * Math.sin(u * 7 + 4 * t) +
+			1.8 * Math.sin(angle) * (1 - edge);
+		const y =
+			11.98 +
+			5.81 * Math.sin(angle) -
+			2.93 * t -
+			6.51 * edge ** 3 +
+			0.52 * Math.sin(u * 6 + 2.71 * t);
+		const z = 11.3 * Math.cos(angle) - t * 2.65 - 4.73 * edge ** 2 + 0.41 * u;
+		return [x, y, z, r];
+	};
+	for (let i = -9; i <= 9; i++) {
+		const u = i / 9;
+		const lock: Knot[] = [];
+		const gleam: Knot[] = [];
+		for (let j = 0; j <= 12; j++) {
+			const t = j / 12;
+			const r = 0.33 + 1.24 * Math.sin(Math.PI * t) ** 0.62;
+			const [x, y, z] = wave(u, t, r);
+			lock.push([x, y, z, r]);
+			gleam.push([
+				x - 0.25,
+				y + 0.86 * r * Math.sin(2.4 * t),
+				z + 0.88 * r * Math.cos(2.4 * t),
+				Math.min(0.205, r * 0.26)
+			]);
+		}
+		b.sweep(HAIR[(i + 9) % 2 ? 0 : 3], lock, 9, 0.14);
+		b.sweep(HAIR[(i + 9) % 3 === 1 ? 2 : 1], gleam, 5);
+	}
+	for (const s of sides) {
+		for (let i = 0; i < 7; i++) {
+			const x = s * (10.85 + i * 0.29);
+			b.sweep(
+				HAIR[i % 4],
+				curve(
+					[
+						[s * (8.79 + i * 0.35), 9.8, 7 - i, 1.1],
+						[x, 7.8, 5.8 - i, 1.25],
+						[x * 1.076, 5.75, 2.5 - i, 1.1],
+						[x * 1.14, 3.4, -1.5 - i, 0.83],
+						[x * 1.13, 1.55, -3.3 - i, 0.05]
+					],
+					3
+				),
+				6,
+				0.15
+			);
+		}
 	}
 }
 
@@ -1427,9 +1467,9 @@ export function forearm(): Sculpt {
 	b.sweep(
 		'#8f4230',
 		[
-			[-4.5, -20, 6.4, 0.12],
-			[-3.6, -11, 8.6, 0.36],
-			[-6, -6, 8.4, 0.3],
+			[-4.5, -20, 6.4, 0.06],
+			[-3.6, -11, 8.6, 0.17],
+			[-6, -6, 8.4, 0.16],
 			[-5.4, -1, 6.6, 0.1]
 		],
 		4

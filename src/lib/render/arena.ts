@@ -16,7 +16,7 @@ import {
 	Vector3,
 	WebGLRenderer
 } from 'three';
-import type { GameEvent, Match } from '../game/types';
+import type { FighterId, GameEvent, Match } from '../game/types';
 import { Director, unit as clampUnit } from './direction';
 import { terrace } from './terrace';
 import { Effects } from './effects';
@@ -168,7 +168,7 @@ export function createArena(
 		phase = 0,
 		bgX = NaN,
 		bgY = NaN;
-	function draw(m: Match, dt: number) {
+	function draw(m: Match, dt: number, speech?: { id: FighterId; open: number }) {
 		current = m;
 		adapt(dt);
 		const ms = MathUtils.clamp(dt, 0, 80);
@@ -193,7 +193,7 @@ export function createArena(
 				m.fighters[1 - i],
 				shot.charging
 			);
-			actor.model.animateFace(m, shot, i);
+			actor.model.animateFace(m, shot, i, speech?.id === f.id ? speech.open : undefined);
 			actor.contact.position.x = f.x;
 			actor.contact.scale.set(1.99 + f.y * 0.35, 0.85 + f.y * 0.35, 1);
 			actor.contact.material.opacity = 0.97 / (1 + f.y * 2);
@@ -279,7 +279,7 @@ export function createArena(
 	function event(e: GameEvent, m: Match) {
 		director.event(e, m);
 		effects.event(e, m);
-		if (reduceMotion.matches) return;
+		if (reduceMotion.matches || (e.type === 'parry' && e.action === 'dash')) return;
 		const power =
 			e.type === 'ko'
 				? 0.086

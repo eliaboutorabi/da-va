@@ -28,10 +28,12 @@ export class Director {
 		const intensity =
 			e.type === 'ko'
 				? 1.5
-				: e.type === 'heavy'
+				: e.type === 'heavy' || e.punish
 					? 1
 					: e.type === 'parry'
-						? 0.87
+						? e.action === 'dash'
+							? 0.2
+							: 0.87
 						: e.type === 'hit'
 							? 0.44
 							: e.type === 'block'

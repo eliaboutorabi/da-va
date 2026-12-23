@@ -8,7 +8,7 @@ function practise(m: Battle, mode: Drill, input: Partial<Controls> = {}) {
 	step(m, [{ ...neutral(), ...input }, spar(m, mode, neutral())]);
 }
 
-test('the six original drills retain their order before the three new encounters', () => {
+test('the original drills retain their order before new encounters', () => {
 	expect(drillNames).toEqual([
 		'آزاد',
 		'دفاع ایستاده',
@@ -18,7 +18,8 @@ test('the six original drills retain their order before the three new encounters
 		'پرتاب',
 		'لگد پرشی',
 		'پرتاب به هوا',
-		'خیز و ضربه'
+		'خیز و ضربه',
+		'جا خالی و پاسخ'
 	]);
 });
 
@@ -44,10 +45,31 @@ test.each(drills)('practice partner obeys %s using normal combat controls', (mod
 		Throw: 'throw',
 		'Jump kick': 'jump',
 		Launcher: 'uppercut',
-		'Running mix-up': 'dash'
+		'Running mix-up': 'dash',
+		'Dodge and punish': 'roundhouse'
 	};
 	expect(actions.has(expected[mode])).toBe(true);
 	if (mode !== 'Free' && !mode.endsWith('guard')) expect(lowest).toBeLessThan(100);
+});
+
+test.each(ids)('%s can rehearse a backstep and returning punch in either corner', (id) => {
+	for (const side of [1, -1]) {
+		const m = practicePair(id, 'kaveh');
+		const [player, rival] = m.fighters;
+		player.x = side * 4;
+		rival.x = -side * 1.2;
+		const mode = 'Dodge and punish';
+		for (let i = 0; i < 240 && !player.timing; i++) {
+			const tap = rival.action === 'roundhouse' && (rival.age === 11 || rival.age === 14);
+			practise(m, mode, { [side === 1 ? 'right' : 'left']: tap });
+		}
+		expect(player).toMatchObject({ action: 'dash', timing: 1, health: 100 });
+		expect(m.events).toMatchObject([{ type: 'parry', action: 'dash' }]);
+		practise(m, mode, { punch: true });
+		for (let i = 0; i < 25 && !player.combo; i++) practise(m, mode);
+		expect(m.events).toMatchObject([{ action: 'cross', punish: true, side: 0 }]);
+		expect(player.comboDamage).toBe(9);
+	}
 });
 
 test.each([1.2, 2.46, 5])('jump kicks descend into a standing guard from %s units', (spacing) => {

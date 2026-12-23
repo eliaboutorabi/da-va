@@ -2,10 +2,52 @@ import {
 	BufferGeometry,
 	Color,
 	Float32BufferAttribute,
+	Uint8BufferAttribute,
 	Mesh,
 	MeshPhongMaterial,
 	Vector3
 } from 'three';
+import { palettes } from './costume';
+
+// Assign the finish before shading. Once baked, the same shade of ochre
+// could be a patch of skin, a leopard spot, or the shadow under a gold rim.
+export const alloys = {
+	gold: '#f5b23e',
+	shine: '#ffe193',
+	bronze: '#a6541d',
+	copper: '#b4622a',
+	steelLit: '#736b85',
+	brassOld: '#c4852a',
+	dragon: '#4b4964',
+	dragonMid: '#57546f',
+	dragonLit: '#666280',
+	silver: '#8f99a8',
+	silverLit: '#dfe6ec',
+	silverDeep: '#3b4353',
+	court: '#b98434',
+	courtLit: '#f4d083',
+	courtDeep: '#543419',
+	brass: '#a9762c',
+	brassLit: '#d6a64c',
+	iron: '#48434a',
+	ironLit: '#77707a',
+	ironDeep: '#2a262c',
+	gilt: '#c09244',
+	giltLit: '#ebca83',
+	shackle: '#4e4342',
+	shackleLit: '#8e8072'
+};
+export const highlights = {
+	ice: '#2f9fd6',
+	frost: '#a5ecff',
+	amber: '#ecad26',
+	venom: '#bad832',
+	glint: '#fffbe1'
+};
+const radiant = new Set(Object.values(highlights));
+const metal = new Set(Object.values(alloys));
+const skin = new Set(Object.values(palettes).map((p) => p.skin));
+
 export type V3 = [number, number, number];
 // Elevation, lateral radius, depth, x/z offsets and baked light.
 type Ring = [number, number, number?, number?, number?, number?];
@@ -16,6 +58,7 @@ const v = () => new Vector3();
  * Dimensions in centimetres. Front is +Z, up is +Y. */
 export class Sculpt {
 	private points: number[] = [];
+	private finishes: number[] = [];
 	private index: number[] = [];
 	private colors: number[] = [];
 	strip(
@@ -26,6 +69,9 @@ export class Sculpt {
 		capped = true
 	) {
 		const start = this.points.length / 3;
+		const finish = skin.has(ink) ? 1 : metal.has(ink) ? 2 : radiant.has(ink) ? 3 : 0;
+		const vertices = (count + (capped ? 2 : 0)) * n;
+		for (let i = 0; i < vertices; i++) this.finishes.push(finish);
 		const c = new Color(ink),
 			p = v();
 		for (let row = 0; row < count; row++) {
@@ -99,6 +145,7 @@ export class Sculpt {
 		const shape = new BufferGeometry();
 		shape.setAttribute('position', new Float32BufferAttribute(this.points, 3));
 		shape.setAttribute('color', new Float32BufferAttribute(this.colors, 3));
+		shape.setAttribute('finish', new Uint8BufferAttribute(this.finishes, 1));
 		shape.setIndex(this.index);
 		shape.computeVertexNormals();
 		shape.computeBoundingSphere();
@@ -109,10 +156,8 @@ export class Sculpt {
 	}
 }
 
-export const gold = '#f5b23e',
-	shine = '#ffe193',
-	bronze = '#a6541d',
-	dark = '#2d1824',
+export const { gold, shine, bronze } = alloys;
+export const dark = '#2d1824',
 	ivory = '#fff2d4',
 	ink = '#130f20';
 export const sides = [-1, 1] as const;

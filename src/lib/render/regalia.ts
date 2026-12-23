@@ -1,5 +1,6 @@
 import { Vector3, Mesh, Color } from 'three';
-import { Sculpt, ink, ivory, gold, bronze, sides } from './sculpt';
+import { curve } from './heads';
+import { Sculpt, highlights, ink, ivory, gold, bronze, sides } from './sculpt';
 
 export function cape(color: string, length: number, width: number) {
 	const b = new Sculpt();
@@ -95,153 +96,309 @@ export function fabric(mesh: Mesh, length: number) {
 	};
 }
 
+type Knot = [number, number, number, number];
+
+// Flat silk in a breeze. The bias cut at the tip and the two lines of
+// embroidery follow the very same spine, even as the fabric twists.
+function ribbon(b: Sculpt, color: string, path: Knot[], trim: string) {
+	const line = curve(path, 6),
+		last = line.length - 1;
+	function point(i: number, u: number, h: number, p: Vector3) {
+		const [x, y, z, width] = line[i],
+			t = i / last;
+		const a = line[Math.max(0, i - 1)],
+			c = line[Math.min(last, i + 1)];
+		const angle = Math.atan2(c[1] - a[1], c[0] - a[0]);
+		const twist = 0.38 * Math.sin(t * 9 + 0.5),
+			cross = u * width;
+		const along = 0.65 * cross * t ** 5;
+		const wave = 0.195 * width * Math.sin(5.3 * u + 5 * t);
+		const across = Math.cos(twist) * cross - h * Math.sin(twist);
+		p.set(
+			x - Math.sin(angle) * across + Math.cos(angle) * along,
+			y + Math.cos(angle) * across + Math.sin(angle) * along,
+			z + wave + Math.sin(twist) * cross + h * Math.cos(twist)
+		);
+	}
+	b.strip(color, line.length, 16, (i, q, p) => {
+		const u = Math.sin(q);
+		point(i, u, 0.34 * Math.cos(q), p);
+		return 0.87 + 0.19 * Math.cos(5.3 * u + (5 * i) / last);
+	});
+	const pt = new Vector3();
+	for (const s of sides) {
+		const seam: Knot[] = line.map(([, , , w], i) => {
+			point(i, 0.94 * s, 0.12, pt);
+			return [pt.x, pt.y, pt.z, Math.min(0.22, w * 0.11)];
+		});
+		b.sweep(trim, seam, 4);
+	}
+}
+
 export function turban() {
 	const b = new Sculpt();
-	b.sweep(
+	ribbon(
+		b,
 		ivory,
 		[
-			[0, 0, 0, 4],
-			[-11, 3, -2, 4.5],
-			[-19, 0, -4, 4],
-			[-34, -14, -3, 4.2],
-			[-49, -18, 0, 3.9],
-			[-56, -16, 5, 0.1]
+			[3, -1, 0, 1.2],
+			[-10, 3, -2, 3.7],
+			[-19, 1, -4, 4.15],
+			[-34, -11, -3, 4.9],
+			[-49, -17, 2, 4.6],
+			[-59, -13, 4, 3.1]
 		],
-		8,
-		0.26
+		gold
 	);
-	b.sweep(
-		'#ffe3aa',
+	ribbon(
+		b,
+		'#ebd8af',
 		[
-			[0, 0, 0, 4],
-			[-7, -4, -2, 4.7],
-			[-13, -18, -4, 4],
-			[-34, -31, -3, 4.4],
-			[-39, -42, 0, 0.1]
+			[2, 0, 0, 1.8],
+			[-9, -5, -4, 3.8],
+			[-15, -21, -6, 5.1],
+			[-32, -30, -4, 4.7],
+			[-44, -40, -1, 3.4]
 		],
-		8,
-		0.34
+		gold
 	);
-	return b;
-}
-export function braid() {
-	const b = new Sculpt();
-	b.sweep(ink, [
-		[0, 0, 0, 7],
-		[-15, 1, -2, 8],
-		[-26, -10, -4, 7.7],
-		[-33, -32, -5, 7],
-		[-34, -57, -4, 4.8]
-	]);
-	for (let i = 0; i < 8; i++) {
-		const k = i / 8,
-			r = 1 - k * 0.29;
-		const x = -13 - 21 * (1 - (1 - k) ** 2),
-			y = -1 - 57 * k;
-		for (const s of sides) {
-			b.oval(
-				i % 2 ? '#342039' : '#251d34',
-				[x + s * 3 * r, y + s * 1.8, -2],
-				r * 6.5,
-				r * 11,
-				r * 8,
-				s * 0.51 - k * 0.6 + 0.5
-			);
-		}
-	}
-	b.sweep('#a30e2a', [
-		[-34, -56, -2, 6.2],
-		[-34, -61, -2, 6.5]
-	]);
-	b.sweep(
-		ink,
-		[
-			[-34, -61, -2, 5.5],
-			[-37, -68, -2, 6],
-			[-46, -75, 0, 0.12]
-		],
-		8,
-		0.35
-	);
-	b.sweep('#ca142e', [
-		[-34, -56, 1, 2],
-		[-45, -60, 3, 2],
-		[-59, -57, 3, 0.3]
-	]);
 	return b;
 }
 
+export function braid() {
+	const b = new Sculpt();
+	// Three continuous locks interlace around a curved centre line. Each
+	// strand traces a figure eight in the cross section of the plait.
+	const locks = ['#32202a', '#211828', '#261b22'];
+	for (let j = 0; j < 3; j++) {
+		const strand: Knot[] = [],
+			glint: Knot[] = [];
+		for (let i = 0; i <= 80; i++) {
+			const t = i / 80,
+				u = 1 - t;
+			const x = -36 * t * (1 + u),
+				y = 6 * t - 65 * t * t;
+			const angle = Math.atan2(6 - 130 * t, -72 * u);
+			const phase = Math.PI * (6 * t + (j * 2) / 3);
+			const k = (1 - 0.39 * t) * (1 - 0.56 * t ** 16);
+			const spread = 5.1 * k * Math.sin(phase);
+			const a = x - spread * Math.sin(angle),
+				c = y + spread * Math.cos(angle);
+			const depth = -2 + 2.55 * k * Math.sin(2 * phase);
+			const radius = 3.58 * (1 - 0.39 * t);
+			strand.push([a, c, depth, radius]);
+			glint.push([a, c, depth + 0.987 * radius, 0.34 * k]);
+		}
+		b.sweep(locks[j], strand, 10, 0.15);
+		b.sweep(j === 1 ? '#664033' : '#4f3432', glint, 4);
+	}
+	// The end of the braid is wrapped in red silk and bound with gold.
+	for (let i = -3; i <= 3; i++) {
+		const q = Math.abs(i);
+		b.sweep(
+			locks[q % 3],
+			curve(
+				[
+					[-36 + i * 0.69, -58, -1 - q * 0.3, 0.82],
+					[-36 + i * 0.92, -64, -1 - q, 1.6],
+					[-40 + i * 1.37, -71, -2 + Math.sin(i) * 2.3, 1.36],
+					[-47 + i * 1.51, -81 + q * 1.25 + Math.sin(i) * 2, -1 - q, 0.08]
+				],
+				4
+			),
+			7,
+			0.17
+		);
+	}
+	b.sweep(
+		'#ad0c28',
+		[
+			[-36, -55, -2, 4.7],
+			[-36, -58, -2, 4.4],
+			[-36, -62, -2, 4.76]
+		],
+		18
+	);
+	for (const y of [-55, -61.5])
+		b.sweep(
+			gold,
+			[
+				[-36, y, -2, 4.92],
+				[-36, y - 0.66, -2, 4.95]
+			],
+			16
+		);
+	ribbon(
+		b,
+		'#bf0e2e',
+		[
+			[-35, -57, 1, 1.2],
+			[-43, -59, 3, 2.4],
+			[-53, -62, 3, 2.9],
+			[-64, -58, 2, 2.7]
+		],
+		gold
+	);
+	return b;
+}
+
+// Broad temples and narrowing snout. Preserve the jaw hinge at the
+// origin so the fangs can close clear of the tongue.
 export function serpentHead() {
 	const b = new Sculpt();
-	// Viper with a heavy brow, a deep split jaw, recurved fangs and a forked tongue.
-	b.sweep(
-		'#242039',
-		[
-			[-8, -1, 0, 4.4],
-			[-2, 0, 0, 6.5],
-			[4, 1, 0, 6.1],
-			[11, 1.4, 0, 4.1],
-			[16, 1.8, 0, 2.9]
-		],
-		14,
-		0.1
-	);
-	b.oval('#571326', [6, -2.2, 0], 9.5, 3.2, 5.7);
-	b.sweep('#ae2b36', [
-		[0, -1, 0, 4.5],
-		[3, -4, 0, 3.8],
-		[9, -6, 0, 2.5],
-		[14, -7, 0, 1.5]
-	]);
-	b.sweep('#b26c2a', [
-		[-4, -2, 0, 4.5],
-		[0, -4, 0, 4.4],
-		[6, -7, 0, 3.6],
-		[14, -8, 0, 1.5]
-	]);
-	b.sweep('#ed2855', [
-		[4, -5, 0, 1.1],
-		[13, -6, 0, 0.8],
-		[18, -6, 0, 0.55]
-	]);
+	const skull = [
+		[-7, 1, 1, 1],
+		[-5, 1.2, 4.9, 4.95],
+		[-2, 1.15, 6.4, 5.86],
+		[1, 1.25, 6.9, 5.65],
+		[4.4, 1.6, 6.1, 4.32],
+		[7.4, 1.82, 5.2, 3.25],
+		[11, 1.69, 4.45, 2.97],
+		[14, 1.82, 3.85, 2.56],
+		[15.8, 1.96, 3.1, 2.15],
+		[16.85, 2.02, 1.7, 1.35],
+		[17.22, 2, 0.18, 0.22]
+	];
+	b.strip('#2a2637', skull.length, 24, (i, a, p) => {
+		const [x, y, w, h] = skull[i],
+			c = Math.cos(a);
+		p.set(x, y + h * Math.sign(c) * Math.abs(c) ** 0.78, w * Math.sin(a));
+		return 0.78 + 0.24 * c + 0.23 * Math.cos(6 * a + (i % 2) * 2.7);
+	});
+	b.oval('#63172a', [7, -1.62, 0], 8.75, 1.47, 4.13, 0.13, 18);
 	for (const s of sides) {
 		b.sweep(
-			'#e12f4c',
-			[
-				[17, -6, 0, 0.56],
-				[20, -6.5, s, 0.36],
-				[22, -8, 2 * s, 0.05]
-			],
-			5
+			'#ab7444',
+			curve([
+				[-2, -1.75, s * 5, 0.8],
+				[3, -1.97, s * 5.57, 0.9],
+				[8, -1.43, s * 4.47, 0.7],
+				[13, -0.85, s * 3.16, 0.69],
+				[16, 0.22, s * 1.55, 0.32]
+			]),
+			8
 		);
-		b.sweep('#644138', [
-			[-6, 1, s * 4, 2.3],
-			[-2, 2, s * 5, 2.6],
-			[5, 3, s * 4, 1.9],
-			[14, 2, s * 2.5, 1.2]
-		]);
-		b.oval(ink, [5.2, 1.5, s * 5.4], 3.4, 2, 0.9, 0.3);
-		b.oval('#f3c919', [5.4, 1.5, s * 6.1], 1.85, 1.12, 0.64, 0.24);
-		b.oval(ink, [5.6, 1.5, s * 6.65], 0.38, 1.27, 0.39);
-		b.sweep('#242035', [
-			[-6, 7, s * 6, 0.16],
-			[0, 5, s * 4.8, 2.5],
-			[5, 3.4, s * 5.3, 1.5],
-			[10, 2.5, s * 4, 0.44]
-		]);
-		b.oval(ink, [14.7, 2.6, s * 2.5], 1.18, 0.64, 0.66, 0.42);
-		b.sweep(ivory, [
-			[13, -0.5, s * 2.8, 1.28],
-			[13, -3.1, s * 3, 0.88],
-			[11.8, -6, s * 3.4, 0.11]
-		]);
+		// Keeled scales fan over the temple. Two small horns sweep backwards.
+		for (let j = 0; j < 3; j++) {
+			b.sweep(
+				j === 1 ? '#694137' : '#403041',
+				curve([
+					[-7.9 + j * 0.65, 3.7 - j * 1.76, s * (6 + j * 0.2), 0.045],
+					[-3.9, 3.25 - j * 1.86, s * 5.93, 1.12],
+					[-1.45, 2.97 - j * 1.72, s * 6.13, 1.29],
+					[2.6, 2.34 - j * 1.28, s * 5.8, 0.12]
+				]),
+				7,
+				0.13
+			);
+		}
+		b.oval('#100f1c', [4.83, 1.48, s * 5.89], 2.9, 1.87, 0.94, -0.24, 14);
+		b.oval(highlights.amber, [5.04, 1.55, s * 6.42], 1.57, 1.3, 0.76, -0.18, 14);
+		b.oval('#130b14', [5.28, 1.53, s * 7.09], 0.29, 1.28, 0.32, -0.09, 9);
+		b.oval(ivory, [5.8, 1.93, s * 7.09], 0.22, 0.24, 0.2, 0, 6);
+		b.sweep(
+			'#433344',
+			curve(
+				[
+					[-4.6, 8.9, s * 7.02, 0.06],
+					[-1.3, 6.47, s * 5.94, 1.21],
+					[3, 4.25, s * 5.38, 1.77],
+					[6.3, 3.47, s * 5.38, 1.23],
+					[9, 2.09, s * 4.23, 0.36]
+				],
+				3
+			),
+			9,
+			0.11
+		);
+		b.sweep(
+			'#aa7142',
+			curve([
+				[-4.6, 8.89, s * 7.02, 0.05],
+				[-2, 7.15, s * 6.6, 0.39],
+				[1.4, 5.71, s * 6.11, 0.62],
+				[4.22, 5.1, s * 5.12, 0.09]
+			]),
+			7
+		);
+		b.oval('#664034', [14.28, 2.3, s * 3.48], 1.82, 0.97, 0.59, 0.32, 10);
+		b.oval(ink, [14.78, 2.3, s * 3.76], 1.14, 0.53, 0.4, 0.5, 10);
+		b.sweep(
+			ivory,
+			curve(
+				[
+					[12.85, -0.73, s * 2.84, 1.25],
+					[13.12, -2.5, s * 3.06, 0.96],
+					[12.83, -4.42, s * 3.2, 0.63],
+					[11.29, -6.92, s * 3.34, 0.06]
+				],
+				3
+			),
+			9
+		);
 		for (let j = 0; j < 4; j++) {
-			const x = 5.7 + j * 1.6;
+			const x = 5.7 + j * 1.56,
+				z = s * (4.69 - j * 0.31),
+				y = -1.6 + 0.15 * j;
 			b.sweep(
 				ivory,
 				[
-					[x, -1, s * (5.3 - j * 0.45), 0.65],
-					[x - 0.5, -3.4, s * (5.3 - j * 0.45), 0.05]
+					[x, y, z, 0.65],
+					[x - 0.26, y - 1.78, z, 0.36],
+					[x - 0.88, y - 2.53, z, 0.035]
+				],
+				6
+			);
+		}
+	}
+	return b;
+}
+function serpentJaw() {
+	const b = new Sculpt();
+	const base = [
+		[-3.6, -2.7, 2.7, 1.45],
+		[0, -3.65, 5.74, 2.88],
+		[4, -5.41, 5.35, 2.6],
+		[9, -6.82, 4.15, 1.83],
+		[13.39, -7.4, 3.05, 1.31],
+		[15.52, -7.5, 1.62, 0.95],
+		[15.95, -7.5, 0.16, 0.22]
+	];
+	b.strip('#a56639', base.length, 18, (i, a, p) => {
+		const [x, y, w, h] = base[i];
+		p.set(x, y + h * Math.cos(a), w * Math.sin(a));
+		return 0.89 + 0.18 * Math.cos(a) - 0.27 * (i % 2);
+	});
+	b.oval('#8b2737', [7, -4.05, 0], 8, 1.28, 3.96, -0.27, 16);
+	b.sweep(
+		'#b01839',
+		curve([
+			[2, -2.85, 0, 0.74],
+			[10, -3.9, 0, 0.72],
+			[15, -5.26, 0, 0.55],
+			[18, -5.7, 0, 0.41]
+		]),
+		8
+	);
+	for (const s of sides) {
+		b.sweep(
+			'#db314d',
+			curve([
+				[17.64, -5.65, 0, 0.43],
+				[20, -6, s * 0.9, 0.34],
+				[22, -7.62, 2 * s, 0.04]
+			]),
+			6
+		);
+		for (let j = 0; j < 3; j++) {
+			const x = 6.3 + j * 1.66,
+				y = -5.22 - j * 0.4,
+				z = s * (4.46 - 0.28 * j);
+			b.sweep(
+				ivory,
+				[
+					[x, y, z, 0.49],
+					[x - 0.44, y + 1.98, z, 0.04]
 				],
 				5
 			);
@@ -254,38 +411,49 @@ export function serpentHead() {
 // depth plane so the head, teeth and body read clearly even in a lunge.
 export function serpent(attach: (shape: Sculpt) => Mesh, side: number) {
 	const tube = new Sculpt(),
-		length = 48,
-		samples = 16;
+		length = 64,
+		samples = 24;
 	const path: [number, number, number, number][] = [];
 	for (let j = 0; j <= length; j++) path.push([j * 4, 0, 0, 5]);
 	tube.sweep(ink, path, samples);
 	const line = attach(tube),
-		head = attach(serpentHead());
+		head = attach(serpentHead()),
+		jaw = attach(serpentJaw());
+	head.add(jaw);
 	head.name = side < 0 ? 'rear viper' : 'lead viper';
+	jaw.name = head.name + ' jaw';
 	const { position, normal, color } = line.geometry.attributes;
 	const c = new Color();
 	for (let i = 0; i < position.count; i++) {
 		const k = i % samples;
 		const row = Math.floor(i / samples);
 		const belly = Math.abs(k - samples / 2);
-		const fleck = (row + (k % 2) * 2) % 4;
+		// V-shaped dorsal markings continue around both flanks. Light
+		// scale tips catch on alternate rows, with broad belly scutes below.
+		const chevron = (row + Math.abs(8 - belly)) % 9;
 		const shade =
-			belly <= 2
+			belly < 4
 				? row % 2
-					? '#cc782c'
-					: '#8d4024'
-				: belly === 3
-					? '#462632'
-					: fleck === 1
-						? '#514658'
-						: fleck === 0
-							? '#27243a'
-							: '#161429';
+					? '#b56b31'
+					: '#814128'
+				: belly === 4
+					? '#6c4033'
+					: chevron === 0
+						? '#97703e'
+						: chevron < 4
+							? '#161221'
+							: (row + k) % 2
+								? '#383349'
+								: '#252235';
 		c.set(shade);
 		color.setXYZ(i, c.r, c.g, c.b);
 	}
 	line.geometry.setDrawRange(0, length * samples * 6);
 	line.frustumCulled = false;
+	const around = Array.from({ length: samples }, (_, i) => {
+		const a = (i * 2 * Math.PI) / samples;
+		return { cos: Math.cos(a), sin: Math.sin(a) };
+	});
 	return function move(
 		start: Vector3,
 		t: number,
@@ -305,7 +473,7 @@ export function serpent(attach: (shape: Sculpt) => Mesh, side: number) {
 		let dx =
 			(near ? -46 : 36) +
 			idle * 4 +
-			141 * extend +
+			137 * extend +
 			(near ? 199 : 120) * lift +
 			low * 53 -
 			13 * rear +
@@ -346,14 +514,17 @@ export function serpent(attach: (shape: Sculpt) => Mesh, side: number) {
 			const x = p.x + u * (1 - fall) + 12 * fall * f,
 				y = p.y + w,
 				z = depth + p.z * 0.6;
+			const sx = -Math.sin(angle),
+				sy = Math.cos(angle);
 			for (let j = 0; j < samples; j++) {
-				const v = (2 * Math.PI * j) / samples;
-				const nx = -Math.sin(angle) * Math.cos(v),
-					ny = Math.cos(angle) * Math.cos(v),
-					nz = Math.sin(v);
-				const k = i * samples + j;
-				position.setXYZ(k, x + nx * r, y + ny * r, z + nz * r);
-				normal.setXYZ(k, nx, ny, nz);
+				const { cos, sin } = around[j];
+				const nx = sx * cos,
+					ny = sy * cos;
+				const glint = (i + j) % 2 === 0 ? 0.14 : -0.14;
+				const k = i * samples + j,
+					thick = r + glint;
+				position.setXYZ(k, x + nx * thick, y + ny * thick, z + sin * thick);
+				normal.setXYZ(k, nx - glint * sy, ny + glint * sx, sin);
 			}
 			if (i === length) head.position.set(x, y, z);
 		}
@@ -361,6 +532,14 @@ export function serpent(attach: (shape: Sculpt) => Mesh, side: number) {
 		// Collapse them onto the anchor for accurate CPU-side bounds.
 		for (let i = (length + 1) * samples; i < position.count; i++) position.setXYZ(i, p.x, p.y, p.z);
 		head.scale.setScalar(1.2 + 0.33 * extend);
+		// Open on approach and close at the peak of a bite.
+		const bite = Math.min(1, extend);
+		jaw.rotation.z =
+			0.095 +
+			0.067 * Math.sin(t * 4.6 + side) -
+			0.31 * Math.sin(bite * Math.PI) +
+			0.18 * bite -
+			0.17 * bloom;
 		head.rotation.z = -0.32 + idle * 0.18 + 0.28 * extend + 0.99 * bloom;
 		position.needsUpdate = normal.needsUpdate = true;
 	};

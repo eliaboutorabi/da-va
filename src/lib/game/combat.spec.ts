@@ -5,6 +5,7 @@ import {
 	FPS,
 	FIRST_INTRO_FRAMES,
 	KO_FRAMES,
+	VICTORY_FRAMES,
 	READY_FRAMES,
 	SUPER_FREEZE,
 	step,
@@ -109,6 +110,8 @@ describe('Fixed-step rules', () => {
 		ticks(m, 17, forward);
 		expect(m.winner).toBe(0);
 		ticks(m, KO_FRAMES);
+		expect(m.phase).toBe('ko');
+		ticks(m, VICTORY_FRAMES - KO_FRAMES);
 		expect(m.phase).toBe('over');
 		expect(m.events.map((e) => e.type)).toEqual(['win']);
 		ticks(m, 1);
@@ -250,6 +253,30 @@ describe('Timing and defense', () => {
 	});
 });
 describe('CPU and deterministic replay', () => {
+	it('reads Zahak’s high bite and can duck or backstep into a punish at hard difficulty', () => {
+		const replies = new Set<string>();
+		for (let seed = 1; seed <= 64; seed++) {
+			const m = createMatch('zahak', 'rostam');
+			m.phaseFrame = FIRST_INTRO_FRAMES - 1;
+			m.fighters[0].x = -0.6;
+			m.fighters[1].x = 0.6;
+			const cpu = createCpu('hard', seed);
+			let defense = '';
+			for (let t = 0; t < 40; t++) {
+				const input = cpu(m, 1);
+				if (t <= 8) expect(input).toEqual(none);
+				step(m, [t === 1 ? special : none, input]);
+				if (m.fighters[1].action === 'crouch') defense = 'duck';
+				for (const e of m.events) {
+					if (e.type === 'parry' && e.action === 'dash') defense = 'dodge';
+					if (e.side === 1 && e.punish) replies.add(defense + '-' + e.action);
+				}
+			}
+		}
+		expect(replies.has('dodge-cross')).toBe(true);
+		expect(replies.has('duck-punch')).toBe(true);
+	});
+
 	it.each(['easy', 'normal', 'hard'] as const)(
 		'plays an entire %s match from seeded inputs and can replay it',
 		(difficulty) => {
@@ -401,6 +428,87 @@ describe('Movement, strings and grappling', () => {
 	});
 });
 
+describe('Backstep timing and missed attacks', () => {
+	const back = presses({ right: true });
+	const overhead = presses({ right: true, kick: true });
+
+	function evade(m: Battle, attack: Controls, impactTick: number, lead = 0) {
+		ticks(m, impactTick - 3 - lead, attack);
+		ticks(m, 1, none, back);
+		ticks(m, 1);
+		ticks(m, 1 + lead, none, back);
+	}
+
+	it.each([0, 1, 2, 3, 4])(
+		'checks a backstep %i ticks before impact even in the corner',
+		(lead) => {
+			const m = duel();
+			const [attacker, defender] = m.fighters;
+			attacker.x = 2.82;
+			defender.x = 4;
+			evade(m, overhead, 16, lead);
+			if (lead === 4) {
+				expect(defender).toMatchObject({ action: 'hit', timing: 0, health: 91 });
+				return;
+			}
+			expect(m.events).toMatchObject([{ type: 'parry', action: 'dash', side: 1 }]);
+			expect(defender).toMatchObject({ timing: 1, meter: 30, health: 100 });
+			// Later active ticks at the same range cannot hit or award meter again.
+			ticks(m, m.freeze + 22);
+			expect(defender).toMatchObject({ timing: 0, meter: 30, health: 100 });
+			expect(attacker.strikes).toBe(0);
+		}
+	);
+
+	it('slips a throw, then accepts a fresh special during the dodge freeze', () => {
+		const m = duel('zahak', 1.18, 'rostam');
+		evade(m, presses({ punch: true, kick: true }), 9);
+		expect(m.events).toMatchObject([{ type: 'parry', action: 'dash' }]);
+		ticks(m, 1, none, special);
+		ticks(m, m.freeze + 1);
+		expect(m.events.map((e) => e.type)).toEqual(['special', 'perfect']);
+		ticks(m, 8);
+		expect(m.fighters[0].health).toBe(87);
+		expect(m.fighters[1].health).toBe(100);
+	});
+
+	it('offers no meter or opening when a backstep occurs outside attack range', () => {
+		const m = duel('rostam', 3);
+		evade(m, overhead, 16);
+		expect(m.fighters[1]).toMatchObject({ action: 'dash', meter: 20, timing: 0 });
+		expect(m.events).toEqual([]);
+	});
+
+	it('leaves a backstep vulnerable to lows, traps, and supers', () => {
+		const sweep = duel();
+		evade(sweep, presses({ kick: true, down: true }), 11);
+		const trap = duel('ibn-sina', 1.95);
+		evade(trap, forward, 17);
+		const power = duel();
+		power.fighters[0].meter = 100;
+		evade(power, presses({ super: true }), SUPER_FREEZE + 19);
+		for (const m of [sweep, trap, power]) {
+			expect(m.fighters[1]).toMatchObject({ action: 'hit', timing: 0 });
+			expect(m.fighters[1].health).toBeLessThan(100);
+		}
+	});
+
+	it('rewards ducking a bite and catching recovery, excluding a guard or a late reply', () => {
+		for (const defense of ['duck', 'block', 'late'] as const) {
+			const m = duel('zahak', 1.18);
+			const timely = defense === 'duck';
+			const wait = { duck: 18, block: 27, late: 34 }[defense];
+			ticks(m, wait, special, defense === 'block' ? guard : duck);
+			ticks(m, 7, none, punch);
+			expect(m.fighters[0]).toMatchObject({
+				health: timely ? 94 : 96,
+				duration: timely ? 20 : 16
+			});
+			expect(!!m.events[0].punish).toBe(timely);
+		}
+	});
+});
+
 describe('New signature moves', () => {
 	it('Kaveh converts counter heat into one double impact', () => {
 		const m = duel('kaveh');
@@ -477,6 +585,19 @@ describe('New signature moves', () => {
 });
 
 describe('Fight scenarios', () => {
+	it.each([
+		[punch, 7, 'high'],
+		[kick, 11, 'body'],
+		[presses({ down: true, kick: true }), 11, 'sweep'],
+		[presses({ right: true, punch: true }), 9, 'cross'],
+		[presses({ down: true, punch: true }), 13, 'rising']
+	] as const)('carries the hit reaction only through hitstun for %o', (button, count, reaction) => {
+		const m = duel();
+		ticks(m, count, button);
+		expect(m.fighters[1]).toMatchObject({ action: 'hit', reaction });
+		ticks(m, 80);
+		expect(m.fighters[1].reaction).toBeUndefined();
+	});
 	it('a descending kick punishes a low guard but a standing guard holds', () => {
 		for (const stance of [lowGuard, guard]) {
 			const m = duel();

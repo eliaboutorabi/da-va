@@ -56,6 +56,8 @@ export type Pose = {
 	moving: number;
 	airborne: boolean;
 	crouching: boolean;
+	timing?: number;
+	reaction?: 'body' | 'sweep' | 'cross' | 'rising' | 'high';
 	perfect?: boolean;
 	knocked?: boolean;
 	recovering?: boolean;
@@ -93,7 +95,15 @@ export type EventKind =
 	| 'ko'
 	| 'win'
 	| 'perfect';
-export type GameEvent = { type: EventKind; action?: Action; side: Side; x: number; y: number };
+export type GameEvent = {
+	type: EventKind;
+	action?: Action;
+	side: Side;
+	x: number;
+	y: number;
+	/** A direct punch or kick caught the opponent recovering from a miss. */
+	punish?: boolean;
+};
 export interface Match {
 	fighters: [FighterState, FighterState];
 	frame: number;

@@ -1,6 +1,6 @@
 import { Vector3 } from 'three';
 import { Bust, Relief, across, curve, on } from './heads';
-import { Sculpt, sides, type V3 } from './sculpt';
+import { Sculpt, highlights, alloys, sides, type V3 } from './sculpt';
 
 /* Div-e Sepid, the White Demon of Mazandaran.
  * Slate hide, winter pelt, crowned ram horns, broken shackles and looted court silks.
@@ -35,15 +35,15 @@ const pelage = ['#ded6c8', '#d6cec1', '#e6dfd2', '#cfc7bb', '#e1d8c7'],
 	umber = '#4b3b31',
 	wine = '#671829',
 	wineDeep = '#3b0c19',
-	gilt = '#c09244',
-	giltLit = '#ebca83',
+	gilt = alloys.gilt,
+	giltLit = alloys.giltLit,
 	lapis = '#27436c',
 	turquoise = '#2c8a90',
 	bronze = '#80542a',
 	leather = '#38241b',
 	leatherLit = '#664430',
-	iron = '#4e4342',
-	ironLit = '#8e8072',
+	iron = alloys.shackle,
+	ironLit = alloys.shackleLit,
 	pitch = '#0c0a13';
 
 // Helpers --------------------------------------------------------------------
@@ -176,12 +176,28 @@ const fullness = [0.72, 1, 0.82, 0.5, 0.03];
 
 /** Gentle root-to-tip light, without the dark notches that make fur look scaly. */
 const silk = (rows: number) => (row: number, a: number) =>
-	0.85 + (0.24 * row) / (rows - 1) + 0.05 * Math.cos(a);
+	0.68 + (0.44 * row) / (rows - 1) + 0.12 * Math.cos(a);
 
 /** A long flowing lock through a few control points. */
 function tress(b: Sculpt, color: string, knots: Knot[], facing: V3, flat = 0.52, n = 4, steps = 2) {
 	const path = curve(knots, steps);
 	ribbon(b, color, path, facing, flat, n, silk(path.length));
+	// Fine split fibres break up the large angular locks along the silhouette.
+	// Taper away before the tip, with a little lift on the windward side.
+	const [x, y, z] = knots[0];
+	const turn = noise(x * 81 + y * 6.21 + z * 3.1);
+	if (turn < 0.35) return;
+	const fringe = path.map(([x, y, z, r], i): Knot => {
+		const t = i / (path.length - 1);
+		const spread = r * 0.66 * Math.sin(Math.PI * t) + t * t * 0.88;
+		return [
+			x + facing[0] * spread + Math.sin(t * 6 + turn * 7) * r * 0.33,
+			y + facing[1] * spread + 0.91 * t,
+			z + facing[2] * spread,
+			Math.max(0.015, r * 0.116)
+		];
+	});
+	ribbon(b, mane[0], fringe, facing, 0.78, 3, silk(path.length));
 }
 
 /** One wavy lock of fur from a root along a flow vector, arching off the surface. */
@@ -517,7 +533,7 @@ function horn(b: Sculpt, s: number) {
 	ribbon(
 		b,
 		umber,
-		path.map(([x, y, z, r], i): Knot => [x, y, z, r * (i < smooth ? (i % 2 ? 1.06 : 0.9) : 1)]),
+		path.map(([x, y, z, r], i): Knot => [x, y, z, r * (i < smooth ? (i % 2 ? 1.035 : 0.95) : 1)]),
 		[s * 0.55, 0, 0.83],
 		0.88,
 		10,
@@ -557,7 +573,7 @@ function glare(b: Sculpt, f: Relief) {
 		// Narrow glacier-blue eyes with a slit pupil, burning under the brow.
 		ribbon(
 			b,
-			'#2f9fd6',
+			highlights.ice,
 			on(f, s, 0.9, [
 				[2.8, 0.85, 0.05],
 				[3.8, 1.4, 0.58],
@@ -572,7 +588,7 @@ function glare(b: Sculpt, f: Relief) {
 		);
 		ribbon(
 			b,
-			'#a5ecff',
+			highlights.frost,
 			on(f, s, 1.2, [
 				[3.6, 1.35, 0.04],
 				[4.5, 1.6, 0.4],

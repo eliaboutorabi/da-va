@@ -10,7 +10,8 @@ const partners = [
 	['Throw', 'پرتاب'],
 	['Jump kick', 'لگد پرشی'],
 	['Launcher', 'پرتاب به هوا'],
-	['Running mix-up', 'خیز و ضربه']
+	['Running mix-up', 'خیز و ضربه'],
+	['Dodge and punish', 'جا خالی و پاسخ']
 ] as const;
 export const drills = partners.map(([mode]) => mode);
 export const drillNames = partners.map(([, name]) => name);
@@ -51,7 +52,12 @@ export function spar(m: Battle, mode: Drill, pad: Controls) {
 		return input;
 	}
 	if (rival.duration || rival.airborne) return input;
-	if (mode === 'Running mix-up') {
+	if (mode === 'Dodge and punish') {
+		// Approach, wait a beat, then commit to a long overhead. Leave enough
+		// range for a last-second backstep to pass through its reach.
+		if (distance > 1.42) input[toward] = true;
+		else if (!beat) input[toward] = input.kick = true;
+	} else if (mode === 'Running mix-up') {
 		// Leave space for a real dash. Release before and between both taps.
 		if (beat === 0 || beat === 3) input[toward] = distance <= 2.18;
 		else if (beat > 3 && beat < 86) {

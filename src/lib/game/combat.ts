@@ -21,6 +21,8 @@ export const FIRST_INTRO_FRAMES = 320;
 export const SUPER_FREEZE = 24;
 export const READY_FRAMES = 75;
 export const KO_FRAMES = 110;
+// Hold the final close-up through the spoken victory line and the return to silence.
+export const VICTORY_FRAMES = 150;
 const ROUND_TIME = 60;
 const CONFIRM = 21;
 const EDGE = 4;
@@ -29,6 +31,8 @@ const GRAVITY = 0.006;
 type Command = Attack | 'jump' | 'dash';
 const ESCAPE_WINDOW = 10;
 const DASH_WINDOW = 13;
+// A dash commits for four ticks. A backstep slips direct attacks in that span.
+const DASH_COMMIT = 4;
 export const AIR_RECOVERY_COST = 20;
 
 interface Actor extends FighterState {
@@ -39,6 +43,7 @@ interface Actor extends FighterState {
 	duration: number;
 	move?: Move;
 	strikes: number;
+	evaded: boolean;
 	nextImpact: number;
 	juggles: number;
 	knocked: boolean;
@@ -92,6 +97,7 @@ function spawn(id: FighterId, side: Side, wins = 0): Actor {
 		age: 0,
 		duration: 0,
 		strikes: 0,
+		evaded: false,
 		nextImpact: 0,
 		juggles: 0,
 		knocked: false,
@@ -133,8 +139,8 @@ export function createMatch(a: FighterId, b: FighterId): Battle {
 	};
 }
 
-function emit(m: Battle, type: EventKind, f: Actor, x = f.x, y = f.y + 1) {
-	m.events.push({ type, action: f.action, side: f.side, x, y });
+function emit(m: Battle, type: EventKind, f: Actor, x = f.x, y = f.y + 1, punish = false) {
+	m.events.push({ type, action: f.action, side: f.side, x, y, ...(punish && { punish }) });
 }
 
 function change(f: Actor, action: Action, duration = 0) {
@@ -144,7 +150,9 @@ function change(f: Actor, action: Action, duration = 0) {
 	f.moving = 0;
 	f.crouching = false;
 	f.move = undefined;
+	f.reaction = undefined;
 	f.perfect = f.armored = f.recovering = false;
+	f.evaded = false;
 	f.strikes = f.nextImpact = 0;
 	f.grapple = undefined;
 }
@@ -198,13 +206,15 @@ function capture(f: Actor, input: Controls) {
 	}
 }
 
-function attack(m: Battle, f: Actor, key: Attack, low: boolean, perfect: boolean) {
+function attack(m: Battle, f: Actor, key: Attack, low: boolean, cancel: boolean) {
+	const perfect = cancel && key !== 'super' && isSignature(key);
 	const running = f.action === 'dash' && f.moving > 0 && !low;
-	if (running && key === 'punch') key = 'cross';
+	const returning = f.action === 'dash' && f.moving < 0 && cancel;
+	if ((running || returning) && key === 'punch') key = 'cross';
 	if (running && key === 'kick') key = 'roundhouse';
 	let data = isSignature(key) ? moves[f.id][key] : key === 'kick' && low ? sweep : basics[key];
 	if (perfect && data.counter) data = riposte;
-	if (running && key === 'cross') data = runningCross;
+	if ((running || returning) && key === 'cross') data = runningCross;
 	if (running && key === 'roundhouse') data = runningKick;
 	if (f.airborne && key === 'kick') data = jumpKick;
 	if (f.airborne && key === 'punch') data = jumpPunch;
@@ -250,7 +260,7 @@ function command(m: Battle, f: Actor) {
 		pending.command === 'punch' && f.action === 'punch' && f.confirm > 0 && !f.airborne
 			? 'cross'
 			: pending.command;
-	const free = !f.duration || (f.action === 'dash' && f.age >= 4);
+	const free = !f.duration || (f.action === 'dash' && f.age >= DASH_COMMIT);
 	if (key === 'dash') {
 		if (!free || f.airborne) return;
 		change(f, 'dash', 13);
@@ -266,7 +276,10 @@ function command(m: Battle, f: Actor) {
 		f.vx = direction * 0.057;
 		emit(m, 'jump', f);
 	} else {
-		const cancel = f.confirm > 0 && canChain(f.action, key) && (timed || key in basics);
+		const cancel =
+			f.confirm > 0 &&
+			((canChain(f.action, key) && (timed || key in basics)) ||
+				(f.action === 'dash' && timed && key in basics && key !== 'throw'));
 		// The two throw buttons need not share the exact same display frame.
 		const chord =
 			key === 'throw' &&
@@ -278,8 +291,7 @@ function command(m: Battle, f: Actor) {
 		if (!free && !cancel && !chord) return;
 		if (f.airborne && key !== 'punch' && key !== 'kick') return;
 		if (key === 'super' && f.meter < 100) return;
-		const perfect = cancel && key !== 'super' && isSignature(key);
-		attack(m, f, key, low && !f.airborne, perfect);
+		attack(m, f, key, low && !f.airborne, cancel);
 	}
 	f.queue = undefined;
 }
@@ -335,7 +347,7 @@ function act(m: Battle, f: Actor, c: Controls) {
 	if (f.confirm > 0) f.confirm--;
 	const direction = +c.right - +c.left;
 	// Let players feint a running strike by braking into guard.
-	if (f.action === 'dash' && f.age >= 4 && c.block) change(f, 'block');
+	if (f.action === 'dash' && f.age >= DASH_COMMIT && c.block) change(f, 'block');
 	if (f.action === 'dash' || f.action === 'rise') {
 		const velocity = f.action === 'dash' ? f.dashSpeed : 0.062;
 		f.x += velocity * f.moving * f.facing * (1.2 - (f.age / f.duration) * 0.65);
@@ -415,7 +427,7 @@ function separate(a: Actor, b: Actor) {
 	if (!right.move) right.facing = -1;
 }
 
-type Outcome = 'counter' | 'armor' | 'parry' | 'block' | 'hit' | 'grab';
+type Outcome = 'counter' | 'armor' | 'parry' | 'evade' | 'block' | 'hit' | 'grab';
 interface Contact {
 	from: Actor;
 	to: Actor;
@@ -426,6 +438,20 @@ interface Contact {
 	zone: boolean;
 	pulse: number;
 	interrupt: boolean;
+	punish: boolean;
+}
+
+// Only a direct strike or throw that made no contact leaves a punish window.
+// A lingering trap and the recovery of a blocked attack have different risks.
+function missed(f: Actor) {
+	const move = f.move;
+	return (
+		!!move &&
+		!move.trap &&
+		!move.counter &&
+		!f.strikes &&
+		(f.evaded || f.age >= move.startup + move.active)
+	);
 }
 
 function detect(from: Actor, to: Actor): Contact | undefined {
@@ -445,7 +471,7 @@ function detect(from: Actor, to: Actor): Contact | undefined {
 	if (!move || move.counter) return;
 	const key = zone ? 'forward' : (from.action as Attack);
 	if (!zone) {
-		if (move.trap || from.strikes >= (move.pulses ?? 1)) return;
+		if (move.trap || from.evaded || from.strikes >= (move.pulses ?? 1)) return;
 		if (
 			from.strikes
 				? from.age !== from.nextImpact
@@ -464,7 +490,6 @@ function detect(from: Actor, to: Actor): Contact | undefined {
 		if (key !== 'super' && key !== 'uppercut' && !move.antiAir && (height > 1.1 || height < -1.03))
 			return;
 		if (key !== 'super' && move.height !== 'low') {
-			if (to.action === 'dash' && to.moving < 0 && to.age < 4) return;
 			const evade = to.move?.evade;
 			if (evade && !move.grab && to.age >= evade[0] && to.age < evade[1]) return;
 		}
@@ -484,7 +509,18 @@ function detect(from: Actor, to: Actor): Contact | undefined {
 		!(move.height === 'overhead' && to.crouching);
 	const countering = to.move?.counter && to.age < to.move.active && !(low && to.id === 'sudabeh');
 	let result: Outcome = 'hit';
-	if (move.grab) result = 'grab';
+	// Award the dodge only after checking reach and height. Retreating at a
+	// distance can bait a miss, but never builds meter or opens a free cancel.
+	if (
+		!zone &&
+		!low &&
+		key !== 'super' &&
+		to.action === 'dash' &&
+		to.moving < 0 &&
+		to.age < DASH_COMMIT
+	)
+		result = 'evade';
+	else if (move.grab) result = 'grab';
 	else if (key !== 'super' && countering) result = 'counter';
 	else if (guarding)
 		result = key !== 'super' && !to.duration && to.guardTime <= 7 ? 'parry' : 'block';
@@ -498,7 +534,8 @@ function detect(from: Actor, to: Actor): Contact | undefined {
 		zone,
 		perfect: zone ? from.chargedTrap : from.perfect,
 		pulse: zone ? 0 : from.strikes,
-		interrupt: !!to.move && to.age < to.move.startup
+		interrupt: !!to.move && to.age < to.move.startup,
+		punish: result === 'hit' && key in basics && missed(to)
 	};
 }
 
@@ -611,6 +648,17 @@ function resolve(m: Battle, h: Contact, trade = false) {
 	const guarding = result === 'block' || result === 'parry' || result === 'counter';
 	const x =
 		to.x - sign * (guarding ? (result === 'counter' && to.id === 'ibn-sina' ? 0.8 : 0.5) : 0.24);
+	if (result === 'evade') {
+		// Commit the entire swing to the miss so a lingering active frame cannot
+		// catch the defender returning. Keep both fighters' animations running.
+		if (from.move === move) from.evaded = true;
+		to.dashSpeed *= 0.15;
+		to.confirm = CONFIRM;
+		meter(to, 10);
+		emit(m, 'parry', to, x, y);
+		m.freeze = Math.max(m.freeze, 8);
+		return;
+	}
 	if (zone) from.zone = undefined;
 	else if (from.move === move) {
 		from.strikes++;
@@ -711,10 +759,16 @@ function resolve(m: Battle, h: Contact, trade = false) {
 									? 0.034
 									: 0.115;
 		const lift = !last ? 0 : power ? 0.095 : (move.launch ?? 0);
-		const interrupted = h.interrupt && !power;
+		const opening = (h.interrupt && !power) || h.punish;
 		const antiAir = move.antiAir && from.id === 'zahak' && to.airborne && !pulse;
-		damage(from, to, amount + (interrupted ? 2 : 0) + (antiAir ? 4 : 0), !power);
-		hurt(to, stun + (interrupted ? 4 : 0), sign * push, lift);
+		damage(from, to, amount + (opening ? 2 : 0) + (antiAir ? 4 : 0), !power);
+		hurt(to, stun + (opening ? 4 : 0), sign * push, lift);
+		if (move.height === 'low') to.reaction = 'sweep';
+		else if (key === 'cross' || key === 'roundhouse') to.reaction = 'cross';
+		else if (vertical || lift > 0) to.reaction = 'rising';
+		else if (key === 'kick' || crumple || (key === 'forward' && from.id === 'rostam'))
+			to.reaction = 'body';
+		else to.reaction = 'high';
 		if (swap) switchSides(from, to);
 		if (from.id === 'div-e-sepid' && key === 'forward') to.chill = 150;
 		if (basic && from.action !== 'hit') from.confirm = CONFIRM;
@@ -726,8 +780,8 @@ function resolve(m: Battle, h: Contact, trade = false) {
 		meter(to, power ? 18 : basic ? 7 : 10);
 	}
 	const heavy = !basic || key === 'uppercut' || key === 'roundhouse';
-	emit(m, heavy ? 'heavy' : 'hit', from, x, y);
-	m.freeze = Math.max(m.freeze, !last ? 4 : power ? 16 : heavy ? 8 : 5);
+	emit(m, heavy ? 'heavy' : 'hit', from, x, y, h.punish);
+	m.freeze = Math.max(m.freeze, !last ? 4 : power ? 16 : heavy || h.punish ? 8 : 5);
 }
 
 function finish(m: Battle) {
@@ -758,9 +812,10 @@ function betweenRounds(m: Battle) {
 		physics(f);
 		f.progress = Math.min(1, m.phaseFrame / 38);
 	}
-	if (m.phaseFrame === KO_FRAMES) {
+	const complete = m.winner !== null && m.fighters[m.winner].wins >= 2;
+	if (m.phaseFrame === (complete ? VICTORY_FRAMES : KO_FRAMES)) {
 		const [a, b] = m.fighters;
-		if (m.winner !== null && m.fighters[m.winner].wins >= 2) {
+		if (complete && m.winner !== null) {
 			m.phase = 'over';
 			emit(m, 'win', m.fighters[m.winner]);
 		} else {

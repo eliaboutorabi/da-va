@@ -5,6 +5,8 @@
 		ChevronRight,
 		Volume2,
 		VolumeX,
+		AudioLines,
+		Square,
 		Maximize,
 		Minimize,
 		Gamepad2,
@@ -20,7 +22,7 @@
 		LayoutGrid,
 		BookOpen
 	} from '@lucide/svelte';
-	import { GameAudio } from '../lib/audio';
+	import { GameAudio, hasRecording, type Line } from '../lib/audio';
 	import {
 		createMatch,
 		AIR_RECOVERY_COST,
@@ -49,6 +51,14 @@
 	const portrait = (id: FighterId) => './art/' + id + (ids.indexOf(id) < 4 ? '-ii' : '') + '.webp';
 	const lessons = [
 		['خیز', 'برای خیز سریع، جهت را دو بار بزن. هنگام برخاستن با گرفتن جهت غلت بزن.'],
+		[
+			'جا خالی دادن',
+			'درست پیش از ضربه یا پرتاب، عقب را دو بار بزن. وقتی حلقه روشن شد، مشت یا ویژه بزن. از زیرپا، دام و ضربهٔ نهایی نمی‌توان این‌طور گریخت.'
+		],
+		[
+			'پاسخ کوبنده',
+			'اگر ضربهٔ حریف به خطا رفت، پیش از آنکه دوباره گارد بگیرد با مشت یا لگد پاسخ بده تا آسیب بیشتری ببیند.'
+		],
 		[
 			'ضربه در خیز',
 			'هنگام خیز به جلو مشت یا لگد بزن تا ضربه قدرت بیشتری بگیرد. با دفاع می‌توانی خیز را متوقف کنی.'
@@ -91,6 +101,41 @@
 	const touchLabels = ['◀', '▶', '▲', '▼', 'م', 'ل', 'د', 'و', '★'];
 	const touchNames = ['چپ', 'راست', 'پرش', 'نشستن', 'مشت', 'لگد', 'دفاع', 'ویژه', 'نهایی'];
 	const audio = new GameAudio();
+	const lineNames = { intro: 'ورود', rival: 'رویارویی', super: 'نهایی', win: 'پیروزی' };
+	const lines = Object.keys(lineNames) as Line[];
+	const cast = ids.filter((id) => lines.some((line) => hasRecording(id, line)));
+	const playlist = cast.flatMap((id) =>
+		lines.filter((line) => hasRecording(id, line)).map((line) => ({ id, line }))
+	);
+	let playing = $state<number | null>(null);
+	let continuous = $state(false);
+	let failed = $state(false);
+	let previewSession = 0;
+	function stopPreview() {
+		previewSession++;
+		audio.stopPreview();
+		playing = null;
+		continuous = false;
+		failed = false;
+	}
+	async function listen(index: number, all = false) {
+		const stop = all ? continuous : index === playing;
+		stopPreview();
+		if (stop) return;
+		if (muted) sound();
+		const session = previewSession;
+		continuous = all;
+		for (let i = index; i < playlist.length; i++) {
+			playing = i;
+			const { id, line } = playlist[i];
+			const played = await audio.preview(id, line);
+			if (session !== previewSession) return;
+			if (!played) failed = true;
+			if (!played || !all) break;
+		}
+		playing = null;
+		continuous = false;
+	}
 	const input = new Input();
 	let picks = $state<[FighterId, FighterId]>(['rostam', 'zahak']);
 	let active = $state<Side>(0);
@@ -137,6 +182,7 @@
 	};
 	function sound() {
 		muted = !muted;
+		if (muted) stopPreview();
 		audio.setMuted(muted);
 		if (!muted) {
 			audio.unlock();
@@ -221,7 +267,7 @@
 		notice = '';
 		audio.unlock();
 		audio.play('confirm');
-		audio.prepare(...picks);
+		const opening = audio.prepare(...picks);
 		subtitle = '';
 		game = createMatch(...picks);
 		if (training) {
@@ -239,6 +285,10 @@
 				arena = mod.createArena(canvas, fx, bg, game, place);
 			} else arena.reset();
 			arena.draw(game, 0);
+			// Give a cold download a short head start before the first camera cut.
+			if (opening && !muted)
+				await Promise.race([opening, new Promise((resolve) => setTimeout(resolve, 600))]);
+			if (destroyed) return;
 			resume();
 			if (document.hidden) pause();
 		} catch (error) {
@@ -252,7 +302,13 @@
 		audio.play('select');
 		dialog.showModal();
 	}
+	function voices() {
+		moves = 3;
+		guide = true;
+		dialog.showModal();
+	}
 	function close() {
+		stopPreview();
 		guide = false;
 		dialog.close();
 	}
@@ -265,6 +321,11 @@
 	}
 	function command(cmd: Command, side?: Side) {
 		if (guide) {
+			if (moves === 3) {
+				if (['back', 'menu', 'guide'].includes(cmd)) close();
+				else if (cmd === 'accept') void listen(0, true);
+				return;
+			}
 			if (['back', 'guide', 'accept', 'menu'].includes(cmd)) close();
 			else if (['left', 'right'].includes(cmd)) moves = (moves + (cmd === 'left' ? 2 : 1)) % 3;
 			return;
@@ -337,7 +398,7 @@
 			command('accept');
 			return;
 		}
-		if (guide && (e.code === 'ArrowRight' || e.code === 'ArrowLeft')) {
+		if (guide && moves !== 3 && (e.code === 'ArrowRight' || e.code === 'ArrowLeft')) {
 			moves = (moves + (e.code === 'ArrowLeft' ? 2 : 1)) % 3;
 			return;
 		}
@@ -378,7 +439,10 @@
 			arena?.event(e, game);
 			let message = '';
 			if (e.type === 'perfect') message = 'بی‌نقص!';
-			if (e.type === 'parry') message = e.action === 'jump' ? 'گریز هوایی' : 'دفع ضربه';
+			if (e.type === 'parry')
+				message =
+					e.action === 'jump' ? 'گریز هوایی' : e.action === 'dash' ? 'جا خالی!' : 'دفع ضربه';
+			if (e.punish) message = 'پاسخ کوبنده!';
 			if ((e.type === 'forward' || e.type === 'special') && cue[e.side] !== 'بی‌نقص!')
 				message = roster[id].moves[e.action === 'down' ? 3 : e.type === 'forward' ? 1 : 0][0];
 			if (message) {
@@ -389,6 +453,7 @@
 		for (const s of sides) if (cue[s] && game.frame >= cueTime[s]) cue[s] = '';
 	}
 	onMount(() => {
+		if (new URLSearchParams(location.search).has('voices')) voices();
 		let raf = 0;
 		function frame(now: number) {
 			raf = requestAnimationFrame(frame);
@@ -400,7 +465,7 @@
 			const ticks = clock.advance(now);
 			if (!ticks) return;
 			for (let i = 0; i < ticks; i++) update();
-			arena?.draw(game, clock.drawMs);
+			arena?.draw(game, clock.drawMs, audio.articulation);
 			game = { ...game };
 			if (game.phase === 'over') {
 				screen = 'over';
@@ -409,7 +474,10 @@
 		}
 		raf = requestAnimationFrame(frame);
 		const hide = () => {
-			if (document.hidden) pause();
+			if (document.hidden) {
+				stopPreview();
+				pause();
+			}
 		};
 		const change = () => (full = !!document.fullscreenElement);
 		document.addEventListener('visibilitychange', hide);
@@ -464,6 +532,9 @@
 			<div class="brand"><img src="./crest.svg" alt="" />دعوا</div>
 			<h1><span>انتخاب مبارز</span></h1>
 			<div class="utilities">
+				<button class="hear" aria-label="صدای مبارزان" title="صدای مبارزان" onclick={voices}>
+					<AudioLines /><span>صداها</span>
+				</button>
 				<button aria-label={muted ? 'وصل صدا' : 'قطع صدا'} onclick={sound}>
 					{#if muted}<VolumeX />{:else}<Volume2 />{/if}
 				</button>
@@ -650,7 +721,10 @@
 								<kbd>{pads[s] ? 'X + A' : s ? 'J + K' : 'F + G'}</kbd> رهایی
 							</div>
 						{:else if f.timing > 0 && (local || training || s === 0)}<div class="prompt">
-								{#if training && f.action === 'punch'}<span>
+								{#if training && f.action === 'dash'}<span>
+										{pads[s] ? 'X' : s ? 'J' : 'F'} ضدحمله ·
+									</span>
+								{:else if training && f.action === 'punch'}<span>
 										{pads[s] ? 'X' : s ? 'J' : 'F'} مشت مستقیم ·
 									</span>
 								{:else if training && (f.action === 'cross' || f.action === 'uppercut')}<span>
@@ -757,64 +831,106 @@
 		dialog = node;
 	}}
 	oncancel={close}
-	aria-label="راهنمای بازی و فنون"
+	class={{ gallery: moves === 3 }}
+	aria-label={moves === 3 ? 'صدای مبارزان' : 'راهنمای بازی و فنون'}
 >
 	<button class="close" aria-label="بستن" onclick={close}><X /></button>
-	<nav>
-		<button class={{ chosen: !moves }} onclick={() => (moves = 0)}>
-			<Gamepad2 /> راهنما
-		</button><button class={{ chosen: moves === 1 }} onclick={() => (moves = 1)}>
-			<BookOpen /> حرکات
-		</button>
-		<button class={{ chosen: moves === 2 }} onclick={() => (moves = 2)}><Swords /> فنون</button>
-	</nav>
-	{#if moves === 2}
-		{#each lessons as lesson (lesson[0])}<div class="move">
-				<strong>{lesson[0]}</strong><span>{lesson[1]}</span>
-			</div>{/each}
-	{:else if moves === 1}
-		{#each picks as id (id)}
-			<h3>{roster[id].name}</h3>
-			{#each roster[id].moves as move, i (move)}
-				<div class="move">
-					<strong>
-						{move[0]}<small>{['ویژه', 'جلو + ویژه', 'نهایی', 'پایین + ویژه'][i]}</small>
-					</strong><span>{move[1]}</span>
-				</div>
-			{/each}
+	{#if moves === 3}
+		<div class="cast-title">
+			<h2>صدای مبارزان</h2>
+			<button class="listen-all" onclick={() => void listen(0, true)}>
+				{#if continuous}<Square />توقف{:else}<Play />پخش همه{/if}
+			</button>
+		</div>
+		<div class="line-display" aria-live="polite">
+			{#if playing !== null}
+				{const entry = $derived(playlist[playing])}
+				<strong>{roster[entry.id].name}</strong> «{dialogue[entry.id][entry.line]}»
+			{:else if failed}
+				صدا پخش نشد. اتصال اینترنت را بررسی کن.
+			{:else}
+				برای شنیدن هر جمله، دکمهٔ آن را بزن.
+			{/if}
+		</div>
+		{#each cast as id (id)}
+			<div class="voice-row">
+				<div><img src={'./art/thumb/' + id + '.webp'} alt="" />{roster[id].name}</div>
+				{#each lines as line (line)}
+					{const index = $derived(
+						playlist.findIndex((clip) => clip.id === id && clip.line === line)
+					)}
+					<button
+						disabled={index < 0}
+						aria-label={lineNames[line] + ' ' + roster[id].name}
+						aria-pressed={playing === index}
+						title={dialogue[id][line]}
+						onclick={() => void listen(index)}
+					>
+						{#if playing === index}<AudioLines />{:else}<Play />{/if}
+						{lineNames[line]}
+					</button>
+				{/each}
+			</div>
 		{/each}
 	{:else}
-		<table>
-			<thead>
-				<tr><th>حرکت</th><th>بازیکن ۱</th><th>بازیکن ۲</th><th>دسته</th></tr>
-			</thead><tbody>
-				{#each help as row (row)}<tr>
-						{#each row as cell (cell)}<td>{cell}</td>{/each}
-					</tr>{/each}
-			</tbody>
-		</table>
+		<nav>
+			<button class={{ chosen: !moves }} onclick={() => (moves = 0)}>
+				<Gamepad2 /> راهنما
+			</button><button class={{ chosen: moves === 1 }} onclick={() => (moves = 1)}>
+				<BookOpen /> حرکات
+			</button>
+			<button class={{ chosen: moves === 2 }} onclick={() => (moves = 2)}><Swords /> فنون</button>
+		</nav>
+		{#if moves === 2}
+			{#each lessons as lesson (lesson[0])}<div class="move">
+					<strong>{lesson[0]}</strong><span>{lesson[1]}</span>
+				</div>{/each}
+		{:else if moves === 1}
+			{#each picks as id (id)}
+				<h3>{roster[id].name}</h3>
+				{#each roster[id].moves as move, i (move)}
+					<div class="move">
+						<strong>
+							{move[0]}<small>{['ویژه', 'جلو + ویژه', 'نهایی', 'پایین + ویژه'][i]}</small>
+						</strong><span>{move[1]}</span>
+					</div>
+				{/each}
+			{/each}
+		{:else}
+			<table>
+				<thead>
+					<tr><th>حرکت</th><th>بازیکن ۱</th><th>بازیکن ۲</th><th>دسته</th></tr>
+				</thead><tbody>
+					{#each help as row (row)}<tr>
+							{#each row as cell (cell)}<td>{cell}</td>{/each}
+						</tr>{/each}
+				</tbody>
+			</table>
+			<p>
+				برای اتصال هر دسته یکی از دکمه‌های آن را بزن. تعداد دسته‌های متصل {fa(
+					pads.filter(Boolean).length
+				)} است. برای مکث <bdi>Esc</bdi> یا <bdi>Start</bdi> را بزن.
+			</p>
+			<p>
+				در صفحهٔ انتخاب، با <bdi>A / D</bdi> مبارز اول، با پیکان‌ها حریف و با <bdi>Q / E</bdi> میدان
+				را عوض کن. روی دسته با <bdi>RB</bdi> طرف، با <bdi>LB</bdi> حالت بازی، با <bdi>Y</bdi> سختی و
+				با
+				<bdi>B</bdi> میدان را انتخاب کن.
+			</p>
+			<p>
+				در تمرین، با <bdi>Q</bdi> یا <bdi>View</bdi> رفتار حریف را تغییر بده و با <bdi>⌫</bdi> یا
+				<bdi>B</bdi> مبارزان را به فاصلهٔ نزدیک برگردان.
+			</p>
+			<p>
+				با کلید <bdi>M</bdi> صدا را قطع و وصل کن. در بخش «صداها» گفت‌وگوهای ضبط‌شده را بشنو. برای جمله‌های
+				ضبط‌نشده، بازی از صدای فارسیِ دستگاه، در صورت دسترسی، استفاده می‌کند. زیرنویس‌ها همیشه نمایش داده
+				می‌شوند.
+			</p>
+		{/if}
 		<p>
-			برای اتصال هر دسته یکی از دکمه‌های آن را بزن. تعداد دسته‌های متصل {fa(
-				pads.filter(Boolean).length
-			)} است. برای مکث <bdi>Esc</bdi> یا <bdi>Start</bdi> را بزن.
-		</p>
-		<p>
-			در صفحهٔ انتخاب، با <bdi>A / D</bdi> مبارز اول، با پیکان‌ها حریف و با <bdi>Q / E</bdi> میدان را
-			عوض کن. روی دسته با <bdi>RB</bdi> طرف، با <bdi>LB</bdi> حالت بازی، با <bdi>Y</bdi> سختی و با
-			<bdi>B</bdi> میدان را انتخاب کن.
-		</p>
-		<p>
-			در تمرین، با <bdi>Q</bdi> یا <bdi>View</bdi> رفتار حریف را تغییر بده و با <bdi>⌫</bdi> یا
-			<bdi>B</bdi> مبارزان را به فاصلهٔ نزدیک برگردان.
-		</p>
-		<p>
-			با کلید <bdi>M</bdi> صدا را قطع و وصل کن. برای شنیدن گفت‌وگوها، مرورگر باید به صدای فارسیِ نصب‌شده
-			روی دستگاه دسترسی داشته باشد. زیرنویس‌ها همیشه نمایش داده می‌شوند.
+			<strong>زمان‌بندی</strong> · لحظه‌ای پیش از برخورد دفاع کن تا ضربه را دفع کنی. با روشن شدن حلقه
+			ضربهٔ ویژه را بزن. برای فن‌های دیگر، جلو یا پایین را هم نگه دار. با پر شدن نوار نیرو می‌توانی ضربهٔ
+			نهایی بزنی.
 		</p>
 	{/if}
-	<p>
-		<strong>زمان‌بندی</strong> · لحظه‌ای پیش از برخورد دفاع کن تا ضربه را دفع کنی. با روشن شدن حلقه ضربهٔ
-		ویژه را بزن. برای فن‌های دیگر، جلو یا پایین را هم نگه دار. با پر شدن نوار نیرو می‌توانی ضربهٔ نهایی
-		بزنی.
-	</p>
 </dialog>

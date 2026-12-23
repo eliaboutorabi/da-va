@@ -1,4 +1,4 @@
-import { basics, isSignature, MIRAGE_REACH, moves, sweep } from './moves';
+import { basics, isSignature, MIRAGE_REACH, moves, runningCross, sweep, type Move } from './moves';
 import { AIR_RECOVERY_COST } from './combat';
 import {
 	neutral,
@@ -12,10 +12,16 @@ import {
 // Decisions are based on visible poses, spacing and the same timing prompts
 // the player sees. Each level commits to its choices for a different duration.
 const levels = {
-	easy: { reaction: 17, caution: 0.21, confirm: 0.14, pause: 24 },
-	normal: { reaction: 10, caution: 0.51, confirm: 0.46, pause: 14 },
-	hard: { reaction: 6, caution: 0.74, confirm: 0.77, pause: 8 }
+	easy: { reaction: 14, caution: 0.26, confirm: 0.18, pause: 20 },
+	normal: { reaction: 11, caution: 0.44, confirm: 0.42, pause: 16 },
+	hard: { reaction: 8, caution: 0.6, confirm: 0.63, pause: 11 }
 };
+
+// Leave a little clearance at the end of a step when choosing between punches.
+const punchReach = (move: Move) => move.reach + (move.advance ?? 0) - 0.01;
+const jabRange = punchReach(basics.punch);
+const crossRange = punchReach(basics.cross);
+const runningRange = punchReach(runningCross);
 
 function readAttack(f: FighterState) {
 	const move = f.action;
@@ -57,10 +63,12 @@ export function createCpu(difficulty: Difficulty, seed = 1951) {
 	let lastAction = '';
 	let lastProgress = 0;
 	let react = 0;
+	let punishAt = 0;
 	let followUp = 0;
 	let confirming = false;
 	let lastThreat = '';
 	let repeats = 0;
+	// Two taps, with a neutral input in between. Negative counts retreat.
 	let doubleTap = 0;
 	let wasGrabbed = false;
 	let recoveryAt = 0;
@@ -73,7 +81,7 @@ export function createCpu(difficulty: Difficulty, seed = 1951) {
 	return (match: Match, side: Side): Controls => {
 		const now = match.frame;
 		if (match.phase !== 'fight') {
-			react = followUp = doubleTap = repeats = 0;
+			react = punishAt = followUp = doubleTap = repeats = 0;
 			lastAction = lastThreat = '';
 			wasGrabbed = wasLaunched = confirming = false;
 			return wait(now, level.reaction * 2, neutral());
@@ -92,6 +100,11 @@ export function createCpu(difficulty: Difficulty, seed = 1951) {
 				: down.reach + (down.advance ?? 0) - (down.retreat?.[0] ?? 0));
 		const tactical = withinDown && wantsDownSpecial(me, foe);
 		const attack = readAttack(foe);
+		const mobile =
+			me.action === 'idle' ||
+			me.action === 'walk' ||
+			me.action === 'crouch' ||
+			(me.action === 'block' && !me.progress);
 		const c = neutral();
 		if (me.knocked && me.airborne) {
 			if (!wasLaunched) {
@@ -110,6 +123,7 @@ export function createCpu(difficulty: Difficulty, seed = 1951) {
 		wasLaunched = false;
 		if (foe.action !== lastAction || foe.progress < lastProgress) {
 			lastAction = foe.action;
+			punishAt = 0;
 			if (attack) {
 				repeats = foe.action === lastThreat ? repeats + 1 : 0;
 				lastThreat = foe.action;
@@ -120,7 +134,9 @@ export function createCpu(difficulty: Difficulty, seed = 1951) {
 		lastProgress = foe.progress;
 		if (me.timing > 0 && !confirming) {
 			confirming = true;
-			followUp = random() < level.confirm ? now + level.reaction : 0;
+			doubleTap = 0;
+			const confidence = level.confirm + (me.action === 'dash' ? 0.2 : 0);
+			followUp = random() < confidence ? now + level.reaction : 0;
 			// Release the first strike before buffering the next button.
 			return wait(now, level.reaction, c);
 		}
@@ -131,7 +147,8 @@ export function createCpu(difficulty: Difficulty, seed = 1951) {
 		if (followUp && now >= followUp) {
 			followUp = 0;
 			const choice = random();
-			if (me.meter === 100 && choice < 0.3) c.super = true;
+			if (me.action === 'dash' && distance < runningRange) c.punch = true;
+			else if (me.meter === 100 && choice < 0.3) c.super = true;
 			else if (me.action === 'punch' && choice < 0.73) {
 				c.punch = true;
 				c.down = random() < 0.42;
@@ -173,7 +190,25 @@ export function createCpu(difficulty: Difficulty, seed = 1951) {
 				foe.progress < 0.48 &&
 				random() < level.caution + Math.min(2, repeats) * 0.08
 			) {
-				if (attack.grab) c.up = true;
+				doubleTap = 0;
+				if (attack.height === 'high' && mobile && distance < crossRange && random() < 0.58) {
+					c.down = true;
+					return wait(now, 12, c);
+				}
+				if (
+					mobile &&
+					!held[back] &&
+					difficulty !== 'easy' &&
+					!attack.trap &&
+					foe.action !== 'super' &&
+					attack.height !== 'low' &&
+					attack.startup >= level.reaction + 2 &&
+					random() < (attack.grab ? 0.6 : 0.29)
+				) {
+					c[back] = true;
+					doubleTap = -2;
+					return wait(now, 1, c);
+				} else if (attack.grab) c.up = true;
 				else if (
 					withinDown &&
 					foe.action !== 'super' &&
@@ -182,13 +217,25 @@ export function createCpu(difficulty: Difficulty, seed = 1951) {
 					random() < 0.27
 				)
 					c.special = c.down = true;
-				else if (reactive && foe.action !== 'super' && random() < 0.4) c.special = true;
+				else if (reactive && foe.action !== 'super' && random() < 0.5) c.special = true;
 				else {
 					c.block = true;
 					c.down = attack.height === 'low' && random() < level.caution + 0.19;
 				}
 				// The super cut-in freezes combat but continues to poll guard.
 				return wait(now, foe.action === 'super' ? 41 : 14, c);
+			}
+		}
+		// Read the end of the visible swing, then wait out the reaction delay.
+		// A jab has too little recovery to punish this way on reaction.
+		if (attack && !attack.counter && !attack.trap && mobile && !doubleTap) {
+			const activeEnd = attack.startup + attack.active;
+			const recovery = foe.progress >= activeEnd / (activeEnd + attack.recovery);
+			if (recovery && !punishAt) punishAt = now + level.reaction;
+			if (now === punishAt && distance < crossRange && !held.punch && random() < level.confirm) {
+				c.punch = true;
+				c[forward] = distance >= jabRange;
+				return wait(now, 3, c);
 			}
 		}
 		if (now < until) return held;
@@ -205,10 +252,11 @@ export function createCpu(difficulty: Difficulty, seed = 1951) {
 			if (distance < 1.7 && me.y < 1.15) c.kick = true;
 			return wait(now, 4, c);
 		}
-		if (doubleTap > 0) {
-			doubleTap--;
-			if (!doubleTap) c[forward] = true;
-			return wait(now, doubleTap ? 2 : 8, c);
+		if (doubleTap) {
+			const retreat = doubleTap < 0;
+			doubleTap += retreat ? 1 : -1;
+			if (!doubleTap) c[retreat ? back : forward] = true;
+			return wait(now, doubleTap ? (retreat ? 1 : 2) : 8, c);
 		}
 		const trap = foe.zone;
 		if (
@@ -247,6 +295,16 @@ export function createCpu(difficulty: Difficulty, seed = 1951) {
 			return wait(now, pause, c);
 		}
 		if (random() < level.pause / 80) return wait(now, pause, c);
+		// Check an advancing rival with a straight instead of always committing
+		// to a slow shoulder or mirror. Kaveh can confirm into the hot hammer.
+		const poke =
+			(me.heat && difficulty === 'hard') ||
+			((me.id === 'rostam' || me.id === 'sudabeh') && distance > 1.54);
+		if (poke && distance < crossRange && foe.action !== 'block' && random() < 0.44) {
+			c.punch = true;
+			c[forward] = distance >= jabRange;
+			return wait(now, pause, c);
+		}
 		if (withinDown && random() < (tactical ? 0.54 : 0.1)) {
 			c.down = c.special = true;
 			return wait(now, pause, c);
@@ -268,11 +326,15 @@ export function createCpu(difficulty: Difficulty, seed = 1951) {
 			return wait(now, Math.min(pause, 14), c);
 		}
 
-		if (repeats >= 2 && difficulty !== 'easy' && random() < level.caution) {
-			if (foe.progress > 0.48 && foe.progress < 0.78) {
-				if (distance < 1.3) c.punch = true;
-				else c.kick = true;
-			}
+		if (
+			repeats >= 2 &&
+			difficulty !== 'easy' &&
+			foe.progress > 0.48 &&
+			foe.progress < 0.78 &&
+			random() < level.caution
+		) {
+			if (distance < 1.3) c.punch = true;
+			else c.kick = true;
 			return wait(now, pause, c);
 		}
 		const choice = random();

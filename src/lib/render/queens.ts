@@ -1,6 +1,7 @@
+import { palettes } from './costume';
 import { Color, Vector3, type MeshPhongMaterial } from 'three';
-import { Sculpt, band, sides, type V3 } from './sculpt';
-import { Bust, Relief, flesh, on } from './heads';
+import { Sculpt, alloys, band, sides, type V3 } from './sculpt';
+import { Bust, Relief, flesh, on, heroineFace, brow, gaze, modelling, auricle } from './heads';
 
 /* Anahita, lady of the waters, and Sudabeh, queen of Kay Kavus.
  * Centimetres, front is +Z, up is +Y. Every export returns a single Sculpt.
@@ -24,7 +25,7 @@ type Pigment = (t: number, c: Color) => void;
 type Fit = (p: Vector3) => void;
 
 const TAU = Math.PI * 2;
-const SKIN = '#dc9a72';
+const SKIN = palettes.anahita.skin;
 const PEARL = '#f1e9da';
 
 interface Look {
@@ -57,9 +58,9 @@ const looks: Record<QueenId, Look> = {
 		liningDeep: '#0f4b56',
 		trim: '#b98d42',
 		trimLit: '#efd293',
-		metal: '#8f99a8',
-		metalLit: '#dfe6ec',
-		metalDeep: '#3b4353',
+		metal: alloys.silver,
+		metalLit: alloys.silverLit,
+		metalDeep: alloys.silverDeep,
 		veil: '#3aa79c',
 		veilLit: '#a4e4d5',
 		hose: '#c6b8a2',
@@ -78,9 +79,9 @@ const looks: Record<QueenId, Look> = {
 		liningDeep: '#4b101c',
 		trim: '#c18a2f',
 		trimLit: '#f2ca6d',
-		metal: '#b98434',
-		metalLit: '#f4d083',
-		metalDeep: '#543419',
+		metal: alloys.court,
+		metalLit: alloys.courtLit,
+		metalDeep: alloys.courtDeep,
 		veil: '#b22b46',
 		veilLit: '#ea7d8e',
 		hose: '#342a2e',
@@ -108,7 +109,7 @@ const slim =
 	};
 /** A small, long-oval head carried high on the neck. Head and hair share it. */
 const poise: Fit = (p) => {
-	p.set(p.x * 0.84, p.y * 0.885 + 3.2, p.z * 0.86);
+	p.set(p.x * 0.882, p.y * 0.873 + 3.2, p.z * 0.86);
 };
 /** Uneven, rolling folds between -1 and 1. Layers sharing a count nest exactly. */
 const pleat = (a: number, folds: number) => {
@@ -474,213 +475,6 @@ function pigment(look: Look, i: number, from = 0.45, to = 1): Pigment {
 
 // ---------------------------------------------------------------- head
 
-/** Row and elevation: loops are crowded between the chin and the brow. */
-const LOOPS: Point[] = [
-	[0, -16.4],
-	[8, -11],
-	[40, 4.5],
-	[46, 16]
-];
-class Portrait extends Relief {
-	override height(row: number) {
-		let i = 1;
-		while (i < LOOPS.length - 1 && row > LOOPS[i][0]) i++;
-		const [r0, y0] = LOOPS[i - 1],
-			[r1, y1] = LOOPS[i];
-		return mix(y0, y1, (row - r0) / (r1 - r0));
-	}
-}
-
-/** Anahita is long-faced and straight-browed; Sudabeh has a narrow jaw under
- * high, full cheekbones and a softer nose. */
-function visage(id: QueenId) {
-	const water = id === 'anahita';
-	const { deep, shadow, flush, light } = flesh(SKIN);
-	const jaw = water ? 1 : 0.95,
-		cheek = water ? 1 : 1.35,
-		nose = water ? 1.05 : 0.95;
-	return new Portrait(
-		SKIN,
-		[
-			[-16.4, 1.9, 2.3, 8.1, 0.5],
-			[-15.3, 3.7 * jaw, 4, 7.3, 0.8],
-			[-13, 5.9 * jaw, 6.8, 5.3, 0.97],
-			[-9.8, 8.1 * jaw, 9.4, 2.9],
-			[-6, 9.7 * jaw, 11.1, 1.3],
-			[-2, 10.7, 12.1, 0.4],
-			[2, 11.1, 12.4, 0],
-			[6, 11.2, 12.4, -0.2],
-			[11, 10.3, 11.5, -0.8],
-			[14.5, 7, 8, -1],
-			[16, 1, 1, -1]
-		],
-		[
-			// Orbital rim, a shallow glabella and the socket beneath.
-			[4.9, 4.5, 3.8, 1.3, water ? 0.95 : 0.8],
-			[0, 4, 1.5, 1.7, 0.5],
-			[4.7, 1.2, 2.8, 1.8, -1.7],
-			// High cheekbone, a gentle hollow, soft angle of the jaw.
-			[7.6, -2.1, 2.8, 1.8, cheek, 0.5],
-			[7.4, -6.9, 2.5, 2.7, water ? -0.95 : -0.8, -0.35],
-			[8.2, -10.2, 2, 2, 0.15, 0.35 * jaw],
-			// A straight, fine bridge, neat tip and narrow wings.
-			[0, 0.6, 0.95, 3, 2.1 * nose],
-			[0, -3.8, 1.05, 1.25, 2.6 * nose],
-			[1.4, -4.55, 0.62, 0.7, 0.85],
-			[0, -5.85, 1.8, 0.6, -0.6],
-			// Philtrum, muzzle, the notch under the lip and the chin.
-			[0, -6.9, 0.5, 0.8, -0.22],
-			[0, -8.5, 3, 1.8, 1],
-			[0, -10.9, 2.3, 0.65, -0.55],
-			[0, -13.4, 2, 1.5, 1.1]
-		],
-		[
-			[4.8, 1.8, 2.8, 1.3, deep, water ? 0.34 : 0.46],
-			[5.6, 2.9, 2.4, 0.9, water ? '#7a4e46' : '#642e25', water ? 0.4 : 0.55],
-			[7.7, -6.3, 2.2, 2.3, shadow, 0.3],
-			[10.6, 5, 1.6, 4, shadow, 0.4],
-			[1.9, -0.4, 0.7, 2.3, shadow, 0.25],
-			[7.2, -1.6, 2.3, 0.9, light, 0.5],
-			[0, -0.8, 0.5, 3.2, light, 0.5],
-			[0, 7, 5, 1.7, light, 0.28],
-			[0, -13.4, 1.6, 0.9, light, 0.3],
-			[6.8, -3.7, 2.2, 1.4, flush, water ? 0.22 : 0.34],
-			[1.5, -4.3, 0.6, 0.7, flush, 0.2],
-			[0, -5.95, 1.5, 0.4, shadow, 0.45],
-			[0, -10.9, 1.9, 0.45, shadow, 0.4],
-			[0, -15.8, 6, 1.1, shadow, 0.55]
-		],
-		47,
-		60,
-		0.94
-	);
-}
-
-/** Radius of the visible eye about its long axis. */
-const EYE = 0.95;
-/** Pupil, iris and limbal ring in one cornea, wrapped onto the curve of the eye. */
-function iris(b: Sculpt, ink: string, f: Relief, x: number, y: number, r: number) {
-	const rings = [0, 0.4, 0.42, 0.84, 1];
-	b.strip(
-		ink,
-		rings.length,
-		14,
-		(row, a, p) => {
-			const k = rings[row] * r,
-				dy = k * Math.cos(a);
-			const [px, , pz] = f.at(
-				x + k * Math.sin(a),
-				y,
-				0.17 + Math.sqrt(Math.max(0.04, EYE * EYE - dy * dy))
-			);
-			p.set(px, y + dy, pz);
-			// Shaded beneath the lid, with light pooling at the bottom.
-			return row < 2 ? 0.03 : row === 4 ? 0.2 : 1.15 - 0.4 * Math.cos(a);
-		},
-		false
-	);
-}
-
-/** Long almond eyes: the lids overlap the iris so the gaze stays level. */
-function gaze(b: Sculpt, f: Relief, id: QueenId) {
-	const water = id === 'anahita';
-	const { lid, shadow } = flesh(SKIN);
-	const cant = water ? 0.14 : 0.3;
-	const kohl = '#1a1013',
-		powder = water ? '#a0685a' : '#7d4136';
-	for (const s of sides) {
-		carve(
-			b,
-			'#e9dfd1',
-			f,
-			s,
-			0.1,
-			[
-				[2.4, 0.7, 0.08],
-				[3.4, 0.98, 0.72],
-				[4.55, 1.12, EYE],
-				[5.8, 1.25 + cant * 0.5, 0.75],
-				[7, 1.45 + cant, 0.08]
-			],
-			10
-		);
-		const x = s * 4.55;
-		iris(b, water ? '#6fa99d' : '#9c6029', f, x, 1.12, 0.98);
-		b.oval('#fff8ec', f.at(x - 0.3, 1.5, 1.12), 0.17, 0.17, 0.12, 0, 5);
-		// Upper lid, a winged lash line, the crease above and a thin lower lid.
-		carve(
-			b,
-			powder,
-			f,
-			s,
-			0.5,
-			[
-				[2.2, 0.85, 0.1],
-				[3.3, 1.95, 0.38],
-				[4.55, 2.45, 0.5],
-				[5.85, 2.35 + cant * 0.6, 0.42],
-				[7.3, 1.65 + cant, 0.08]
-			],
-			7
-		);
-		carve(b, kohl, f, s, 0.82, [
-			[2.2, 0.62, 0.05],
-			[3.2, 1.6, 0.17],
-			[4.5, 2, 0.23],
-			[5.9, 1.9 + cant * 0.6, 0.25],
-			[water ? 7.9 : 8.5, water ? 2.1 : 2.75, 0.04]
-		]);
-		b.sweep(
-			shadow,
-			on(f, s, 0, [
-				[2.5, 2.3, 0.05],
-				[4.5, 3.25, 0.13],
-				[6.3, 3.15 + cant, 0.12],
-				[7.8, 2.3 + cant, 0.03]
-			]),
-			5
-		);
-		b.sweep(
-			lid,
-			on(f, s, 0.42, [
-				[2.3, 0.5, 0.06],
-				[3.4, 0.08, 0.2],
-				[4.6, -0.04, 0.22],
-				[5.9, 0.28 + cant * 0.5, 0.2],
-				[7.1, 1.2 + cant, 0.05]
-			]),
-			6
-		);
-		b.sweep(
-			kohl,
-			on(f, s, 0.62, [
-				[3.2, 0.3, 0.03],
-				[4.8, 0.2, water ? 0.06 : 0.09],
-				[7.2, 1.35 + cant, 0.05]
-			]),
-			4
-		);
-
-		// Anahita's brow runs low and level; Sudabeh's climbs to an arch.
-		const brow: V3[] = water
-			? [
-					[1.9, 3.75, 0.2],
-					[3.3, 4.3, 0.4],
-					[5.4, 4.95, 0.4],
-					[7.3, 5.25, 0.27],
-					[9, 4.6, 0.04]
-				]
-			: [
-					[2, 3.9, 0.16],
-					[3.6, 4.75, 0.35],
-					[5.8, 5.75, 0.38],
-					[7.5, 5.8, 0.22],
-					[9.1, 4.85, 0.04]
-				];
-		carve(b, '#2a1b1b', f, s, -0.1, brow);
-	}
-}
-
 /** Mirror a line across the midline. half[0] has x = 0. */
 const whole = (half: V3[]): V3[] => [
 	...half
@@ -751,26 +545,34 @@ function lips(b: Sculpt, f: Relief, id: QueenId) {
 	);
 }
 
-function features(b: Sculpt, f: Relief, id: QueenId) {
-	const { deep, shadow } = flesh(SKIN);
-	gaze(b, f, id);
-	lips(b, f, id);
-	for (const s of sides) {
-		b.oval(deep, f.at(s * 0.82, -5.1, -0.1), 0.36, 0.2, 0.38, s * 0.3, 6);
-		b.sweep(
-			shadow,
-			on(f, s, -0.07, [
-				[1.95, -3.9, 0.03],
-				[2.2, -4.6, 0.1],
-				[1.85, -5.2, 0.03]
-			]),
-			4
-		);
-		b.oval(SKIN, [s * 11.6, -1, -0.9], 0.95, 3, 1.9, -s * 0.1, 8);
-		b.oval(shadow, [s * 12.2, -0.7, -0.6], 0.5, 1.6, 1, 0, 6);
-		b.oval(SKIN, [s * 11.7, -4, -0.1], 0.75, 0.9, 0.8, 0, 6);
-	}
-	if (id === 'sudabeh') b.oval('#3a1a18', f.at(-4.5, -7.1, 0), 0.2, 0.2, 0.14, 0, 5);
+function features(b: Sculpt, face: ReturnType<typeof heroineFace>, id: QueenId) {
+	const water = id === 'anahita';
+	gaze(b, face, water ? '#479790' : '#ac682b', true);
+	// Anahita's brow runs level. Sudabeh's climbs to an arch.
+	brow(
+		b,
+		face,
+		looks[id].tones,
+		water
+			? [
+					[1.8, 3.48, 0.24],
+					[3.3, 4.05, 0.46],
+					[5.1, 4.61, 0.45],
+					[6.7, 4.78, 0.3],
+					[8.4, 4.14, 0.04]
+				]
+			: [
+					[1.8, 3.4, 0.22],
+					[3.5, 4.23, 0.45],
+					[5.34, 5.05, 0.46],
+					[6.94, 5.24, 0.32],
+					[8.5, 4.41, 0.04]
+				]
+	);
+	modelling(b, face, true);
+	auricle(b, face);
+	lips(b, face, id);
+	if (!water) b.oval('#3a1a18', face.at(-4.5, -7.1, 0), 0.2, 0.2, 0.14, 0, 5);
 }
 
 /** Hair that stays with the skull. The loose length belongs to hair(). */
@@ -978,7 +780,7 @@ function coronet(b: Atelier, look: Look, f: Relief) {
 
 export function head(id: QueenId): Sculpt {
 	const look = looks[id],
-		f = visage(id),
+		f = heroineFace(SKIN, id),
 		b = new Atelier(f);
 	features(b, f, id);
 	coiffure(b, look, id);
@@ -1620,14 +1422,14 @@ export function sash(id: QueenId): Sculpt {
 /** Shawl wound above the elbow; the fall leaves on -X, below a forward reach. */
 function shawl(b: Atelier, look: Look, water: boolean) {
 	// One gathered cuff of silk with diagonal folds, tucked in at both ends.
-	const r = water ? 7.2 : 5.7,
+	const r = water ? 8.55 : 6.84,
 		deep = new Color(look.veil),
 		lit = new Color(look.veilLit);
 	b.dye(9, 24, (row, a, p, c) => {
 		const t = row / 8,
 			swell = Math.sin(t * Math.PI),
 			fold = Math.sin(3 * a + t * 10),
-			out = r - 0.3 + swell * (1.5 + 0.45 * fold);
+			out = r - 0.24 + swell * (1.25 + 0.54 * fold);
 		p.set(
 			out * Math.sin(a),
 			mix(-31, -18.5, t) + 1.7 * Math.sin(a + 0.6),
@@ -1670,8 +1472,9 @@ export function upperArm(id: QueenId): Sculpt {
 	// elbow joint, matched by the forearm, so the bend shows no seam.
 	const sleeve: Station[] = water
 		? [
-				[-41, 1.2, 1.2, 0, 0.8],
-				[-39, 4.4, 4.5, 0, 0.86],
+				[-39.9, 0.5, 0.5, 0, 0.88],
+				[-39.3, 3.1, 3.1, 0, 0.9],
+				[-37.6, 5.2, 5.3, 0, 0.93],
 				[-35, 6.2, 6.3, 0, 0.94],
 				[-30, 7.2, 7.4],
 				[-23, 7.6, 7.9, 0, 1.04],
@@ -1682,8 +1485,9 @@ export function upperArm(id: QueenId): Sculpt {
 				[8.2, 1, 1]
 			]
 		: [
-				[-40.4, 1.2, 1.2, 0, 0.8],
-				[-38.8, 3.8, 3.9, 0, 0.86],
+				[-39.2, 0.5, 0.5, 0, 0.88],
+				[-38.5, 3.1, 3.1, 0, 0.9],
+				[-37, 4.8, 4.8, 0, 0.93],
 				[-35, 5.3, 5.4, 0, 0.94],
 				[-30, 5.6, 5.8],
 				[-23, 6, 6.3, 0, 1.03],
@@ -1964,7 +1768,8 @@ export function palm(id: QueenId): Sculpt {
 				[x * 1.2, mix(10.6, long, 0.4), 0.2 + curl * 0.3, 1.08 * r],
 				[x * 1.26, mix(10.6, long, 0.62), 0.4 + curl * 0.7, 1.14 * r],
 				[x * 1.33, mix(10.6, long, 0.86), 0.5 + curl * 1.2, 0.88 * r],
-				[x * 1.37, long, 0.5 + curl * 1.6, 0.5 * r]
+				[x * 1.37, long, 0.5 + curl * 1.6, 0.65 * r],
+				[x * 1.38, long + 0.43, 0.67 + curl * 1.67, 0.13 * r]
 			],
 			7
 		);
@@ -1994,8 +1799,8 @@ export function palm(id: QueenId): Sculpt {
 		shadow,
 		[
 			[-2.4, 1.4, 2.95, 0.06],
-			[-1.4, 5, 2.4, 0.26],
-			[2, 7.6, 1.95, 0.24],
+			[-1.4, 5, 2.4, 0.12],
+			[2, 7.6, 1.95, 0.13],
 			[4.4, 7.8, 1.5, 0.05]
 		],
 		4

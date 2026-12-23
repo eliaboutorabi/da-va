@@ -1,5 +1,5 @@
 import { afterEach, expect, test, vi } from 'vitest';
-import { GameAudio } from './audio';
+import { GameAudio, hasRecording, jawTrack } from './audio';
 import { createMatch, FIRST_INTRO_FRAMES } from './game/combat';
 import { dialogue } from './game/dialogue';
 
@@ -8,13 +8,37 @@ afterEach(() => {
 	vi.useRealTimers();
 });
 
+test('the six recorded fighters have a complete set of four takes', () => {
+	for (const id of ['rostam', 'zahak', 'ibn-sina', 'div-e-sepid', 'anahita', 'sudabeh'] as const) {
+		for (const line of ['intro', 'rival', 'super', 'win'] as const) {
+			expect(hasRecording(id, line), id + ' ' + line).toBe(true);
+		}
+	}
+});
+
+test('jaw follows a voiced phrase, stays bounded and returns to rest during silence', () => {
+	const samples = new Float32Array(48000);
+	samples.fill(0.22, 12000, 24000);
+	const track = jawTrack({
+		duration: 1,
+		sampleRate: 48000,
+		getChannelData: () => samples
+	});
+	expect(track).toHaveLength(60);
+	expect(track[0]).toBe(0);
+	expect(track[14]).toBeGreaterThan(0);
+	expect(track[14]).toBeLessThan(track[17]);
+	expect(Math.max(...track)).toBeLessThanOrEqual(1);
+	expect(track[34]).toBe(0);
+});
+
 function session() {
 	vi.useFakeTimers();
 	const audio = new GameAudio();
 	const match = createMatch('rostam', 'zahak');
 	const caption = vi.fn();
 	audio.onLine = caption;
-	audio.prepare('rostam', 'zahak');
+	void audio.prepare('rostam', 'zahak');
 	audio.setScene('fight');
 	return { audio, match, caption };
 }
@@ -135,7 +159,7 @@ test('the match winner speaks once on the deciding knockout, including on side z
 	audio.motion(match);
 	audio.play('win', 0, 'rostam');
 	expect(caption.mock.calls).toEqual([['rostam', 'win']]);
-	audio.prepare('zahak', 'rostam');
+	void audio.prepare('zahak', 'rostam');
 	expect(caption).toHaveBeenLastCalledWith('rostam', null);
 	audio.dispose();
 });
@@ -143,7 +167,7 @@ test('the match winner speaks once on the deciding knockout, including on side z
 test('rivals challenge each other during their respective close-ups', () => {
 	const { audio, caption } = session();
 	const match = createMatch('kaveh', 'zahak');
-	audio.prepare('kaveh', 'zahak');
+	void audio.prepare('kaveh', 'zahak');
 	audio.motion(match);
 	match.phaseFrame = Math.ceil(FIRST_INTRO_FRAMES * 0.41);
 	audio.motion(match);

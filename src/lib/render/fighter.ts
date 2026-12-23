@@ -2,6 +2,7 @@ import { expression } from './expression';
 import { bakeOcclusion } from './occlusion';
 import { Group, Matrix4, Mesh, Quaternion, Vector3 } from 'three';
 import type { FighterId, Pose } from '../game/types';
+import { FPS, SUPER_FREEZE } from '../game/combat';
 import { basics, moves, speeds, riposte as counterStrike } from '../game/moves';
 import { fighterMaterial } from './material';
 import * as details from './regalia';
@@ -45,9 +46,12 @@ function limb(a: Mesh, b: Mesh, end: Mesh, side: number, arm: boolean, div: bool
 		z = new Vector3(),
 		lastZ = new Vector3();
 	const basis = new Matrix4();
+	const previousAxis = new Quaternion();
+	let carrying = false;
 	const outside = -side;
 	function segment(mesh: Mesh, from: Vector3, to: Vector3, dt: number) {
 		mesh.position.copy(from);
+		previousAxis.copy(mesh.quaternion);
 		y.subVectors(from, to).normalize();
 		const normal = arm ? forwardAxis : pole;
 		// Carry the previous bracer normal through a vertical or end-on
@@ -64,6 +68,13 @@ function limb(a: Mesh, b: Mesh, end: Mesh, side: number, arm: boolean, div: bool
 			const diff = Math.atan2(lastZ.dot(x), lastZ.dot(z));
 			mesh.rotateY(Math.sign(diff) * Math.max(0, Math.abs(diff) - dt * 19));
 		}
+		// Canceled strikes can change the pole by almost half a turn.
+		// Limit rotation per tick and hold the correction through hitstop.
+		if (!arm || dt < 0 || dt >= 0.065 || (!dt && !carrying)) return false;
+		const turn = dt * 48;
+		if (previousAxis.angleTo(mesh.quaternion) <= turn) return false;
+		mesh.quaternion.copy(previousAxis.rotateTowards(mesh.quaternion, turn));
+		return true;
 	}
 	return {
 		start,
@@ -125,8 +136,14 @@ function limb(a: Mesh, b: Mesh, end: Mesh, side: number, arm: boolean, div: bool
 				bend.copy(pole).addScaledVector(axis, -pole.dot(axis)).normalize();
 				joint.addScaledVector(bend, radius);
 			}
-			segment(a, start, joint, dt);
-			segment(b, joint, target, dt);
+			const carryingUpper = segment(a, start, joint, dt);
+			const carryingLower = segment(b, joint, target, dt);
+			carrying = carryingUpper || carryingLower;
+			if (carrying) {
+				// Rebuild the joint positions from the corrected axes.
+				b.position.set(0, -upper, 0).applyQuaternion(a.quaternion).add(start);
+				target.set(0, -lower, 0).applyQuaternion(b.quaternion).add(b.position);
+			}
 			end.position.copy(target);
 			end.quaternion.copy(b.quaternion);
 		}
@@ -186,8 +203,8 @@ const stances = {
 		stride: 59,
 		lean: 0.27,
 		twist: 0.51,
-		near: [6, 30, 33],
-		far: [66, 73, 15],
+		near: [14, 39, 33],
+		far: [62, 68, 20],
 		tempo: 4.2
 	},
 	zahak: {
@@ -195,8 +212,8 @@ const stances = {
 		stride: 54,
 		lean: 0.3,
 		twist: 0.74,
-		near: [29, 34, 37],
-		far: [82, 47, 16],
+		near: [24, 44, 37],
+		far: [77, 52, 19],
 		tempo: 3.1
 	},
 	gordafarid: {
@@ -204,8 +221,8 @@ const stances = {
 		stride: 51,
 		lean: 0.2,
 		twist: 0.81,
-		near: [22, 60, 25],
-		far: [66, 53, 17],
+		near: [29, 59, 31],
+		far: [69, 56, 17],
 		tempo: 6.4
 	},
 	'ibn-sina': {
@@ -222,7 +239,7 @@ const stances = {
 		stride: 54,
 		lean: 0.24,
 		twist: 0.86,
-		near: [3, 26, 37],
+		near: [-1, 19, 43],
 		far: [63, 54, 12],
 		tempo: 4.1
 	},
@@ -240,8 +257,8 @@ const stances = {
 		stride: 61,
 		lean: 0.39,
 		twist: 0.65,
-		near: [9, 17, 42],
-		far: [74, 41, 21],
+		near: [3, 20, 46],
+		far: [84, 31, 24],
 		tempo: 3.25
 	},
 	sudabeh: {
@@ -307,8 +324,10 @@ export function createFighter(id: FighterId) {
 			palm,
 			hand,
 			boot,
+			lastBoot: new Quaternion(),
 			arm: limb(upper, lower, hand, s, true, div),
-			leg: limb(thigh, shin, boot, s, false, div)
+			leg: limb(thigh, shin, boot, s, false, div),
+			shin
 		};
 	});
 	const veil = warrior ? part(details.braid()) : scholar ? part(details.turban()) : null;
@@ -335,7 +354,14 @@ export function createFighter(id: FighterId) {
 	const previousHip = torso.position.clone();
 	const previousTorso = torso.quaternion.clone();
 	const previousHead = head.quaternion.clone();
+	const ankleAxis = new Vector3();
+	const ankleBend = new Quaternion();
+	const ankleGoal = new Quaternion();
+	let haft = 0,
+		previousHaft = 0;
 	let previousAction: Pose['action'] = 'idle';
+	let previousProgress = 0;
+	let previousCharge = 0;
 	let distanceBlend = 0,
 		transition = -Infinity,
 		last = -Infinity,
@@ -403,6 +429,11 @@ export function createFighter(id: FighterId) {
 		// The game pauses the action clock for a super. Use the director's
 		// normalized close-up time to wind up during that pause.
 		const charging = superMove && p === 0 ? clamp(superCharge) : 1;
+		const armStep =
+			dt === 0 && superMove && p === 0
+				? (Math.max(0, charging - previousCharge) * SUPER_FREEZE) / FPS
+				: dt;
+		previousCharge = charging;
 		const wind = superMove
 			? ease(charging / 0.67) * (1 - ease((p - beat * 0.49) / (beat * 0.43)))
 			: beat
@@ -410,19 +441,37 @@ export function createFighter(id: FighterId) {
 				: 0;
 		// Blend into a cancel from the actual last contact point rather
 		// than snapping both hands and the kicking leg back to guard.
-		if (action !== previousAction || dt < 0) {
+		// A juggle refreshes hitstun, and an air recovery returns to a normal
+		// jump with the same action. Both restart the pose curve.
+		const restarted = (action === 'hit' || action === 'jump') && p < previousProgress;
+		if (action !== previousAction || dt < 0 || restarted) {
+			const entering =
+				p < 0.15 &&
+				(move ||
+					action === 'thrown' ||
+					action === 'hit' ||
+					action === 'block' ||
+					action === 'victory' ||
+					action === 'ko');
 			transition =
-				dt > 0 && dt < 0.06 && (!superMove || charging < 1) && p < 0.15 && move ? t : -Infinity;
+				dt > 0 && dt < 0.06 && (!superMove || charging < 1) && (entering || action === 'jump')
+					? t
+					: -Infinity;
 			previousHip.copy(torso.position);
 			previousTorso.copy(torso.quaternion);
 			previousHead.copy(head.quaternion);
-			for (const { arm, leg } of limbs) {
+			previousHaft = haft;
+			for (const { arm, leg, lastBoot, boot } of limbs) {
 				arm.previous.copy(arm.target);
 				leg.previous.copy(leg.target);
+				lastBoot.copy(boot.quaternion);
 			}
 			previousAction = action;
 		}
-		const carry = 1 - ease((t - transition + 1 / 60) * 15 + (superMove ? charging * 5 : 0));
+		previousProgress = p;
+		const carryRate =
+			action === 'hit' || action === 'jump' || action === 'victory' || action === 'ko' ? 12 : 15;
+		const carry = 1 - ease((t - transition + 1 / FPS) * carryRate + (superMove ? charging * 5 : 0));
 		const recoil = beat ? envelope(p, 0.54, 0.72, 0.74, 1) : 0;
 		const guardMove = !!preparation?.counter;
 		const riposte = guardMove && state.perfect ? strike : 0;
@@ -446,6 +495,9 @@ export function createFighter(id: FighterId) {
 		// The roundhouse sweeps through the depth axis; the straight
 		// kick drives the heel directly into the opponent.
 		const wheel = round ? ease((p - beat + 0.12) / 0.26) : 0;
+		// Initiate the swing with the shoulders, leaving a clear path for the
+		// knee to rise past the forearm before the hips complete the turn.
+		const counterSwing = round ? envelope(p, 0, beat * 0.92, lastImpact, 0.94) : legStrike;
 		const chamber =
 			(footStrike && !crouching) || round || (warrior && (special || superMove))
 				? envelope(p, 0, beat * 0.67, beat * 0.72, beat * 1.09) + 0.48 * recoil
@@ -465,6 +517,12 @@ export function createFighter(id: FighterId) {
 		const toss = grappling ? envelope(p, 0.385, 0.62, 0.67, 0.99) : 0;
 		const dash = action === 'dash' ? envelope(p, 0, 0.25, 0.64, 1) : 0;
 		const sprint = dash * walkSign;
+		// The evasion freeze can happen on the very first dash frame.
+		// Keep the eyes on the attacker while slipping behind the rear shoulder.
+		const evade =
+			action === 'dash' && moving < 0 && state.timing
+				? (0.36 + 0.64 * ease(p / 0.28)) * (1 - ease((p - 0.28) / 0.72))
+				: 0;
 		const win = action === 'victory' ? ease(p * 1.82) : 0;
 		const entry = 1 - ease((intro - 0.61) / 0.39);
 		const salute = envelope(intro, 0.04, 0.4, 0.59, 0.93);
@@ -477,9 +535,17 @@ export function createFighter(id: FighterId) {
 		const tumble = action === 'hit' && state.knocked ? ease((p - 0.21) / 0.76) : 0;
 		const fall =
 			action === 'ko' ? ease(p * 1.62) : action === 'downed' ? 1 : Math.max(thrown, rise, tumble);
-		// Keep the hurt volume in reach on the hit-stop frame. Absorb the
-		// strike with the chest before the head snaps back and settles.
-		const hurt = action === 'hit' ? envelope(p, -0.07, 0.17, 0.29, 1) : 0;
+		// The combat tick latches the reaction so canceling the attack does
+		// not change the victim's motion. The shoulders turn first, followed
+		// by the head and a small overshoot on the way back to guard.
+		const hurt = action === 'hit' ? envelope(p, -0.07, 0.21, 0.31, 0.96) : 0;
+		const fold = state.reaction === 'body' ? hurt : 0;
+		const stagger = state.reaction === 'cross' ? hurt : 0;
+		const buckle = state.reaction === 'sweep' ? hurt : 0;
+		const launch = state.reaction === 'rising' ? hurt : 0;
+		const snap = action === 'hit' ? envelope(p, 0, 0.28, 0.36, 1) : 0;
+		const settle = action === 'hit' && !state.knocked ? envelope(p, 0.53, 0.81, 0.85, 1) : 0;
+		const absorb = action === 'block' && p > 0 ? envelope(p, 0, 0.22, 0.31, 1) : 0;
 		const seized = action === 'thrown' ? 1 - thrown : 0;
 		const low = Math.max(
 			downSpecial && king ? envelope(p, 0, 0.13, 0.15, 0.34) : crouch,
@@ -503,8 +569,9 @@ export function createFighter(id: FighterId) {
 		const bounce = (breathCycle * (warrior ? 2.7 : 1.8) + 4 * Math.abs(step)) * bob;
 		const airborneGuard =
 			action === 'jump' && !aerialRecovery ? envelope(p, -0.025, 0.28, 0.61, 1) : 0;
+		const flight = jumping * ease((state.y ?? 1) / 0.55);
 		const leap =
-			jumping * (1 - Math.max(kick, flip, fall)) * (action === 'jump' ? airborneGuard : 1);
+			flight * (1 - Math.max(kick, flip, fall)) * (action === 'jump' ? airborneGuard : 1);
 		const dive = jumping * Math.min(70, (state.y ?? 0.6) * 71) - Math.min(25, (rival?.y ?? 0) * 42);
 		const lead = Math.max(jab || hook ? drive : 0, cast, forge, riposte);
 		const hipX =
@@ -515,10 +582,14 @@ export function createFighter(id: FighterId) {
 			8 * cross +
 			18 * rush -
 			(jab ? 3 : 7) * wind -
-			7 * hurt +
+			7 * hurt -
+			12 * fold -
+			7 * absorb -
+			9 * evade +
 			14 * grab +
 			14 * toss +
-			(18 + 14 * Number(warrior && special) + 9 * Number(round)) * kick +
+			(27 + 5 * Number(warrior && special) - 13 * inside) * kick +
+			13 * chamber * (1 - kick) +
 			19 * flip +
 			13 * sweep +
 			4 * win +
@@ -533,10 +604,15 @@ export function createFighter(id: FighterId) {
 			stance.hips +
 				bounce -
 				(stance.hips - 53) * low -
+				(hero || div ? 7 : 0) * smash -
 				11 * rush -
 				(hook || (smith && forward) || grappling ? 20 : 6) * wind -
 				5 * guard -
 				9 * hurt -
+				7 * fold -
+				6 * absorb -
+				12 * buckle +
+				14 * launch -
 				9 * seized +
 				4 * win +
 				4 * leap -
@@ -562,7 +638,13 @@ export function createFighter(id: FighterId) {
 				0.17 * low -
 				0.62 * kick -
 				(0.56 + skybreak * 0.53) * flip -
-				0.71 * hurt +
+				0.61 * hurt +
+				1.03 * fold +
+				0.29 * buckle -
+				0.23 * launch +
+				0.12 * settle -
+				0.14 * absorb -
+				0.32 * evade +
 				(0.24 - stance.lean) * seized -
 				(jab ? 0.02 : 0.12) * wind -
 				0.25 * win -
@@ -597,6 +679,9 @@ export function createFighter(id: FighterId) {
 				(veilMage || scholar ? -0.49 : 0.18) * lift +
 				0.19 * upper +
 				0.66 * toss +
+				0.32 * stagger -
+				0.13 * fold +
+				0.22 * evade +
 				0.53 * alchemy +
 				0.65 * overhead +
 				0.51 * bloom +
@@ -629,7 +714,10 @@ export function createFighter(id: FighterId) {
 			-0.05 +
 				guard * 0.24 -
 				0.42 * win -
-				0.59 * hurt +
+				0.42 * snap +
+				0.68 * fold -
+				0.21 * launch +
+				0.16 * settle +
 				0.13 * seized -
 				0.34 * lift -
 				0.31 * undertow -
@@ -641,11 +729,13 @@ export function createFighter(id: FighterId) {
 				(king ? 0.57 : 0.1) * fall +
 				0.05 * Math.sin(t * 2) +
 				0.22 * lead -
+				0.56 * stagger +
+				0.25 * (snap - fold) -
 				0.38 * win -
 				0.54 * entry +
 				0.42 * salute +
 				0.39 * Math.sin(Math.PI * spinAngle),
-			-0.3 * lean + 0.1 * fall,
+			-0.3 * lean + 0.1 * fall + 0.18 * stagger,
 			'ZXY'
 		);
 		if (carry) head.quaternion.slerp(previousHead, carry);
@@ -735,7 +825,7 @@ export function createFighter(id: FighterId) {
 		train?.(t, dt, drag + 0.33 * dash, free);
 		locks?.(t, dt, drag + 0.21 * lift, free);
 		windCloth?.(t, free * (0.6 + dash + 0.5 * lead + 0.6 * lift + 0.31 * drag));
-		for (const { s, palm, hand, boot, arm, leg } of limbs) {
+		for (const { s, palm, hand, boot, arm, leg, shin, lastBoot } of limbs) {
 			const near = s === -1;
 			const ankleSwing = walkWeight * Math.max(0, s * walkSign * Math.cos(gait * Math.PI * 0.5));
 			const stepHeight = ankleSwing * ankleSwing * 15;
@@ -758,16 +848,24 @@ export function createFighter(id: FighterId) {
 			leg.aim(win, near ? -25 : 27, 9.9);
 			leg.aim(airborneGuard, near ? -49 : 17, near ? 42 : 65, -s * 21);
 			leg.aim(smash, near ? -58 : 36, 9.9, -s * 28);
+			if (!near) leg.aim(buckle, 42, 35, -27);
 			if (near) {
-				leg.aim(chamber, 8, round ? 80 : 61, round ? 49 : 31);
+				leg.aim(chamber, 8, round ? 68 : 61, round ? 54 : 20);
 				if ((footStrike && crouching) || (water && special) || (warrior && forward)) {
 					// Travel low across the floor, keeping the knee under the hip.
 					leg.aim(wind, -31, 18, 33);
 				}
 				leg.aim(
 					kick,
-					109 + 16 * Number(special) + 7 * Number(round),
-					round ? (spinning ? 130 : 148) : 115 - (special ? 5 : 0.68 * dive),
+					(div ? 104 : 109) +
+						16 * Number(special) +
+						7 * Number(round) -
+						(round || special ? 28 : 19) * inside,
+					round
+						? spinning
+							? 130
+							: 148
+						: (warrior ? 131 : div ? 107 : 115) - (special ? 21 : 0.68 * dive),
 					round ? 53 - 84 * wheel : 13
 				);
 				leg.aim(sweep, forward ? 117 : 101, 15, 18);
@@ -775,7 +873,12 @@ export function createFighter(id: FighterId) {
 				// height. The heel rises past the jaw on follow-through.
 				leg.aim(flip, 113 - 47 * skybreak, 65 + 102 * skybreak, 10);
 			} else {
-				leg.aim(legStrike, hipX - 14 - 28 * jumping + 29 * sweep, 9.9 + 45 * jumping, -12);
+				leg.aim(
+					legStrike,
+					hipX + 5 - 47 * flight + 10 * sweep - 24 * Number(round),
+					9.9 + 45 * flight,
+					-12
+				);
 				leg.aim(upper, 42, 9.9, -17);
 				leg.aim(toss, 62 - 21 * inside, 9.9, -12);
 				if (spinning) leg.aim(wind, 2, 9.9, -6);
@@ -795,29 +898,39 @@ export function createFighter(id: FighterId) {
 			}
 			// Offset the two lead boots in depth, so both feet have a
 			// separate place to plant at point-blank range.
-			if (!near) leg.target.z += (3 + 10 * inside) * facing * (1 - fall) * (1 - jumping);
+			if (!near) leg.target.z += (3 + 10 * inside) * facing * (1 - fall) * (1 - flight);
 			if (carry) leg.target.lerp(leg.previous, carry);
 			leg.pole.set(
-				near ? 0.05 + fall + 0.53 * chamber : 1,
+				near ? 0.38 + fall + 0.2 * chamber - 0.31 * heel : 1,
 				0.28 + heel + 0.46 * chamber,
 				-s * (near ? 1.28 - 0.8 * fall - 0.51 * heel : 0.24 + 0.62 * sweep - 0.5 * inside * facing)
 			);
 			leg.solve(dt);
 			boot.rotation.set(
 				0.04 - leap * 0.34,
-				near
-					? -0.48 + 2.02 * heel + 0.98 * chamber + 0.95 * fall
-					: 1.62 - (round ? 1.98 : 0.94) * legStrike,
-				(near
-					? (round ? -0.05 : -1.25) * kick -
-						(1.29 - skybreak) * flip -
-						0.05 * sweep -
-						0.48 * chamber
-					: 0) -
-					0.14 * ankleSwing -
-					planted * body.rotation.z,
+				near ? 0.16 + 1.38 * sweep + 0.31 * fall : 1.62 - (round ? 1.98 : 0.94) * legStrike,
+				(near ? -0.05 * sweep : 0) - 0.14 * ankleSwing - planted * body.rotation.z,
 				'ZXY'
 			);
+			if (near && (kick || chamber || flip)) {
+				// Follow the shin through chamber, extension and retraction.
+				// Present the heel on a front kick and extend the instep for a roundhouse.
+				boot.quaternion.slerp(shin.quaternion, ease((chamber + kick + flip) / 0.93));
+				boot.rotateX(0.25 * chamber + (round ? 0.72 : -0.2) * kick + 0.13 * flip);
+			}
+			if (!near && (buckle || flight)) {
+				// The trailing foot follows the shin's bend, without its axial
+				// roll which can cross 180 degrees as the knee folds in flight.
+				ankleAxis.subVectors(shin.position, boot.position).normalize();
+				ankleBend
+					.identity()
+					.slerp(
+						ankleGoal.setFromUnitVectors(worldUp, ankleAxis),
+						Math.max(buckle, flight * (1 - fall))
+					);
+				boot.quaternion.premultiply(ankleBend);
+			}
+			if (carry) boot.quaternion.slerp(lastBoot, carry);
 			if (king) {
 				anchor
 					.set(s * 19, 52, 1)
@@ -870,7 +983,13 @@ export function createFighter(id: FighterId) {
 			if (veilMage) arm.aim(salute, near ? 31 : 52, hipY + (near ? 51 : 39));
 			arm.aim(airborneGuard, near ? 16 : 64, hipY + (near ? 55 : 67), -s * 34);
 			arm.aim(dash, near ? 8 : 63, hipY + (near ? 29 : 53));
-			arm.aim(guard, hipX + (near ? 39 : 51), hipY + (near ? 77 : 69), -s * 21);
+			arm.aim(evade, near ? -10 : 13, hipY + (near ? 69 : 28), -s * 32);
+			arm.aim(
+				guard,
+				hipX + (near ? 39 : 51) - 8 * absorb,
+				hipY + (near ? 77 : 69) - 7 * absorb,
+				-s * 21
+			);
 			if (guardMove) {
 				arm.aim(guard, near ? (hero ? 39 : 33) : hero ? 57 : 68, hipY + (near ? 39 : 66));
 			}
@@ -887,12 +1006,15 @@ export function createFighter(id: FighterId) {
 				arm.aim(hook ? wind : 0, 18, hipY + 18, 31);
 				const arc = ease((p - beat + 0.02) / 0.15);
 				arm.aim(upper, 94 - 23 * arc, 161 + 42 * arc, 11);
-				arm.aim(kick, round ? -84 : hipX + 8, hipY + (round ? 14 : 50), 33);
+				if (round) arm.aim(counterSwing, -76, hipY + 22, 33);
+				else if (smith) arm.aim(kick, -42, hipY + 8, 42);
+				else if (caster) arm.aim(kick, -90, hipY + 12, 40);
+				else arm.aim(kick, hipX - 32, hipY + 55, 37);
 				arm.aim(sweep, arm.start.x - 14, arm.start.y - 46, 35);
 				arm.aim(flip, -86, hipY + 13, 35);
 				arm.aim(riposte, 96, hipY + 59, 13);
 			} else {
-				arm.aim(punch, hipX + 42, hipY + 43, -36);
+				arm.aim(punch, hipX + 36, hipY + 58, -31);
 				arm.aim(cross, div ? 102 : 108, 148 - dive - 30 * lowTarget, -10);
 				arm.aim(upper, hipX + 42, hipY + 46, -36);
 				arm.aim(legStrike, hipX + 46, hipY + (sweep ? 35 : 62), -23);
@@ -906,7 +1028,7 @@ export function createFighter(id: FighterId) {
 				arm.aim(cast, near ? 93 - 45 * pull : 63, hipY + (near ? 21 + 48 * pull : 54), -s * 23);
 			} else arm.aim(cast, near ? 101 : 34, hipY + (near ? 51 : 27), -s * 14);
 			arm.aim(rush, near ? 54 : 5, hipY + (near ? 33 : 29));
-			arm.aim(snare, near ? 85 : 65, near ? 15 : 51);
+			arm.aim(snare, near ? 85 : 65, near ? 15 : 62, -s * 26);
 			arm.aim(forge, near ? 86 - 19 * arcUp : 32, hipY + (near ? 22 + 63 * arcUp : 15), -s * 20);
 			arm.aim(breath, near ? 5 : 66, hipY + (near ? 13 : 30));
 
@@ -966,13 +1088,17 @@ export function createFighter(id: FighterId) {
 					arm.aim(wind, near ? 2 : 33, hipY + 107, -s * 17);
 					arm.aim(
 						smash,
-						near ? 61 : 74,
-						smith ? (near ? 21 : 47) : div ? (near ? 17 : 31) : 17,
-						-s * 13
+						near ? 61 : smith ? 90 : 83,
+						smith ? (near ? 21 : 62) : div ? (near ? 17 : 27) : 11,
+						near ? 13 : -42
 					);
 				}
 			}
-			arm.aim(hurt, s * 35, hipY + (near ? 14 : 38));
+			if (fold) arm.aim(fold, near ? 18 : 45, hipY + (near ? 29 : 35), -s * 29);
+			else if (stagger) arm.aim(stagger, near ? -28 : 49, hipY + (near ? 15 : 29), -s * 47);
+			else if (buckle) arm.aim(buckle, near ? 14 : 61, hipY + (near ? 73 : 68), -s * 44);
+			else if (launch) arm.aim(launch, near ? -36 : 39, hipY + 14, -s * 36);
+			else arm.aim(hurt, near ? -29 : 35, hipY + (near ? 14 : 38));
 			arm.aim(seized, near ? 41 : 66, hipY + (near ? 38 : 51), -s * 35);
 			arm.aim(
 				win,
@@ -981,7 +1107,6 @@ export function createFighter(id: FighterId) {
 			);
 			arm.aim(fall, near ? (queen ? 14 : -6) : 0, hipY + (near ? 6 : queen ? 70 : 98), -s * 31);
 			arm.aim(tuck, near ? -4 : 45, hipY + (near ? 18 : 51), -s * 29);
-			if (carry) arm.target.lerp(arm.previous, carry);
 			// Clear the breastplate and face with the wrist before solving
 			// the elbow. Respect the character's shoulder width and head size.
 			const wrist = arm.target;
@@ -990,17 +1115,25 @@ export function createFighter(id: FighterId) {
 			// Passing directly across the shoulder axis makes the elbow reverse
 			// its bend in the middle of a single frame.
 			if (near && (round || sweep || flip)) {
-				const across = ease((55 - Math.abs(wrist.x - arm.start.x)) / 46) * ease(legStrike / 0.45);
-				wrist.y = mix(wrist.y, Math.min(wrist.y, arm.start.y - 37), across);
+				const across =
+					ease((55 - Math.abs(wrist.x - arm.start.x)) / 46) * ease(counterSwing / 0.45);
+				wrist.y = mix(wrist.y, Math.min(wrist.y, arm.start.y - 38), across);
 			}
 			const dy = wrist.y - arm.start.y;
-			const inFront = 1 - Math.max(near ? legStrike : 0, fall, entry * salute, hurt, win);
+			const inFront = 1 - Math.max(near ? counterSwing : 0, fall, entry * salute, hurt, win);
 			const minForward = 27 * inFront * (1 - ease((Math.abs(dy) - 10) / 18));
 			wrist.x = mix(wrist.x, Math.max(wrist.x, arm.start.x + 27), minForward / 27);
+			// A canceled spin leaves a hand behind the shoulder. Apply the
+			// guard limit to the destination only, and return along a low arc.
+			if (carry) {
+				wrist.lerp(arm.previous, carry);
+				const trailing = ease((arm.start.x - arm.previous.x) / 29);
+				wrist.y -= 36 * trailing * Math.sin(Math.PI * carry);
+			}
 			const centerY = Math.max(0, Math.min(54, wrist.y - torso.position.y));
 			const centerX = torso.position.x + centerY * Math.sin(lean);
 			const torsoRadius = (div ? 33 : 30) * build;
-			const headRadius = div ? 32 : 25;
+			const headRadius = div ? 34 : 29;
 			const ribs = Math.sqrt(
 				Math.max(
 					0,
@@ -1019,10 +1152,12 @@ export function createFighter(id: FighterId) {
 			arm.pole.z = 0.38 + 0.24 * guard + 0.23 * extension + (queen ? 0.6 : 0.38) * fall;
 			const sideReach = clamp((arm.start.x - centerX) / 29);
 			const sideBehind = clamp((centerX - arm.start.x) / 22);
-			arm.solve(
-				dt,
-				(26 + 6 * sideBehind - 6 * sideReach) * (1 - 0.26 * extension) * build * (1 - 0.36 * fall)
-			);
+			const sideClearance =
+				(26 + 6 * sideBehind - 6 * sideReach) * (1 - 0.26 * extension) * build * (1 - 0.36 * fall);
+			// On the way up from a ground slam the elbow passes outside
+			// the bent front knee, then tucks back under the shoulder.
+			const elbowRoom = !near && smash ? 49 * ease(smash / 0.52) * ease(p / beat) : 0;
+			arm.solve(armStep, Math.max(sideClearance, elbowRoom));
 			const force = near ? Math.max(punch, upper, riposte) : cross;
 			const roll = near ? 0.47 + force * 0.9 : Math.PI - 0.47 - force * 0.9;
 			hand.rotateY(roll - Math.PI);
@@ -1045,8 +1180,7 @@ export function createFighter(id: FighterId) {
 				palm.rotateZ(s * (king ? 0.18 : 0.33));
 			}
 			if (grasp && near) {
-				grasp(
-					hand,
+				haft = mix(
 					0.38 +
 						0.08 * breathCycle * bob -
 						0.78 * guard +
@@ -1059,8 +1193,10 @@ export function createFighter(id: FighterId) {
 						0.08 * upper -
 						0.35 * win -
 						1.58 * fall,
-					dt
+					previousHaft,
+					carry
 				);
+				grasp(hand, haft, armStep);
 			}
 		}
 	}

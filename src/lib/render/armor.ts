@@ -2,6 +2,7 @@ import type { MeshPhongMaterial } from 'three';
 import { palettes } from './costume';
 import {
 	Sculpt,
+	alloys,
 	band,
 	jewel,
 	ivory,
@@ -40,14 +41,13 @@ const leather = '#3f1f19',
 	ruby = '#b50929',
 	hide = '#6b3623',
 	stitch = '#c48a4c',
-	steel = '#3a344a',
-	steelLit = '#736b85',
+	steelLit = alloys.steelLit,
 	tawny = '#b8885b',
 	cream = '#d4ba9a',
 	spot = '#392922',
 	crimson = '#8e0e27',
 	wine = '#5b0c20',
-	copper = '#b4622a',
+	copper = alloys.copper,
 	russet = '#83391f',
 	teal = '#056b6b',
 	tealDeep = '#034349',
@@ -55,9 +55,9 @@ const leather = '#3f1f19',
 	violetLit = '#5b3aa0',
 	sapphire = '#153c9e',
 	sapphireDeep = '#0c2566',
-	brassOld = '#c4852a';
+	brassOld = alloys.brassOld;
 
-const dragon = ['#4b4964', '#57546f', '#666280'];
+const dragon = [alloys.dragon, alloys.dragonMid, alloys.dragonLit];
 
 const flesh: Record<FighterId, { deep: string; lit: string }> = {
 	rostam: { deep: '#8c4129', lit: '#c67048' },
@@ -794,30 +794,33 @@ function physique(b: Sculpt, color: string, table: Station[], power = 1) {
 }
 
 function neck(b: Sculpt, id: FighterId) {
-	const { skin } = palettes[id],
-		{ deep } = flesh[id];
-	const k = id === 'rostam' ? 1.1 : id === 'gordafarid' ? 0.82 : id === 'zahak' ? 0.98 : 0.92;
-	form(
-		b,
-		skin,
-		[
-			[48, 11.6 * k, 10.2 * k, -1, 0.65],
-			[57, 9.9 * k, 9.5 * k, -0.6, 0.85],
-			[66, 8.2 * k, 8.4 * k, 0.8],
-			[76, 7.8 * k, 8.2 * k, 2, 0.58]
-		],
-		16
-	);
+	const { skin } = palettes[id];
+	const k = id === 'rostam' ? 1.1 : id === 'gordafarid' ? 0.86 : id === 'zahak' ? 0.98 : 0.92;
+	const throat: Station[] = [
+		[50, 11.6, 10.2, -1, 0.58],
+		[57, 10.2, 9.5, -0.6, 0.74],
+		[61, 9.1, 8.8, -0.1, 0.9],
+		[65, 8.3, 8.5, 0.62, 1],
+		[70, 8.1, 8.4, 1.53, 0.8],
+		[76, 7.8, 8.2, 2, 0.5]
+	];
+	// Carve both sternocleidomastoids into one surface. Their insertions
+	// vanish under the collar as the head turns past the shoulder.
+	b.strip(skin, 17, 32, (row, a, p) => {
+		const y = 50 + (26 * row) / 16;
+		const [w, d, z, light] = at(throat, y);
+		const side = Math.min(a, 2 * Math.PI - a);
+		const t = clamp((y - 55) / 17, 0, 1);
+		const tendon =
+			0.91 * Math.sin(t * Math.PI) * Math.exp(-(((side - 0.15 - t * 1.23) / 0.31) ** 2));
+		const larynx =
+			(id === 'gordafarid' ? 0.19 : 0.69) *
+			Math.exp(-((side / 0.22) ** 2) - ((y - 63.5) / 2.3) ** 2);
+		const lift = (tendon + larynx) * k;
+		p.set((w * k + lift) * Math.sin(a), y, z + (d * k + lift) * Math.cos(a));
+		return light * (1 + 0.12 * lift);
+	});
 	for (const s of sides) {
-		b.sweep(
-			skin,
-			[
-				[s * 7.7 * k, 71, -0.6, 2.1 * k],
-				[s * 5.4 * k, 63, 6.7 * k, 2.1 * k],
-				[s * 1.8, 56.5, 8.9 * k, 1.3]
-			],
-			7
-		);
 		// Long trapezius line, covered by each fighter's own cloth or armour.
 		b.sweep(
 			id === 'rostam' ? skin : id === 'zahak' ? '#201d31' : id === 'gordafarid' ? wine : teal,
@@ -829,22 +832,49 @@ function neck(b: Sculpt, id: FighterId) {
 			8
 		);
 	}
-	if (id !== 'gordafarid')
-		b.sweep(
-			deep,
-			[
-				[0, 67, 9.3 * k, 0.3],
-				[0, 63.5, 9.8 * k, 1],
-				[0, 60, 9.4 * k, 0.25]
-			],
-			5
-		);
+}
+
+// A turned neckline folds under the mantle at the shoulder and
+// rises at the nape. A thin binding picks out the lip of the fabric.
+function collar(b: Sculpt, id: FighterId) {
+	const scholar = id === 'ibn-sina';
+	const cloth = scholar
+		? violet
+		: id === 'gordafarid'
+			? palettes.gordafarid.base
+			: id === 'zahak'
+				? crimson
+				: sapphireDeep;
+	const rim = scholar ? ivory : brassOld;
+	const w = id === 'rostam' ? 10.55 : id === 'gordafarid' ? 8.5 : 9.45;
+	const place = (a: number, y: number, r: number): V3 => {
+		const t = (65 - y) / 6,
+			dip = Math.max(0, Math.cos(a)) ** 2;
+		const radius = w + t * t * 3.1 + r;
+		return [
+			radius * Math.sin(a),
+			y - (scholar ? 2.6 : 1.25) * dip - 0.5 * t,
+			0.75 + radius * Math.cos(a)
+		];
+	};
+	b.strip(cloth, 6, 32, (row, a, p) => {
+		const y = 59 + row * 1.25;
+		p.set(...place(a, y, 0.23 * Math.sin(row * 2)));
+		return [0.41, 0.82, 0.56, 0.92, 1.07, 0.89][row];
+	});
+	const piping = (y: number, r: number, color: string) => {
+		const path: Knot[] = [];
+		for (let i = 0; i <= 28; i++) path.push(knot(place((i / 28) * 2 * Math.PI, y, 0.1), r));
+		b.sweep(color, path, 6);
+	};
+	piping(65, 0.36, rim);
+	if (!scholar) piping(62, 0.22, bronze);
 }
 
 function heroTorso(b: Coat, t: Station[]) {
 	const { gem } = palettes.rostam;
 	const chest = front(t);
-	physique(b, steel, t);
+	physique(b, '#302938', t);
 	// Close-linked mail, only where the open pelt reveals it.
 	for (let j = 0; j < 10; j++) {
 		const y = 18 + j * 3.6;
@@ -1555,6 +1585,7 @@ export function torso(id: FighterId) {
 	const b = new Coat(),
 		t = trunks[id];
 	neck(b, id);
+	collar(b, id);
 	if (id === 'rostam') heroTorso(b, t);
 	else if (id === 'zahak') kingTorso(b, t);
 	else if (id === 'gordafarid') wardenTorso(b, t);
@@ -1737,16 +1768,27 @@ export function sash(id: FighterId) {
 
 // ---------------------------------------------------------------- arms
 
-// One contour through the elbow. The deltoid insertion flows into the
-// brachialis, with a higher mass at the back of the arm than at the front.
-// Both bones end in the same sphere (6.45 cm), so a bent elbow has no step.
-function armMuscle(b: Sculpt, skin: string, k: number, core: Station[], upper: boolean) {
-	const low = core[0][0],
-		high = core[core.length - 1][0],
-		steps = upper ? 22 : 16;
-	b.strip(skin, steps + 1, 20, (i, a, p) => {
-		const y = low + ((high - low) * i) / steps;
+// Both parts close on a hemisphere in world space. Account for the
+// fighter's shoulder width and the different longitudinal scale of each
+// segment, so a bent elbow does not split into two offset points.
+function armMuscle(b: Sculpt, id: FighterId, k: number, core: Station[], upper: boolean) {
+	const { skin, build } = palettes[id];
+	const joint = upper ? -35 : 0,
+		cap = 6,
+		radius = k * 6.45;
+	const depth = (radius * (0.9 * build) * 35) / (upper ? 35.5 : 32.5);
+	const steps = upper ? 21 : 17;
+	b.strip(skin, steps + cap + 1, 24, (i, a, p) => {
+		const ring = upper ? i - cap : i;
+		if (upper ? ring <= 0 : ring >= steps) {
+			const angle = ((upper ? ring : ring - steps) * Math.PI) / (2 * cap);
+			const r = radius * Math.cos(angle);
+			p.set(r * Math.sin(a), joint + depth * Math.sin(angle), r * Math.cos(a));
+			return 0.87;
+		}
+		const y = upper ? joint + (45 * ring) / steps : -38 * (1 - ring / steps);
 		const [w, d, z] = at(core, y);
+		const fade = clamp(Math.abs(y - joint) / 6, 0, 1);
 		const lobe = (center: number, spread: number, axis: number, focus: number) =>
 			Math.exp(-(((y - center) / spread) ** 2) + focus * (Math.cos(a - axis) - 1));
 		const mass = upper
@@ -1759,22 +1801,19 @@ function armMuscle(b: Sculpt, skin: string, k: number, core: Station[], upper: b
 			: 1.05 * lobe(-9.5, 7, 1.18 + y * 0.031, 4) +
 				0.75 * lobe(-6.5, 7, -0.95, 3) -
 				0.42 * lobe(-10, 5, 0.09 + y * 0.025, 12);
-		p.set(k * (w + mass) * Math.sin(a), y, k * (z + (d + mass) * Math.cos(a)));
-		return (
-			0.9 + 0.1 * mass + 0.036 * Math.cos(a) - 0.05 * Math.exp(-(((y + (upper ? 35 : 0)) / 6) ** 2))
-		);
+		p.set(k * (w + mass * fade) * Math.sin(a), y, k * (z + (d + mass * fade) * Math.cos(a)));
+		return 0.87 + fade * (0.064 + 0.12 * mass + 0.045 * Math.cos(a));
 	});
 }
 
 export function upperArm(id: FighterId) {
 	const b = new Coat(),
-		{ skin, base } = palettes[id];
+		{ base } = palettes[id];
 	const k = id === 'rostam' ? 1.14 : id === 'gordafarid' ? 0.88 : id === 'zahak' ? 1 : 0.94;
 	if (id === 'ibn-sina') {
 		const sleeve: Station[] = [
-			[-41, 3, 3, 0, 0.55],
-			[-38.5, 6.4, 6.4, 0, 0.7],
-			[-34, 7.8, 7.9, 0, 0.8],
+			[-33, 3, 3, 0, 0.5],
+			[-28, 7.2, 7.4, 0, 0.75],
 			[-26, 8.2, 8.4],
 			[-16, 9, 9.3, 0, 0.92],
 			[-7, 9.9, 10.1],
@@ -1809,9 +1848,6 @@ export function upperArm(id: FighterId) {
 		return b;
 	}
 	const core: Station[] = [
-		[-42, 1.5, 1.5],
-		[-40, 4.5, 4.5],
-		[-38, 5.8, 5.8],
 		[-35, 6.45, 6.45],
 		[-32, 6.45, 6.5],
 		[-29, 6.75, 6.9],
@@ -1827,7 +1863,7 @@ export function upperArm(id: FighterId) {
 		[9, 4.7, 4.7],
 		[10, 1.8, 1.8]
 	];
-	armMuscle(b, skin, k, core, true);
+	armMuscle(b, id, k, core, true);
 	if (id === 'rostam') {
 		// Turn the spotted hide over the shoulder joint so the deltoid stays
 		// covered even when his shoulder protracts in a full cross.
@@ -1928,7 +1964,7 @@ export function upperArm(id: FighterId) {
 
 export function forearm(id: FighterId) {
 	const b = new Sculpt(),
-		{ skin, pants } = palettes[id];
+		{ pants } = palettes[id];
 	const hero = id === 'rostam',
 		king = id === 'zahak',
 		scholar = id === 'ibn-sina';
@@ -1942,12 +1978,9 @@ export function forearm(id: FighterId) {
 		[-8, 7.5, 7.35],
 		[-5, 7.25, 7.15],
 		[-2, 6.7, 6.6],
-		[0, 6.45, 6.45],
-		[3, 5.8, 5.8],
-		[5, 4.5, 4.5],
-		[7, 1.5, 1.5]
+		[0, 6.45, 6.45]
 	];
-	armMuscle(b, skin, k, core, false);
+	armMuscle(b, id, k, core, false);
 	if (scholar) {
 		// The violet robe continues through the elbow and opens at the wrist.
 		const bell = cloth(
@@ -1956,9 +1989,10 @@ export function forearm(id: FighterId) {
 				[-22, 11, 11.2],
 				[-14, 9.2, 9.4],
 				[-5, 8.2, 8.3],
-				[1, 7.4, 7.4],
-				[5, 5.2, 5.2],
-				[7.6, 0.8, 0.8]
+				[0, 7.6, 7.6],
+				[3, 6.9, 6.9],
+				[5.4, 4.8, 4.8],
+				[6.7, 0.8, 0.8]
 			],
 			(a) => -24.6 - 1.8 * Math.cos(a),
 			6,
@@ -2142,7 +2176,9 @@ export function palm(id: FighterId) {
 				[x * 1.27, 14 - drop * 0.4, 0.2 + bend * 0.6, 1.35],
 				[x * 1.38, 16 - drop * 0.7, 0.4 + bend * 1.4, 1.55],
 				[x * 1.48, 18 - drop, 0.7 + bend * 2.9, 1.15],
-				knot(tip, 0.95)
+				knot(tip, 0.92),
+				[tip[0] + x * 0.018, tip[1] + (claw ? 0.14 : 0.64), tip[2] + (claw ? 0.68 : 0.29), 0.55],
+				[tip[0] + x * 0.019, tip[1] + (claw ? 0.16 : 0.82), tip[2] + (claw ? 0.86 : 0.36), 0.12]
 			],
 			7
 		);
@@ -2157,7 +2193,9 @@ export function palm(id: FighterId) {
 			[-6.8, 5, 1.6, 2.5],
 			[-8.4, 8.4, 2.4, 1.7],
 			[-10.4, 10.8, claw ? 4.2 : 3, 1.6],
-			[-10.8, 13, claw ? 6 : 3.8, 0.9]
+			[-10.8, 13, claw ? 6 : 3.8, 0.9],
+			[-10.85, 13.55, claw ? 6.6 : 4, 0.62],
+			[-10.85, 13.85, claw ? 6.8 : 4.1, 0.14]
 		],
 		8
 	);
@@ -2165,14 +2203,20 @@ export function palm(id: FighterId) {
 	b.sweep(
 		deep,
 		[
-			[-3.6, 2, 3.6, 0.15],
-			[-2.4, 6, 3.2, 0.45],
-			[1, 8.6, 2.7, 0.45],
-			[5, 9, 2.2, 0.1]
+			[-3.6, 2, 3.1, 0.06],
+			[-2.5, 5.2, 2.71, 0.11],
+			[-1.13, 7.4, 2.62, 0.13],
+			[1, 8.3, 2.6, 0.11],
+			[4, 9.2, 2.04, 0.04]
 		],
 		4
 	);
 	band(b, -1.6, 5.2, 4.3, 1.5, id === 'zahak' ? gold : leather);
+	b.oval(skin, [-3.2, 3.9, 1.85], 2.1, 4.15, 1.74, 0.48, 10);
+	if (claw) {
+		band(b, 12, 1.89, 1.89, 0.8, gold, 0.15, 1.75);
+		b.oval('#78bf4a', [1.75, 12, -1.66], 0.61, 0.73, 0.42, 0, 7);
+	}
 	return b;
 }
 

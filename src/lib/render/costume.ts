@@ -19,7 +19,7 @@ export const palettes = {
 		build: 1.24
 	},
 	anahita: {
-		skin: '#d7895d',
+		skin: '#dc9a72',
 		base: '#c8dee1',
 		trim: '#0d7793',
 		pants: '#e7e2dc',
@@ -27,7 +27,7 @@ export const palettes = {
 		build: 0.89
 	},
 	sudabeh: {
-		skin: '#d7895d',
+		skin: '#dc9a72',
 		base: '#164b37',
 		trim: '#b01d25',
 		pants: '#2c1027',

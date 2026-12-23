@@ -301,3 +301,98 @@ test.each(ids)('%s sweeps the rear hand below the shoulder without a one-frame r
 		actor.dispose();
 	}
 });
+
+test.each(ids)('%s presents the heel and clears the knee when the leg chambers', (id) => {
+	const actor = createFighter(id);
+	const boot = actor.root.getObjectByName('rear boot')!;
+	const shin = actor.root.getObjectByName('rear shin')!;
+	const elbow = actor.root.getObjectByName('rear forearm')!;
+	const wrist = actor.root.getObjectByName('rear fist')!;
+	const forward = new Vector3(0, 0, 1);
+	try {
+		for (const action of ['kick', 'roundhouse'] as const) {
+			const move = basics[action];
+			const duration = move.startup + move.active + move.recovery;
+			let clearance = Infinity;
+			for (let frame = -4; frame < duration; frame++) {
+				actor.pose(
+					{
+						...rest,
+						x: 0,
+						action: frame < 0 ? 'idle' : action,
+						time: (frame + 4) / 60,
+						progress: Math.max(0, frame / duration)
+					},
+					1,
+					{ ...rest, facing: -1, x: 1.2, y: 0 }
+				);
+				clearance = Math.min(
+					clearance,
+					shin.position.distanceTo(elbow.position),
+					shin.position.distanceTo(wrist.position)
+				);
+				if (frame === move.startup && action === 'kick') {
+					expect(forward.clone().applyQuaternion(boot.quaternion).y).toBeGreaterThan(0.4);
+					expect(new Vector3(0, -1, 0).applyQuaternion(boot.quaternion).x).toBeGreaterThan(0.55);
+				}
+			}
+			expect(clearance).toBeGreaterThan(20);
+		}
+	} finally {
+		actor.dispose();
+	}
+});
+
+test('canceling a roundhouse into a river step preserves both the wrist arc and planted boot', () => {
+	const actor = createFighter('anahita');
+	const match = createMatch('anahita', 'rostam');
+	match.phase = 'fight';
+	const [fighter, rival] = match.fighters;
+	fighter.x = -0.61;
+	rival.x = 0.61;
+	const joints = ['rear forearm', 'rear fist', 'lead boot', 'rear boot'].map((name) => {
+		const mesh = actor.root.getObjectByName(name)!;
+		return { mesh, previous: mesh.quaternion.clone() };
+	});
+	let maxTurn = 0;
+	let canceled = false;
+	try {
+		for (let i = -3; i < 40; i++) {
+			const control = neutral();
+			if (i === 0) control.right = control.kick = true;
+			if (!canceled && fighter.timing) control.special = true;
+			step(match, [control, neutral()]);
+			actor.pose(fighter, 1, rival);
+			if (fighter.action === 'special') canceled = true;
+			for (const { mesh, previous } of joints) {
+				if (i >= 0) maxTurn = Math.max(maxTurn, previous.angleTo(mesh.quaternion));
+				previous.copy(mesh.quaternion);
+			}
+		}
+		expect(canceled).toBe(true);
+		expect(maxTurn).toBeLessThan(Math.PI * 0.4);
+	} finally {
+		actor.dispose();
+	}
+});
+
+test('body blows fold the torso while sweeps buckle the knee and rising blows lift the chin', () => {
+	const actor = createFighter('zahak');
+	const head = actor.root.getObjectByName('head')!;
+	const front = actor.root.getObjectByName('lead boot')!;
+	const sample = (reaction: Pose['reaction']) => {
+		actor.pose({ ...rest, action: 'hit', reaction, time: 1, progress: 0.3 });
+		return { head: head.position.clone(), ankle: front.position.y };
+	};
+	try {
+		const body = sample('body'),
+			high = sample('high'),
+			rising = sample('rising'),
+			sweep = sample('sweep');
+		expect(body.head.x - high.head.x).toBeGreaterThan(35);
+		expect(rising.head.y - body.head.y).toBeGreaterThan(15);
+		expect(sweep.ankle - high.ankle).toBeGreaterThan(20);
+	} finally {
+		actor.dispose();
+	}
+});

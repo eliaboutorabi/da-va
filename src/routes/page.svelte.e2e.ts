@@ -254,3 +254,26 @@ test('rival dialogue follows the entrance and a down-special can be recognised o
 		await expect(page.locator('.side' + side + ' .cue')).toHaveText(move);
 	}
 });
+
+test('voice gallery plays local Persian recordings and interrupts a playlist on close', async ({
+	page
+}) => {
+	await page.goto('/?voices=1');
+	const gallery = page.getByRole('dialog', { name: 'صدای مبارزان' });
+	await expect(gallery).toBeVisible();
+	await expect(gallery.locator('.voice-row button')).toHaveCount(24);
+	const clip = page.waitForResponse((r) => r.url().endsWith('/audio/fa/rostam/intro.mp3'));
+	await gallery.getByText('پخش همه').click();
+	expect((await clip).ok()).toBe(true);
+	await expect(gallery.locator('.line-display')).toContainText('ایران');
+	const stream = page.waitForResponse((r) => r.url().endsWith('/audio/fa/anahita/super.mp3'));
+	await gallery.getByRole('button', { name: 'نهایی آناهیتا' }).click();
+	expect((await stream).ok()).toBe(true);
+	await expect(gallery.locator('.line-display')).toContainText('خروش');
+	await expect(gallery.locator('button[aria-pressed=true]')).toHaveCount(1);
+	await page.keyboard.press('Escape');
+	await expect(gallery).toBeHidden();
+	await page.locator('.hear').click();
+	await expect(gallery.locator('button[aria-pressed=true]')).toHaveCount(0);
+	await expect(gallery.getByText('پخش همه')).toBeVisible();
+});

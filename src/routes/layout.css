@@ -1779,3 +1779,128 @@ dialog h3 {
 		display: none;
 	}
 }
+
+.utilities .hear {
+	width: auto;
+	aspect-ratio: auto;
+	padding-inline: 0.84em;
+	height: 2.3em;
+	border-radius: 1.5em;
+}
+.gallery {
+	width: min(94vw, 750px);
+	padding: 1.5em;
+}
+.cast-title,
+.voice-row > div {
+	display: flex;
+	align-items: center;
+	gap: 0.65em;
+}
+.cast-title {
+	margin-right: 2.7em;
+	justify-content: space-between;
+}
+.cast-title h2 {
+	font-size: 2em;
+	margin: 0;
+}
+.listen-all,
+.voice-row button {
+	color: var(--gold);
+	border: 1px solid #b69b6940;
+	min-height: 2.65em;
+	background: #080e20a1;
+	border-radius: 0.25em;
+}
+.listen-all {
+	border-color: #f3c67d;
+	padding: 0.24em 1em;
+}
+.gallery svg {
+	width: 1em;
+	height: 1em;
+}
+.gallery .close {
+	font-size: 1.3em;
+}
+.line-display {
+	padding: 0.72em 0;
+	color: #e0ebfd;
+	line-height: 1.65;
+}
+.voice-row {
+	display: grid;
+	grid-template-columns: 1.6fr repeat(4, 1fr);
+	align-items: center;
+	gap: 0.48em;
+	padding: 0.5em 0;
+	border-top: 1px solid #b69b693d;
+}
+.voice-row img {
+	width: 2.82em;
+	height: 2.82em;
+	border: 1px solid #ab8f5a;
+	object-fit: cover;
+	border-radius: 50%;
+}
+.voice-row button {
+	font-size: 0.91em;
+}
+.voice-row button:hover,
+.listen-all:hover,
+.voice-row button[aria-pressed='true'] {
+	background: var(--gold);
+	color: var(--ink);
+}
+@media (max-width: 620px) {
+	.utilities .hear {
+		width: 2.6em;
+		height: 2.6em;
+		padding: 0;
+	}
+	.hear span,
+	.voice-row button svg,
+	.voice-row img {
+		display: none;
+	}
+	.gallery {
+		padding: 1em 0.78em;
+	}
+	.cast-title h2 {
+		font-size: 1.57em;
+	}
+	.gallery .close {
+		top: 1em;
+		right: 0.7em;
+	}
+	.line-display {
+		font-size: 0.92em;
+	}
+	.voice-row {
+		gap: 0.22em;
+		grid-template-columns: 1.34fr 1fr 1.2fr 1fr 1fr;
+	}
+	.voice-row > div {
+		font-size: 0.85em;
+	}
+	.voice-row button {
+		font-size: 0.82em;
+		min-height: 3.6em;
+	}
+}
+@media (max-width: 620px) {
+	.cast-title h2 {
+		font-size: clamp(17px, 5.4vw, 22px);
+		white-space: nowrap;
+	}
+	.gallery .listen-all {
+		font-size: 0.82em;
+		min-width: 0;
+		padding: 0.3em 0.6em;
+		white-space: nowrap;
+	}
+	.gallery .close {
+		top: 0.76em;
+	}
+}
