@@ -3,47 +3,67 @@ import { Sculpt, ink, ivory, gold, bronze, sides } from './sculpt';
 
 export function cape(color: string, length: number, width: number) {
 	const b = new Sculpt();
-	b.loft(
-		color,
-		[
-			[-length, width, 7, 0, -21, 0.65],
-			[-length * 0.73, width * 0.92, 8, 0, -18, 0.82],
-			[-length * 0.42, width * 0.75, 8, 0, -16],
-			[-length * 0.24, width * 0.68, 8, 0, -12],
-			[0, width * 0.62, 6, 0, -2]
-		],
-		24
-	);
-	for (const s of sides) {
-		for (let j = 0; j < 3; j++) {
-			const r = (j + 1) * 0.29;
-			b.sweep(
-				color,
-				[
-					[s * r * width * 0.42, -3, -4, 3],
-					[s * r * width * 0.76, -length * 0.43, -18, 5],
-					[s * r * width, -length * 0.8, -21, 6],
-					[s * r * width * 0.98, -length + 1, -21, 6]
-				],
-				10,
-				0.25
-			);
+	// Each ring is a folded sheet with a narrow return around its outside.
+	// The far hem curls higher than the weight-bearing fold at the shoulder.
+	const levels = 40;
+	const folds = 48;
+	function sheet(row: number, angle: number, point: Vector3, raised = 0) {
+		const v = 1 - row / levels,
+			u = Math.sin(angle);
+		const q = u * 8.7 + v * 2.2;
+		const wave = Math.cos(q) + 0.32 * Math.sin(2.6 * q);
+		const flare = 0.42 + 0.7 * v;
+		const w = width * flare;
+		const x = w * u;
+		const y = -length * v * (1 - 0.25 * u * u) + v * v * (5 * wave + 9 * u);
+		const z =
+			-3 -
+			12 * Math.sin(v * 1.8) -
+			length * 0.4 * v * v +
+			wave * (3 + 5 * v) +
+			(raised + 1.3) * Math.cos(angle);
+		point.set(x, y, z);
+		return (0.91 - 0.23 * v) * (0.82 + 0.31 * wave);
+	}
+	b.strip(color, levels + 1, folds, sheet, false);
+	for (const [start, end, ink] of [
+		[0, 1, gold],
+		[1, 4, '#521331'],
+		[4, 4.4, bronze],
+		[5, 5.6, gold]
+	] as const) {
+		b.strip(
+			ink,
+			2,
+			folds,
+			(row, a, p) => sheet(row ? end : start, a, p, 0.52) * (row ? 1.15 : 0.75),
+			false
+		);
+	}
+	const pt = new Vector3();
+	for (const side of sides) {
+		// Thin piping on the selvage and repeating small gilt lozenges on the hem.
+		const seam: [number, number, number, number][] = [];
+		for (let i = 0; i <= levels; i += 2) {
+			sheet(i, (side * Math.PI) / 2, pt);
+			seam.push([pt.x, pt.y, pt.z, 0.9]);
 		}
-		for (const i of [0, 4]) {
-			b.sweep(i ? bronze : gold, [
-				[s * (width * 0.54 - i), 0, -2, 1.2],
-				[s * (width * 0.72 - i), -0.4 * length, -14, 1.2],
-				[s * (width * 0.9 - i), -length * 0.73, -16, 1.4],
-				[s * (width - i), -length, -21, 1.6]
-			]);
+		b.sweep(gold, seam, 6);
+		for (let j = 0; j < 12; j++) {
+			const stitch: [number, number, number, number][] = [];
+			for (const [k, h] of [
+				[0, 2.5],
+				[1, 3.8],
+				[2, 2.5],
+				[1, 1.2],
+				[0, 2.5]
+			]) {
+				sheet(h, ((side < 0 ? -12 : 12) * Math.PI) / 24 + ((j * 2 + k) * Math.PI) / 24, pt, 1.05);
+				stitch.push([pt.x, pt.y, pt.z, 0.62]);
+			}
+			b.sweep(gold, stitch, 5);
 		}
 	}
-	for (const y of [length, length - 7])
-		b.loft(gold, [
-			[-y - 1, width + 1, 8, 0, -21, 0.65],
-			[-y, width + 1, 8, 0, -21, 1.2],
-			[-y + 1, width, 8, 0, -21]
-		]);
 	return b;
 }
 
@@ -125,28 +145,79 @@ export function braid() {
 
 export function serpentHead() {
 	const b = new Sculpt();
-	b.oval('#31324a', [0, 0, 0], 8, 6, 7);
-	b.oval('#1c1c31', [6, 0.1, 0], 10, 4, 6.5);
-	b.oval('#8b1439', [6, -1.7, 0], 9.9, 2.8, 5.75);
-	b.sweep('#e8a64b', [
-		[0, -2, 0, 4.8],
-		[4, -6, 0, 4.2],
-		[14, -10, 0, 1.4]
+	// Viper with a heavy brow, a deep split jaw, recurved fangs and a forked tongue.
+	b.sweep(
+		'#242039',
+		[
+			[-8, -1, 0, 4.4],
+			[-2, 0, 0, 6.5],
+			[4, 1, 0, 6.1],
+			[11, 1.4, 0, 4.1],
+			[16, 1.8, 0, 2.9]
+		],
+		14,
+		0.1
+	);
+	b.oval('#571326', [6, -2.2, 0], 9.5, 3.2, 5.7);
+	b.sweep('#ae2b36', [
+		[0, -1, 0, 4.5],
+		[3, -4, 0, 3.8],
+		[9, -6, 0, 2.5],
+		[14, -7, 0, 1.5]
 	]);
-	b.sweep('#ea3050', [
-		[2, -4, 0, 2],
-		[7, -6, 0, 1.4],
-		[16, -8, 0, 0.7],
-		[21, -9, 0, 0.1]
+	b.sweep('#b26c2a', [
+		[-4, -2, 0, 4.5],
+		[0, -4, 0, 4.4],
+		[6, -7, 0, 3.6],
+		[14, -8, 0, 1.5]
+	]);
+	b.sweep('#ed2855', [
+		[4, -5, 0, 1.1],
+		[13, -6, 0, 0.8],
+		[18, -6, 0, 0.55]
 	]);
 	for (const s of sides) {
-		b.oval(ink, [5, 1, s * 6], 3.5, 2.5, 1, 0.44);
-		b.oval('#e5ff33', [5, 1, s * 6.6], 2.5, 1.55, 1, 0.44);
-		b.oval(ink, [5, 1, s * 7.3], 0.5, 1.7, 0.6);
-		b.sweep(ivory, [
-			[12, -2, s * 4, 1.2],
-			[11, -7, s * 4, 0.14]
+		b.sweep(
+			'#e12f4c',
+			[
+				[17, -6, 0, 0.56],
+				[20, -6.5, s, 0.36],
+				[22, -8, 2 * s, 0.05]
+			],
+			5
+		);
+		b.sweep('#644138', [
+			[-6, 1, s * 4, 2.3],
+			[-2, 2, s * 5, 2.6],
+			[5, 3, s * 4, 1.9],
+			[14, 2, s * 2.5, 1.2]
 		]);
+		b.oval(ink, [5.2, 1.5, s * 5.4], 3.4, 2, 0.9, 0.3);
+		b.oval('#f3c919', [5.4, 1.5, s * 6.1], 1.85, 1.12, 0.64, 0.24);
+		b.oval(ink, [5.6, 1.5, s * 6.65], 0.38, 1.27, 0.39);
+		b.sweep('#242035', [
+			[-6, 7, s * 6, 0.16],
+			[0, 5, s * 4.8, 2.5],
+			[5, 3.4, s * 5.3, 1.5],
+			[10, 2.5, s * 4, 0.44]
+		]);
+		b.oval(ink, [14.7, 2.6, s * 2.5], 1.18, 0.64, 0.66, 0.42);
+		b.sweep(ivory, [
+			[13, -0.5, s * 2.8, 1.28],
+			[13, -3.1, s * 3, 0.88],
+			[11.8, -6, s * 3.4, 0.11]
+		]);
+		for (let j = 0; j < 4; j++) {
+			const x = 5.7 + j * 1.6;
+			b.sweep(
+				ivory,
+				[
+					[x, -1, s * (5.3 - j * 0.45), 0.65],
+					[x - 0.5, -3.4, s * (5.3 - j * 0.45), 0.05]
+				],
+				5
+			);
+		}
 	}
 	return b;
 }
@@ -155,8 +226,8 @@ export function serpentHead() {
 // depth plane so the head, teeth and body read clearly even in a lunge.
 export function serpent(attach: (shape: Sculpt) => Mesh, side: number) {
 	const tube = new Sculpt(),
-		length = 22,
-		samples = 10;
+		length = 48,
+		samples = 16;
 	const path: [number, number, number, number][] = [];
 	for (let j = 0; j <= length; j++) path.push([j * 4, 0, 0, 5]);
 	tube.sweep(ink, path, samples);
@@ -166,14 +237,21 @@ export function serpent(attach: (shape: Sculpt) => Mesh, side: number) {
 	const c = new Color();
 	for (let i = 0; i < position.count; i++) {
 		const k = i % samples;
+		const row = Math.floor(i / samples);
+		const belly = Math.abs(k - samples / 2);
+		const fleck = (row + (k % 2) * 2) % 4;
 		const shade =
-			k === 5
-				? gold
-				: k === 6 || k === 4
-					? bronze
-					: Math.floor(i / samples) % 2
-						? '#222437'
-						: '#343349';
+			belly <= 2
+				? row % 2
+					? '#cc782c'
+					: '#8d4024'
+				: belly === 3
+					? '#462632'
+					: fleck === 1
+						? '#514658'
+						: fleck === 0
+							? '#27243a'
+							: '#161429';
 		c.set(shade);
 		color.setXYZ(i, c.r, c.g, c.b);
 	}
@@ -191,9 +269,9 @@ export function serpent(attach: (shape: Sculpt) => Mesh, side: number) {
 		const extend = near ? 0 : attack;
 		const idle = (near ? 1 : 0.55) * Math.sin(t * 3 + side);
 		const depth = near ? 10 : -13;
-		const dx = (near ? -37 : 36) + idle * 4 + 143 * extend + side * 14 * lift + low * 53;
-		const dy = (near ? 33 : 38) + idle * 6 - 50 * extend - 84 * low + 19 * lift;
-		const bow = near ? -69 : 34;
+		const dx = (near ? -46 : 36) + idle * 4 + 125 * extend + side * 14 * lift + low * 53;
+		const dy = (near ? 51 : 47) + idle * 6 - 64 * extend - 84 * low + 19 * lift;
+		const bow = near ? -86 : 34;
 		const cx1 = bow * (1 - extend) + 37 * extend;
 		const cx2 = dx - 26;
 		const cy1 = -2 + 2 * idle;

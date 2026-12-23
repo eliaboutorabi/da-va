@@ -1,7 +1,10 @@
-import { Group, Mesh, MeshPhongMaterial, Vector3 } from 'three';
+import { Group, Mesh, Vector3 } from 'three';
 import type { FighterId, Pose } from '../game/types';
+import { fighterMaterial } from './material';
 import * as details from './regalia';
-import * as art from './costume';
+import * as art from './armor';
+import { head as sculptHead } from './heads';
+import { palettes } from './costume';
 import { Sculpt, sides } from './sculpt';
 
 const down = new Vector3(0, -1, 0);
@@ -54,34 +57,19 @@ function limb(a: Mesh, b: Mesh, end: Mesh, length: number) {
 // Physical proportions and resting guards vary while the IK skeleton and
 // timing stay common. Hands are [forward offset, height above hips] in cm.
 const stances = {
-	rostam: { hips: 82, stride: 53, lean: 0.24, twist: 0.58, near: [27, 35], far: [61, 55] },
-	zahak: { hips: 92, stride: 39, lean: 0.19, twist: 0.9, near: [21, 31], far: [55, 39] },
-	gordafarid: { hips: 87, stride: 45, lean: 0.14, twist: 0.66, near: [22, 47], far: [56, 57] },
-	'ibn-sina': { hips: 92, stride: 39, lean: 0.08, twist: 0.65, near: [21, 28], far: [63, 49] }
+	rostam: { hips: 81, stride: 61, lean: 0.29, twist: 0.46, near: [-7, 28], far: [61, 81] },
+	zahak: { hips: 88, stride: 52, lean: 0.44, twist: 0.86, near: [-48, 36], far: [85, 48] },
+	gordafarid: { hips: 88, stride: 52, lean: 0.23, twist: 0.81, near: [20, 58], far: [72, 46] },
+	'ibn-sina': { hips: 94, stride: 44, lean: 0.15, twist: 0.73, near: [14, 22], far: [70, 59] }
 } as const;
 
 export function createFighter(id: FighterId) {
 	const stance = stances[id];
 	const root = new Group();
-	const material = new MeshPhongMaterial({ vertexColors: true, specular: 0x222027, shininess: 22 });
-	// A soft edge light and two-tone underside keep silhouettes legible even
-	// against a sunlit arena. Cost is independent of the number of accessories.
-	material.onBeforeCompile = (shader) => {
-		shader.fragmentShader = shader.fragmentShader.replace(
-			'#include <opaque_fragment>',
-			`
-      float facing = clamp(dot(normal, normalize(vViewPosition)),0.,1.);
-      float edge = pow(1.-facing,3.);
-      float key = smoothstep(-.26,.42,normal.y+.26*normal.x);
-      outgoingLight *= mix(vec3(.51,.53,.74), vec3(1.23,1.15,1.1),key);
-      outgoingLight += edge*mix(vec3(.043,.039,.074),vec3(.75,.40,.18),key);
-      #include <opaque_fragment>
-   `
-		);
-	};
+	const material = fighterMaterial();
 	const body = new Group();
 	root.add(body);
-	const build = art.palettes[id].build;
+	const build = palettes[id].build;
 	const parts: Mesh[] = [];
 	function part(shape: Sculpt) {
 		const mesh = shape.mesh(material);
@@ -90,9 +78,10 @@ export function createFighter(id: FighterId) {
 		return mesh;
 	}
 	const torso = part(art.torso(id)),
-		head = part(art.head(id)),
+		head = part(sculptHead(id)),
 		sash = part(art.sash(id));
 	torso.scale.set(build, 1, build);
+	head.scale.setScalar(id === 'rostam' ? 0.94 : 0.89);
 	const limbs = sides.map((s) => {
 		const hand = part(art.fist(id)),
 			upper = part(art.upperArm(id)),
@@ -119,7 +108,7 @@ export function createFighter(id: FighterId) {
 		scholar = id === 'ibn-sina';
 	const veil = warrior ? part(details.braid()) : scholar ? part(details.turban()) : null;
 	const cloak = king
-		? part(details.cape('#a40828', 116, 43))
+		? part(details.cape('#b20e27', 115, 62))
 		: scholar
 			? part(details.cape('#027676', 52, 27))
 			: null;
@@ -174,6 +163,7 @@ export function createFighter(id: FighterId) {
 		const leap = jumping * (1 - Math.max(kick, flip));
 		const lead = Math.max(punch, cast);
 		const hipX =
+			2.2 * Math.sin(t * 2.5) * (1 - Math.max(strike, fall)) +
 			5 * lead +
 			17 * rush -
 			5 * wind -
@@ -185,7 +175,7 @@ export function createFighter(id: FighterId) {
 		const hipY =
 			stance.hips +
 			bounce -
-			39 * low -
+			(hero ? 29 : 39) * low -
 			8 * rush -
 			5 * wind -
 			5 * guard -
@@ -213,7 +203,8 @@ export function createFighter(id: FighterId) {
 				(1.56 - stance.twist) * punch +
 				0.91 * rush +
 				0.27 * cast +
-				0.17 * step -
+				0.17 * step +
+				0.075 * Math.sin(t * 2.1) * (1 - Math.max(punch, kick)) -
 				0.45 * wind -
 				0.24 * win -
 				0.53 * kick -
@@ -225,15 +216,15 @@ export function createFighter(id: FighterId) {
 		body.rotation.z = 1.55 * fall;
 		body.position.set(
 			(hipY - 14) * fall,
-			(king ? 26 : 22) * fall + 29 * Math.sin(fall * Math.PI),
+			(king ? 26 : scholar ? 23 : warrior ? 21 : 24) * fall + 29 * Math.sin(fall * Math.PI),
 			0
 		);
 		torso.position.set(hipX, hipY, 0);
 		torso.rotation.set(0, twist, -lean, 'ZXY');
 		head.position.set(0, 80, 3).applyQuaternion(torso.quaternion).add(torso.position);
 		head.rotation.set(
-			0.05 + guard * 0.27 - 0.48 * win - 0.66 * hurt - 0.38 * lift,
-			0.84 + 0.045 * Math.sin(t * 2) + 0.24 * lead - 0.46 * win,
+			-0.05 + guard * 0.27 - 0.48 * win - 0.66 * hurt - 0.38 * lift,
+			1.07 - (king ? 0.57 : 0.1) * fall + 0.041 * Math.sin(t * 2) + 0.24 * lead - 0.46 * win,
 			-0.28 * lean + 0.1 * fall,
 			'ZXY'
 		);
@@ -267,16 +258,18 @@ export function createFighter(id: FighterId) {
 				.set(0, king ? 51 : 6, -10)
 				.applyQuaternion(torso.quaternion)
 				.add(torso.position);
+			if (king) {
+				cloak.position.x += 10 * fall;
+				cloak.scale.x = 1 - 0.55 * fall;
+			}
 			cloak.rotation.set(
 				0,
-				1.15,
-				-0.19 -
-					0.12 * Math.sin(t * 3) -
-					0.57 * low -
-					0.39 * lead -
-					0.33 * step -
-					0.7 * rush +
-					0.55 * fall,
+				king ? 0.54 + 0.32 * fall : 1.15,
+				mix(
+					-0.27 - 0.12 * Math.sin(t * 3) - 0.57 * low - 0.39 * lead - 0.33 * step - 0.7 * rush,
+					king ? 0.56 : 0.68,
+					fall
+				),
 				'ZXY'
 			);
 		}
@@ -315,7 +308,7 @@ export function createFighter(id: FighterId) {
 			leg.solve();
 			boot.rotation.set(
 				0.04 - leap * 0.34,
-				near ? 0.38 + 1.17 * knee + 0.77 * fall : 1.45,
+				near ? 0.13 + 1.42 * knee + 0.77 * fall : 1.45,
 				(near ? -1.18 * kick - 0.6 * flip - 0.07 * sweep : 0) - 0.15 * ankleSwing,
 				'ZXY'
 			);
@@ -333,7 +326,7 @@ export function createFighter(id: FighterId) {
 			const guardPosition = near ? stance.near : stance.far;
 			let hx = hipX + guardPosition[0] + 3 * Math.sin(t * 4 + s);
 			let hy = hipY + guardPosition[1] + bounce + 2 * s * Math.sin(t * 3);
-			let hz = -s * (near ? 30 : 15) * build;
+			let hz = -s * (near ? (king ? 45 : 30) : 15) * build;
 			hx = mix(hx, hipX + (near ? 34 : 43), guard);
 			hy = mix(hy, hipY + (near ? 77 : 68), guard);
 			if (special && (scholar || hero)) {
@@ -373,7 +366,7 @@ export function createFighter(id: FighterId) {
 			// Hold wrists clear of the face while balancing on a single leg.
 			if (!near) hy += kick * 4;
 			arm.target.set(hx, hy, hz);
-			arm.pole.set(-0.8 + 1.1 * fall, -1.2 + fall, -s * (0.75 + fall));
+			arm.pole.set((king && near ? 0.55 : -0.8) + 1.1 * fall, -1.2 + fall, -s * (0.75 + fall));
 			arm.solve();
 			hand.rotateY(0.8 * s);
 			if (palm) {
@@ -384,7 +377,7 @@ export function createFighter(id: FighterId) {
 				palm.rotation.set(
 					0.25 * s,
 					0.47,
-					king ? (near ? -1.02 : -0.83) : near ? -1.1 + 0.78 * guard : -0.26,
+					king ? (near ? 1.16 : -1.28) : near ? -1.1 + 0.78 * guard : -0.26,
 					'ZXY'
 				);
 			}

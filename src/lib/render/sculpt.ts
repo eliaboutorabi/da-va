@@ -18,11 +18,12 @@ export class Sculpt {
 	private points: number[] = [];
 	private index: number[] = [];
 	private colors: number[] = [];
-	private strip(
+	strip(
 		ink: string,
 		count: number,
 		n: number,
-		sample: (row: number, a: number, p: Vector3) => number
+		sample: (row: number, a: number, p: Vector3) => number,
+		capped = true
 	) {
 		const start = this.points.length / 3;
 		const c = new Color(ink),
@@ -37,6 +38,7 @@ export class Sculpt {
 				if (row > 0) this.index.push(a - n, b - n, b, b, a, a - n);
 			}
 		}
+		if (!capped) return this;
 		// Duplicate cap vertices for sharp edges.
 		for (const end of [false, true]) {
 			const k = start + (end ? count - 1 : 0) * n;
