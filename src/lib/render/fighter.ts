@@ -159,7 +159,7 @@ function limb(a: Mesh, b: Mesh, end: Mesh, side: number, arm: boolean, div: bool
 
 // The hammer shaft exits Kaveh's fist toward the thumb. Keep it inside
 // the curled fingers and share steep angles between the wrist and haft.
-function grip(weapon: Mesh) {
+function grip(weapon: Mesh, palmDepth = 3) {
 	const shaft = new Vector3(),
 		forearm = new Vector3(),
 		tangent = new Vector3();
@@ -205,7 +205,7 @@ function grip(weapon: Mesh) {
 		y.crossVectors(z, x);
 		hand.quaternion.setFromRotationMatrix(basis.makeBasis(x, y, z));
 		weapon.position
-			.set(0, -7, 3)
+			.set(0, -7, palmDepth)
 			.multiplyScalar(Math.min(hand.scale.y, 1.2))
 			.applyQuaternion(hand.quaternion)
 			.add(hand.position);
@@ -292,8 +292,8 @@ const stances = {
 		stride: 59,
 		lean: 0.27,
 		twist: 0.51,
-		near: [14, 39, 33],
-		far: [62, 68, 20],
+		near: [14, 32, 36],
+		far: [66, 54, 26],
 		tempo: 4.2
 	},
 	zahak: {
@@ -361,7 +361,9 @@ const stances = {
 	}
 } as const;
 
-export function createFighter(id: FighterId) {
+export type Costume = (root: Group) => { sync(): void; dispose(): void };
+
+export function createFighter(id: FighterId, costume?: Costume) {
 	const stance = stances[id];
 	const ceremony = salutations[id];
 	let wonAt = -Infinity;
@@ -401,9 +403,20 @@ export function createFighter(id: FighterId) {
 		veilMage = id === 'sudabeh';
 	const queen = water || veilMage;
 	const caster = king || scholar || queen || cup || bard || braid || bird || dragon || lion;
-	const torso = part(art.torso(id), 'torso'),
-		head = part(art.head(id), 'head'),
-		sash = part(art.sash(id), 'sash');
+	// A complete imported skin needs the solved transforms and weapon,
+	// but no procedural body geometry, UV projection or ambient bake.
+	function joint(sculpt: (id: FighterId) => Sculpt, name: string) {
+		if (!costume) return part(sculpt(id), name);
+		const driver = new Mesh(undefined, material);
+		driver.name = name;
+		body.add(driver);
+		parts.push(driver);
+		return driver;
+	}
+	const torso = joint(art.torso, 'torso'),
+		head = joint(art.head, 'head'),
+		sash = joint(art.sash, 'sash');
+	head.userData.expression = expressionRig.features;
 	const gown = princess ? drapeSkirt(sash) : null;
 	const plumage = mythicRig(id, part, torso);
 	const torsoWidth = warrior || king || hero || scholar ? 1.077 : 1;
@@ -413,15 +426,17 @@ export function createFighter(id: FighterId) {
 	);
 	const limbs = sides.map((s) => {
 		const side = s === -1 ? 'rear' : 'lead';
-		const hand = handMesh(id, (smith || cup) && s === -1, material);
+		const hand = costume
+			? new Mesh(undefined, material)
+			: handMesh(id, (smith || cup) && s === -1, material);
 		hand.name = side + ' fist';
 		body.add(hand);
 		parts.push(hand);
-		const upper = part(art.upperArm(id), side + ' arm'),
-			lower = part(art.forearm(id), side + ' forearm');
-		const boot = part(art.foot(id), side + ' boot'),
-			thigh = part(art.thigh(id), side + ' thigh'),
-			shin = part(art.shin(id), side + ' shin');
+		const upper = joint(art.upperArm, side + ' arm'),
+			lower = joint(art.forearm, side + ' forearm');
+		const boot = joint(art.foot, side + ' boot'),
+			thigh = joint(art.thigh, side + ' thigh'),
+			shin = joint(art.shin, side + ' shin');
 		for (const m of [upper, lower, thigh, shin, boot]) m.scale.set(build, 1, build);
 		// Size each fist to the cuff and forearm below it.
 		const size = build * (div ? 1.31 : queen || warrior || braid || princess ? 1.04 : 1.19);
@@ -455,7 +470,7 @@ export function createFighter(id: FighterId) {
 	bakeOcclusion(blade.geometry);
 	body.add(blade);
 	parts.push(blade);
-	const hold = grip(blade);
+	const hold = grip(blade, hero ? 1.15 : 3);
 	const [edge, length] = blade.userData.tip as number[];
 	const tipAngle = Math.atan2(length, edge);
 	const tipRadius = Math.hypot(edge, length);
@@ -875,7 +890,8 @@ export function createFighter(id: FighterId) {
 		body.visible = !(mirage && p * duration >= 7 && p * duration < 9);
 		body.position.set(
 			(hipY - 14) * fall + reachStep,
-			(king ? 26 : scholar ? 23 : warrior ? 21 : div ? 32 : princess ? 31 : 24) * fall +
+			(king ? 26 : scholar ? 23 : warrior ? 21 : div ? 32 : princess ? 31 : hero ? 28.6 : 24) *
+				fall +
 				(airborne || recovering ? 10 : 29) * Math.sin(fall * Math.PI),
 			0
 		);
@@ -1202,13 +1218,13 @@ export function createFighter(id: FighterId) {
 			if (div) arm.aim(salute, near ? -38 : 57, hipY + (near ? 13 : 22), -s * 54);
 			if (veilMage) arm.aim(salute, near ? 31 : 52, hipY + (near ? 51 : 39));
 			arm.aim(airborneGuard, near ? 16 : 64, hipY + (near ? 55 : 67), -s * 34);
-			arm.aim(dash, near ? 8 : 63, hipY + (near ? 29 : 53));
+			arm.aim(dash, near ? 8 : hero ? 68 : 63, hipY + (near ? 29 : 53));
 			arm.aim(evade, near ? -10 : 13, hipY + (near ? 69 : 28), -s * 32);
 			arm.aim(
 				guard,
 				hipX + (near ? 39 : 51) - 8 * absorb,
 				hipY + (near ? 77 : 69) - 7 * absorb,
-				-s * 21
+				-s * (hero ? 29 : 21)
 			);
 			if (guardMove) {
 				arm.aim(guard, near ? (hero ? 39 : 33) : hero ? 57 : 68, hipY + (near ? 39 : 66));
@@ -1319,7 +1335,7 @@ export function createFighter(id: FighterId) {
 					arm.aim(
 						smash,
 						near ? 61 : smith ? 90 : 83,
-						smith ? (near ? 21 : 62) : div ? (near ? 17 : 27) : 11,
+						smith ? (near ? 21 : 62) : div ? (near ? 17 : 27) : hero ? 13.2 : 11,
 						near ? 13 : -42
 					);
 				}
@@ -1472,7 +1488,7 @@ export function createFighter(id: FighterId) {
 			const centerY = Math.max(0, Math.min(54, wrist.y - torso.position.y));
 			const centerX = torso.position.x + centerY * Math.sin(lean);
 			const torsoRadius = (div ? 33 : princess ? 36 : 30) * build;
-			const headRadius = div ? 34 : 29;
+			const headRadius = div ? 34 : hero ? 37 : 29;
 			const ribs = Math.sqrt(
 				Math.max(
 					0,
@@ -1593,11 +1609,16 @@ export function createFighter(id: FighterId) {
 		crouching: false
 	});
 	last = -Infinity;
+	const skin = costume?.(root);
 	return {
 		root,
 		pose,
-		animateFace: expressionRig.animate,
+		animateFace(...args: Parameters<typeof expressionRig.animate>) {
+			expressionRig.animate(...args);
+			skin?.sync();
+		},
 		dispose() {
+			skin?.dispose();
 			for (const part of parts) part.geometry.dispose();
 			material.dispose();
 			expressionRig.material.dispose();

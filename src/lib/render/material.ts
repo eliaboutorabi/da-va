@@ -1,3 +1,4 @@
+import { fighterAsset } from './asset';
 import {
 	DataTexture,
 	TextureLoader,
@@ -39,7 +40,7 @@ function sample(name: Finish, material: MeshPhongMaterial) {
 	const ready = old?.ready ?? { value: 0 };
 	const map =
 		old?.map ??
-		new TextureLoader().load('./art/fabric/' + name + '.webp', () => {
+		new TextureLoader().load(fighterAsset('art/fabric/' + name + '.webp'), () => {
 			ready.value = 1;
 		});
 	map.wrapS = map.wrapT = RepeatWrapping;

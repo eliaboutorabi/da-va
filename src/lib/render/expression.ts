@@ -1,4 +1,4 @@
-import { Vector4 } from 'three';
+import { Vector4, type BufferGeometry } from 'three';
 import { FIRST_INTRO_FRAMES, FPS, SUPER_FREEZE } from '../game/combat';
 import { openingLine } from '../game/dialogue';
 import type { FighterId, Match } from '../game/types';
@@ -223,6 +223,10 @@ export function expression(id: FighterId) {
 						? squint + (0.9 - squint) * Math.sin((blink * Math.PI) / 0.14)
 						: squint;
 	}
-	const sculpt = portrait(id, material);
-	return { material, animate, sculpt };
+	let carve: ReturnType<typeof portrait> | undefined;
+	function sculpt(geometry: BufferGeometry) {
+		carve ??= portrait(id, material);
+		carve(geometry);
+	}
+	return { material, animate, sculpt, features };
 }

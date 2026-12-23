@@ -1,0 +1,365 @@
+import {
+	CanvasTexture,
+	DirectionalLight,
+	Group,
+	HemisphereLight,
+	MathUtils,
+	Mesh,
+	MeshBasicMaterial,
+	MeshLambertMaterial,
+	PCFShadowMap,
+	PerspectiveCamera,
+	PlaneGeometry,
+	Scene,
+	SRGBColorSpace,
+	Vector3,
+	WebGLRenderer
+} from 'three';
+import { createMatch, FPS, step } from '../game/combat';
+import { neutral } from '../game/types';
+import { Director } from './direction';
+import { createFighter } from './fighter';
+import { attachRostam } from './rostam';
+
+export type StudyPose = 'rest' | 'idle' | 'punch' | 'kick' | 'weapon';
+export type StudyView = 'front' | 'quarter' | 'back' | 'face' | 'hand';
+export type Atelier = Awaited<ReturnType<typeof createAtelier>>;
+
+// Draw the dial on a floor plane so the contact shadows and engraving
+// foreshorten together when looking down at the boots.
+function dial() {
+	const surface = document.createElement('canvas');
+	surface.width = surface.height = 1024;
+	const context = surface.getContext('2d')!;
+	context.translate(512, 512);
+	const glow = context.createRadialGradient(0, 0, 0, 0, 0, 508);
+	glow.addColorStop(0, '#78614c80');
+	glow.addColorStop(0.65, '#60553c68');
+	glow.addColorStop(1, '#362c2000');
+	context.fillStyle = glow;
+	context.fillRect(-512, -512, 1024, 1024);
+	context.strokeStyle = '#f1cd8590';
+	context.lineWidth = 2;
+	for (const radius of [324, 360, 367]) {
+		context.beginPath();
+		context.arc(0, 0, radius, 0, 2 * Math.PI);
+		context.stroke();
+	}
+	for (let i = 0; i < 120; i++) {
+		context.rotate(Math.PI / 60);
+		context.beginPath();
+		context.moveTo(355, 0);
+		context.lineTo(i % 10 ? 346 : 329, 0);
+		context.stroke();
+	}
+	const map = new CanvasTexture(surface);
+	map.colorSpace = SRGBColorSpace;
+	map.anisotropy = 8;
+	return map;
+}
+
+export async function createAtelier(canvas: HTMLCanvasElement, onOrbit: () => void) {
+	const renderer = new WebGLRenderer({ canvas, antialias: true, alpha: true });
+	renderer.shadowMap.enabled = true;
+	renderer.shadowMap.type = PCFShadowMap;
+	const rigged = createFighter('rostam');
+	const rig = await attachRostam(rigged.root).catch((error: unknown) => {
+		rigged.dispose();
+		renderer.dispose();
+		throw error;
+	});
+	const original = createFighter('rostam');
+	const scene = new Scene();
+	const camera = new PerspectiveCamera(19, 1, 0.03, 30);
+	const turntable = new Group();
+	turntable.add(rigged.root, original.root);
+	original.root.visible = false;
+	scene.add(turntable);
+	const key = new DirectionalLight(0xffe4c3, 2.48);
+	key.position.set(3.3, 4.7, 4);
+	key.castShadow = true;
+	key.shadow.mapSize.set(1536, 1536);
+	Object.assign(key.shadow.camera, { left: -2, right: 2, top: 3, bottom: -1.7, near: 1, far: 12 });
+	key.shadow.camera.updateProjectionMatrix();
+	key.shadow.normalBias = 0.006;
+	key.shadow.bias = -0.0003;
+	key.shadow.radius = 4;
+	const rim = new DirectionalLight(0xffbf6f, 4.2);
+	rim.position.set(-2, 3.1, -4.4);
+	const fill = new DirectionalLight(0xc6e3f6, 1.45);
+	fill.position.set(-4, 1.25, 4);
+	scene.add(key, rim, fill, new HemisphereLight(0xfff7ee, 0x9d806c, 1.28));
+	const floor = new PlaneGeometry(3.24, 3.24);
+	floor.rotateX(-Math.PI / 2);
+	const map = dial();
+	const engraving = new Mesh(
+		floor,
+		new MeshLambertMaterial({ map, transparent: true, depthWrite: false })
+	);
+	engraving.receiveShadow = true;
+	scene.add(engraving);
+	// The floor fades into the backdrop. Keep dark contact under each
+	// planted boot and let it disappear as the kicking foot lifts away.
+	const patch = document.createElement('canvas');
+	patch.width = patch.height = 96;
+	const pen = patch.getContext('2d')!;
+	const shade = pen.createRadialGradient(48, 48, 0, 48, 48, 48);
+	shade.addColorStop(0, '#030101ed');
+	shade.addColorStop(0.44, '#0301018c');
+	shade.addColorStop(1, '#03010100');
+	pen.fillStyle = shade;
+	pen.fillRect(0, 0, 96, 96);
+	const contactMap = new CanvasTexture(patch);
+	const contact = new MeshBasicMaterial({ map: contactMap, transparent: true, depthWrite: false });
+	const feet = ['FootR', 'FootL'].map((name) => {
+		const mark = new Mesh(floor, contact);
+		mark.renderOrder = 1;
+		scene.add(mark);
+		return { mark, joint: rigged.root.getObjectByName(name)! };
+	});
+
+	const reduce = matchMedia('(prefers-reduced-motion: reduce)');
+	const director = new Director();
+	let match = createMatch('rostam', 'zahak');
+	const input = neutral();
+	const head = rigged.root.getObjectByName('head')!;
+	const lead = rigged.root.getObjectByName('lead fist')!;
+	const rear = rigged.root.getObjectByName('rear fist')!;
+	const focus = new Vector3();
+	let pose: StudyPose = 'idle';
+	let atImpact = false;
+	let nextTick = 0;
+	let lastTime = 0;
+	let frame = 0;
+	let front = 1.08;
+	let yaw = front;
+	let angle = yaw;
+	let pitch = 0.075;
+	let zoom = 1;
+	let panX = 0;
+	let panY = 0;
+	let lens: StudyView = 'front';
+	const previous = new Vector3();
+	let height = 0;
+	let startHeight = 0;
+	let changeAt = -Infinity;
+
+	// Step both models through the exact same game inputs. Slow the wind-up,
+	// then hold the first active frame for inspection from any angle.
+	function tick() {
+		match.clock = 2 * FPS; // Never leave the study for a round timeout.
+		const [actor, opponent] = match.fighters;
+		step(match, [input, neutral()]);
+		if (pose !== 'idle' && pose !== 'rest') {
+			input[pose] = false;
+			atImpact = actor.action === pose && actor.age >= (actor.move?.startup ?? 0);
+		}
+		const shot = director.frame(match, true);
+		for (const model of [rigged, original]) {
+			model.pose(actor, 1, opponent);
+			model.animateFace(match, shot, 0);
+		}
+		if (pose === 'rest') rig.rest();
+		else rig.sync();
+	}
+
+	function schedule() {
+		if (!frame) frame = requestAnimationFrame(draw);
+	}
+	function draw(now: number) {
+		frame = 0;
+		if (!canvas.clientWidth || !canvas.clientHeight) return;
+		const dt = Math.min(0.08, (now - lastTime) / 1000);
+		lastTime = now;
+		if (pose !== 'rest' && !atImpact && !(pose === 'idle' && reduce.matches)) {
+			nextTick += dt * FPS * (pose === 'idle' ? 1 : 0.33);
+			while (nextTick >= 1 && !atImpact) {
+				tick();
+				nextTick--;
+			}
+			if (!atImpact) schedule();
+		}
+		const difference = Math.atan2(Math.sin(yaw - angle), Math.cos(yaw - angle));
+		if (reduce.matches || Math.abs(difference) < 0.002) angle = yaw;
+		else {
+			angle += difference * (1 - Math.exp(-dt * 13));
+			schedule();
+		}
+
+		const reach = pose === 'weapon' ? 0.55 : pose === 'kick' ? 0.44 : pose === 'punch' ? 0.2 : 0;
+		let field = Math.max(
+			pose === 'rest' ? 2.74 : pose === 'kick' ? 2.67 : 2.58,
+			(pose === 'weapon' ? 2.64 : 1.93) / camera.aspect
+		);
+		focus.set(reach, pose === 'rest' ? 1.035 : pose === 'kick' ? 0.99 : 0.92, 0);
+		if (lens === 'face') {
+			field = Math.max(0.65, 0.67 / camera.aspect);
+			if (pose === 'rest') focus.set(0, 1.93, 0);
+			else turntable.worldToLocal(head.getWorldPosition(focus)).sub(rigged.root.position);
+		} else if (lens === 'hand') {
+			field = Math.max(0.54, 0.59 / camera.aspect);
+			if (pose === 'rest') focus.set(-0.565, 1.04, 0);
+			else {
+				const hand = pose === 'punch' || pose === 'weapon' ? rear : lead;
+				turntable.worldToLocal(hand.getWorldPosition(focus)).sub(rigged.root.position);
+			}
+		}
+		height = field / zoom;
+		if (now - changeAt < 350 && !reduce.matches) {
+			const ratio = MathUtils.smoothstep(now - changeAt, 0, 350);
+			focus.lerp(previous, 1 - ratio);
+			height = MathUtils.lerp(startHeight, height, ratio);
+			schedule();
+		}
+		const distance = (height * 0.5) / Math.tan(MathUtils.degToRad(camera.fov / 2));
+		turntable.rotation.y = -angle;
+		rigged.root.position.set(-focus.x, 0, -focus.z);
+		original.root.position.copy(rigged.root.position);
+		const y = focus.y + panY;
+		camera.position.set(panX, y + Math.sin(pitch) * distance, Math.cos(pitch) * distance);
+		camera.lookAt(panX, y, 0);
+		for (const { mark, joint } of feet) {
+			joint.getWorldPosition(mark.position);
+			mark.scale.setScalar(0.19 * (1 - MathUtils.smoothstep(mark.position.y, 0.1, 0.34)));
+			mark.position.y = 0;
+		}
+		renderer.render(scene, camera);
+	}
+
+	function view(mode: StudyView) {
+		startHeight = height;
+		previous.copy(focus);
+		if (height > 0) changeAt = performance.now();
+		lens = mode;
+		yaw = front + (mode === 'quarter' ? -Math.PI / 4 : mode === 'back' ? Math.PI : 0);
+		if (lens === 'face' && pose === 'idle') yaw = 1.28;
+		if (lens === 'hand' && pose !== 'rest')
+			yaw = pose === 'punch' || pose === 'weapon' ? 0.43 : 1.75;
+		pitch = lens === 'face' ? 0 : 0.075;
+		zoom = 1;
+		panX = panY = 0;
+		schedule();
+	}
+	function select(mode: StudyPose) {
+		// Re-enter from neutral, including when replaying the same strike.
+		match = createMatch('rostam', 'zahak');
+		match.phase = 'fight';
+		Object.assign(input, neutral());
+		pose = mode;
+		atImpact = false;
+		nextTick = 0;
+		tick();
+		if (mode !== 'idle' && mode !== 'rest') {
+			input[mode] = true;
+			if (reduce.matches) for (let i = 0; i < 30 && !atImpact; i++) tick();
+		}
+		front =
+			mode === 'rest'
+				? 0
+				: mode === 'punch' || mode === 'weapon'
+					? 1.42
+					: mode === 'kick'
+						? 1.28
+						: 1.08;
+		view(mode === 'idle' || mode === 'rest' ? 'front' : 'quarter');
+	}
+	function compare(previous: boolean) {
+		rigged.root.visible = !previous;
+		original.root.visible = previous;
+		schedule();
+	}
+	function resize() {
+		const w = Math.max(1, canvas.clientWidth);
+		const h = Math.max(1, canvas.clientHeight);
+		const ratio = Math.min(devicePixelRatio, 2, Math.sqrt(2600000 / (w * h)));
+		renderer.setSize(Math.round(w * ratio), Math.round(h * ratio), false);
+		camera.aspect = w / h;
+		camera.updateProjectionMatrix();
+		schedule();
+	}
+
+	function magnify(factor: number) {
+		const detail = lens === 'hand' || lens === 'face';
+		zoom = MathUtils.clamp(zoom * factor, detail ? 0.38 : 0.86, detail ? 1.8 : 4.6);
+		if (zoom <= 1) panX = panY = 0;
+		schedule();
+	}
+	function drag(dx: number, dy: number, pan = false) {
+		if (pan) panX = MathUtils.clamp(panX - (dx * 2) / zoom, -1, 1);
+		else yaw -= dx * Math.PI;
+		if (zoom > 1 || pan) panY = MathUtils.clamp(panY + (dy * 2) / zoom, -1, 1);
+		else pitch = MathUtils.clamp(pitch + dy, -0.2, 0.7);
+		onOrbit();
+		schedule();
+	}
+	const points = new Map<number, PointerEvent>();
+	const abort = new AbortController();
+	const listener = { signal: abort.signal };
+	canvas.addEventListener(
+		'pointerdown',
+		(e) => {
+			canvas.setPointerCapture(e.pointerId);
+			points.set(e.pointerId, e);
+		},
+		listener
+	);
+	canvas.addEventListener(
+		'pointermove',
+		(e) => {
+			const prev = points.get(e.pointerId);
+			if (!prev) return;
+			points.set(e.pointerId, e);
+			const size = Math.min(canvas.clientWidth, canvas.clientHeight);
+			if (points.size === 1) {
+				drag((e.clientX - prev.clientX) / size, (e.clientY - prev.clientY) / size, e.shiftKey);
+			} else {
+				const other = [...points.values()].find((p) => p.pointerId !== e.pointerId)!;
+				const gap = (p: PointerEvent) =>
+					Math.max(1, Math.hypot(p.clientX - other.clientX, p.clientY - other.clientY));
+				magnify(gap(e) / gap(prev));
+				drag(
+					(e.clientX - prev.clientX) / (2 * size),
+					(e.clientY - prev.clientY) / (2 * size),
+					true
+				);
+			}
+		},
+		listener
+	);
+	canvas.addEventListener('lostpointercapture', (e) => points.delete(e.pointerId), listener);
+	canvas.addEventListener(
+		'wheel',
+		(e) => {
+			e.preventDefault();
+			magnify(Math.exp(-MathUtils.clamp(e.deltaY, -120, 120) * 0.002));
+		},
+		{ ...listener, passive: false }
+	);
+	reduce.addEventListener('change', schedule, listener);
+	const observer = new ResizeObserver(resize);
+	observer.observe(canvas);
+	select('idle');
+	resize();
+	return {
+		compare,
+		select,
+		view,
+		drag,
+		magnify,
+		dispose() {
+			cancelAnimationFrame(frame);
+			observer.disconnect();
+			abort.abort();
+			rig.dispose();
+			rigged.dispose();
+			original.dispose();
+			floor.dispose();
+			contact.dispose();
+			contactMap.dispose();
+			engraving.material.dispose();
+			map.dispose();
+			key.shadow.dispose();
+			renderer.dispose();
+		}
+	};
+}

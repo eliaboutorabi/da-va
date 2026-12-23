@@ -1,5 +1,6 @@
 <script lang="ts">
 	import { onMount, tick } from 'svelte';
+	import { resolve } from '$app/paths';
 	import {
 		ChevronLeft,
 		ChevronRight,
@@ -15,6 +16,7 @@
 		Download,
 		Save,
 		RotateCw,
+		Rotate3d,
 		Square,
 		Maximize,
 		Minimize,
@@ -565,8 +567,9 @@
 			const title = reveal?.finished.catch(() => {});
 			if (!arena) {
 				const mod = await import('../lib/render/arena');
+				const costume = await mod.loadCostume(picks);
 				if (destroyed) return;
-				arena = mod.createArena(canvas, fx, bg, game, place);
+				arena = mod.createArena(canvas, fx, bg, game, place, costume);
 			} else arena.reset();
 			arena.draw(game, 0);
 			// Give a cold download a short head start before the first camera cut.
@@ -696,7 +699,7 @@
 		}
 		if (
 			e.code === 'Enter' &&
-			e.target instanceof HTMLButtonElement &&
+			(e.target instanceof HTMLButtonElement || e.target instanceof HTMLAnchorElement) &&
 			e.target.matches(':focus-visible') &&
 			!e.target.closest('.edict')
 		)
@@ -874,6 +877,9 @@
 			<div class="brand"><img src="./crest.svg" alt="" />دعوا</div>
 			<h1><span>انتخاب مبارز</span></h1>
 			<div class="utilities">
+				<a href={resolve('/rostam')} aria-label="نمای سه‌بعدی رستم" title="نمای سه‌بعدی رستم">
+					<Rotate3d />
+				</a>
 				<button
 					class={{ hear: true, trial }}
 					aria-label="صدای مبارزان"

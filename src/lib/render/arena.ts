@@ -21,7 +21,23 @@ import type { FighterId, GameEvent, Match } from '../game/types';
 import { Director, unit as clampUnit } from './direction';
 import { terrace } from './terrace';
 import { Effects } from './effects';
-import { createFighter } from './fighter';
+import { createFighter, type Costume } from './fighter';
+
+// Keep the large mesh and its decoder out of other matches. A lost
+// connection should still leave both players with a working fighter.
+export async function loadCostume(roster: readonly FighterId[]) {
+	if (
+		!roster.includes('rostam') ||
+		new URLSearchParams(location.search).get('rostam') === 'classic'
+	)
+		return;
+	try {
+		const { loadRostam } = await import('./rostam');
+		return await loadRostam();
+	} catch (error) {
+		console.warn('Using the original Rostam model', error);
+	}
+}
 
 function contactMap() {
 	const image = document.createElement('canvas');
@@ -42,7 +58,8 @@ export function createArena(
 	fx: HTMLCanvasElement,
 	bg: HTMLElement,
 	match: Battle,
-	place: Arena
+	place: Arena,
+	rostam?: Costume
 ) {
 	const renderer = new WebGLRenderer({
 		canvas,
@@ -89,8 +106,9 @@ export function createArena(
 	shadow.receiveShadow = true;
 	scene.add(stage.root, plinth, shadow);
 	const shade = contactMap();
+	const fighter = (id: FighterId) => createFighter(id, id === 'rostam' ? rostam : undefined);
 	const actors = match.fighters.map((f) => {
-		const model = createFighter(f.id);
+		const model = fighter(f.id);
 		const contact = new Mesh(
 			plane,
 			new MeshBasicMaterial({ map: shade, transparent: true, depthWrite: false })
@@ -184,7 +202,7 @@ export function createArena(
 				scene.remove(actor.model.root);
 				actor.model.dispose();
 				actor.id = f.id;
-				actor.model = createFighter(f.id);
+				actor.model = fighter(f.id);
 				scene.add(actor.model.root);
 			}
 			actor.model.root.visible = actor.contact.visible =

@@ -1,3 +1,4 @@
+import { fighterAsset } from './asset';
 import {
 	SRGBColorSpace,
 	TextureLoader,
@@ -266,7 +267,7 @@ export function portrait(id: FighterId, material: MeshPhongMaterial) {
 			);
 	};
 	if (typeof document !== 'undefined' && typeof document.createElementNS === 'function') {
-		const map = new TextureLoader().load('./art/faces/' + id + '.webp', (texture) => {
+		const map = new TextureLoader().load(fighterAsset('art/faces/' + id + '.webp'), (texture) => {
 			paint.value = texture;
 			ready.value = 1;
 		});
