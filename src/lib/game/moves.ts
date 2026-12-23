@@ -1,8 +1,14 @@
-import type { FighterId } from './types';
+import type { Action, FighterId } from './types';
 
 export type Basic = 'punch' | 'cross' | 'uppercut' | 'kick' | 'roundhouse';
-export type Signature = 'special' | 'forward' | 'super';
+export type Signature = 'special' | 'forward' | 'down' | 'super';
 export type Attack = Basic | Signature | 'throw';
+
+export const MIRAGE_REACH = 2.32;
+
+export function isSignature(action: Action): action is Signature {
+	return action === 'special' || action === 'forward' || action === 'down' || action === 'super';
+}
 
 export type Move = {
 	startup: number;
@@ -18,6 +24,11 @@ export type Move = {
 	grab?: boolean;
 	armor?: boolean;
 	launch?: number;
+	antiAir?: boolean;
+	// Evade direct strikes during [start, end) ticks. Lows and supers still connect.
+	evade?: readonly [number, number];
+	// Retreat this distance first, then apply advance over remaining startup.
+	retreat?: readonly [distance: number, ticks: number];
 	// Subsequent impacts are measured relative to initial contact. Each pulse
 	// tests distance and defense independently. Damage is the total before scaling.
 	pulses?: number;
@@ -53,6 +64,8 @@ export const basics: Record<Basic | 'throw', Move> = {
 export const jumpPunch: Move = { ...basics.punch, height: 'overhead', damage: 5 };
 export const jumpKick: Move = { ...basics.kick, height: 'overhead', damage: 7 };
 export const sweep: Move = { ...basics.kick, height: 'low', launch: 0.053 };
+export const runningCross: Move = { ...basics.cross, damage: 7, advance: 0.5 };
+export const runningKick: Move = { ...basics.roundhouse, damage: 11, advance: 0.7, launch: 0.079 };
 export const counter: Move = {
 	startup: 0,
 	active: 15,
@@ -93,10 +106,19 @@ export const moves: Record<FighterId, Record<Signature, Move>> = {
 			advance: 1.06,
 			armor: true
 		},
+		down: {
+			startup: 17,
+			active: 6,
+			recovery: 19,
+			damage: 10,
+			reach: 2.48,
+			height: 'low',
+			launch: 0.1
+		},
 		super: { startup: 18, active: 10, recovery: 22, damage: 23, reach: 3.35 }
 	},
 	zahak: {
-		special: { startup: 12, active: 5, recovery: 16, damage: 9, reach: 2.67, height: 'high' },
+		special: { startup: 12, active: 5, recovery: 16, damage: 7, reach: 2.67, height: 'high' },
 		forward: {
 			startup: 15,
 			active: 5,
@@ -105,6 +127,17 @@ export const moves: Record<FighterId, Record<Signature, Move>> = {
 			reach: 1.55,
 			height: 'low',
 			trap: 0.78
+		},
+		down: {
+			startup: 9,
+			active: 5,
+			recovery: 22,
+			damage: 6,
+			reach: 1.52,
+			launch: 0.068,
+			antiAir: true,
+			pulses: 2,
+			interval: 6
 		},
 		super: { startup: 18, active: 8, recovery: 23, damage: 21, reach: 3.65, pulses: 2, interval: 7 }
 	},
@@ -129,6 +162,16 @@ export const moves: Record<FighterId, Record<Signature, Move>> = {
 			height: 'low',
 			launch: 0.046
 		},
+		down: {
+			startup: 19,
+			active: 5,
+			recovery: 16,
+			damage: 11,
+			reach: 1.68,
+			retreat: [0.66, 7],
+			advance: 1.03,
+			evade: [1, 12]
+		},
 		super: {
 			startup: 15,
 			active: 8,
@@ -142,11 +185,21 @@ export const moves: Record<FighterId, Record<Signature, Move>> = {
 	'ibn-sina': {
 		special: counter,
 		forward: { startup: 16, active: 4, recovery: 18, damage: 8, reach: 2.06, trap: 0.95 },
+		down: { startup: 14, active: 5, recovery: 18, damage: 9, reach: 2.04 },
 		super: { startup: 17, active: 9, recovery: 21, damage: 21, reach: 3.35 }
 	},
 	kaveh: {
 		special: { ...counter, damage: 8 },
 		forward: { ...hotSwing, damage: 10, pulses: 1 },
+		down: {
+			startup: 19,
+			active: 5,
+			recovery: 20,
+			damage: 11,
+			reach: 1.74,
+			advance: 0.35,
+			armor: true
+		},
 		super: { startup: 19, active: 9, recovery: 24, damage: 22, reach: 3.64 }
 	},
 	anahita: {
@@ -160,6 +213,17 @@ export const moves: Record<FighterId, Record<Signature, Move>> = {
 			height: 'low'
 		},
 		forward: { startup: 16, active: 6, recovery: 16, damage: 8, reach: 2.95, height: 'low' },
+		down: {
+			startup: 9,
+			active: 6,
+			recovery: 26,
+			damage: 6,
+			reach: 1.46,
+			lift: 0.087,
+			launch: 0.077,
+			antiAir: true,
+			evade: [0, 9]
+		},
 		super: { startup: 17, active: 7, recovery: 28, damage: 24, reach: 3.65, pulses: 4, interval: 5 }
 	},
 	'div-e-sepid': {
@@ -173,6 +237,16 @@ export const moves: Record<FighterId, Record<Signature, Move>> = {
 			grab: true
 		},
 		forward: { startup: 14, active: 6, recovery: 19, damage: 9, reach: 2.65 },
+		down: {
+			startup: 21,
+			active: 6,
+			recovery: 20,
+			damage: 12,
+			reach: 1.89,
+			advance: 0.67,
+			armor: true,
+			height: 'overhead'
+		},
 		super: {
 			startup: 20,
 			active: 8,
@@ -186,6 +260,14 @@ export const moves: Record<FighterId, Record<Signature, Move>> = {
 	sudabeh: {
 		special: { ...counter, damage: 8, active: 17 },
 		forward: { startup: 15, active: 6, recovery: 22, damage: 8, reach: 2.45, trap: 0.49 },
+		down: {
+			startup: 16,
+			active: 6,
+			recovery: 20,
+			damage: 11,
+			reach: 1.72,
+			evade: [5, 10]
+		},
 		super: { startup: 18, active: 7, recovery: 25, damage: 22, reach: 3.55, pulses: 2, interval: 8 }
 	}
 };

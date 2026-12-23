@@ -1,3 +1,4 @@
+import type { Arena } from '../game/arenas';
 import {
 	AdditiveBlending,
 	BoxGeometry,
@@ -15,6 +16,7 @@ import {
 	ShaderMaterial,
 	SRGBColorSpace,
 	TextureLoader,
+	TorusGeometry,
 	Vector3,
 	type BufferGeometry,
 	type Material,
@@ -81,7 +83,11 @@ function plume() {
 	});
 }
 
-export function terrace() {
+export function terrace(venue: Arena) {
+	const garden = venue.id === 'isfahan',
+		forge = venue.id === 'forge',
+		palace = venue.id === 'persepolis';
+
 	const root = new Group();
 	const materials = new Set<Material>(),
 		solids = new Set<BufferGeometry>(),
@@ -108,11 +114,11 @@ export function terrace() {
 	maps.push(texture);
 	const slab = new MeshPhongMaterial({
 		map: texture,
-		color: 0xc6c9d2,
+		color: venue.tile,
 		bumpMap: texture,
 		bumpScale: 0.064,
-		shininess: 28,
-		specular: 0x535461
+		shininess: garden ? 63 : 28,
+		specular: garden ? 0x586683 : 0x535461
 	});
 	slab.onBeforeCompile = (shader) => {
 		shader.fragmentShader = shader.fragmentShader.replace(
@@ -121,7 +127,54 @@ export function terrace() {
 			float z=vMapUv.y*.5;
 			float lightBand = smoothstep(.15,1.,z);
 			outgoingLight*=mix(vec3(.28,.38,.57), vec3(1.05,1.,1.04),lightBand);
-			outgoingLight+=vec3(.087,.035,.014)*pow(lightBand,3.)*(.53+.45*sin(vMapUv.x*5.9));
+			vec2 at=(vMapUv-vec2(2.5,1.))*5.;
+    float dist=abs(at.y-.22);
+    float sun=pow(lightBand,3.)*(.53+.45*sin(vMapUv.x*5.9));
+    ${
+			garden
+				? `
+    vec2 cell=abs(fract(at*1.14)-.5);
+    vec2 rot=vec2(abs(cell.x-cell.y),cell.x+cell.y)*.707;
+    float ornament=min(max(rot.x,rot.y),max(cell.x,cell.y));
+    float seam=1.-smoothstep(.004,.023,abs(ornament-.355));
+    outgoingLight=mix(outgoingLight*vec3(.59,.76,1.03),vec3(.19,.18,.11),.58*seam);
+    outgoingLight+=sun*vec3(.03,.077,.14);
+    `
+				: forge
+					? `
+    // Distance to the two nearest pockets of basalt gives the fracture lines.
+    vec2 q=at*vec2(1.02,1.47)+.27*texture2D(map,vMapUv*3.2).rg;
+    vec2 baseCell=floor(q);
+    vec2 local=fract(q);
+    float near1=10.,near2=11.;
+    for(int iy=-1;iy<=1;iy++)for(int ix=-1;ix<=1;ix++){
+      vec2 offset=vec2(float(ix),float(iy));
+      vec2 seed=baseCell+offset;
+      vec3 h=fract(seed.xyx*vec3(.1031,.103,.0973));
+      h+=dot(h,h.yzx+33.33);
+      vec2 center=.12+.76*fract((h.xx+h.yz)*h.zy);
+      vec2 dv=offset+center-local;
+      float d=dot(dv,dv);
+      near2=min(near2,max(near1,d));
+      near1=min(near1,d);
+    }
+    float vein=sqrt(near2)-sqrt(near1);
+    float heat=smoothstep(.45,2.48,dist)*(.72+.28*sin(dot(at,vec2(2.13,1.19))));
+    outgoingLight+=vec3(1.52,.198,.019)*heat*(1.-smoothstep(.0,.026,vein)+.24*exp(-vein*18.));
+    outgoingLight+=vec3(.46,.047,.008)*sun;
+    `
+					: palace
+						? `
+    float border=abs(dist-1.22);
+    float repeatX=abs(fract(at.x*1.7)-.5);
+    float diamond=abs(repeatX*.48+border-.19);
+    float trim=min(abs(border-.213),min(diamond,abs(border-.242)));
+    outgoingLight*=1.24;
+    outgoingLight+=vec3(.16,.08,.023)*sun;
+    outgoingLight=mix(outgoingLight,vec3(.32,.156,.029),.74*(1.-smoothstep(.004,.017,trim)));
+    `
+						: 'outgoingLight+=vec3(.087,.035,.014)*sun;'
+		}
 			#include <opaque_fragment>`
 		);
 	};
@@ -151,7 +204,9 @@ export function terrace() {
 		place(face, black, i * 1.261, 0.064, -4.343);
 	}
 	const board = new PlaneGeometry(1, 1);
-	const poles = [-6.15, -3.44, 3.44, 6.15].map((x, i) => {
+	const poles = (
+		garden ? [-6, -3.64, 3.64, 6] : palace ? [-6.4, -4.13, 4.13, 6.4] : [-6.15, -3.44, 3.44, 6.15]
+	).map((x, i) => {
 		place(plinth, black, x, 0.255, -4.5);
 		place(plinth, bronze, x, 0.32, -4.5).scale.set(0.76, 0.16, 0.76);
 		place(collar, bronze, x, 0.765, -4.5);
@@ -170,11 +225,106 @@ export function terrace() {
 		place(metal, bronze, x, 0.87, -4.5);
 		place(rim, black, x, 0.963, -4.5);
 		const fire = place(board, plume(), x, 1.38, -4.5);
-		fire.scale.set(0.95, 1.05, 1);
+		fire.scale.set(forge ? 1.38 : garden ? 0.53 : 0.95, forge ? 1.52 : garden ? 0.64 : 1.05, 1);
+		fire.position.y = forge ? 1.62 : garden ? 1.22 : 1.38;
+		if (garden) {
+			place(new CylinderGeometry(0.045, 0.26, 0.24, 8), bronze, x, 1.54, -4.5);
+			place(
+				new CylinderGeometry(0.115, 0.148, 0.41, 8),
+				new MeshPhongMaterial({
+					color: 0xac6645,
+					emissive: 0xef8932,
+					transparent: true,
+					opacity: 0.54
+				}),
+				x,
+				1.2,
+				-4.5
+			);
+			place(bead, bronze, x, 1.71, -4.5);
+			place(collar, bronze, x, 1.42, -4.5).scale.set(1.73, 1, 1.73);
+			for (let j = 0; j < 6; j++) {
+				const a = (j * Math.PI) / 3;
+				place(bead, bronze, x + 0.21 * Math.cos(a), 1.19, -4.5 + 0.21 * Math.sin(a)).scale.set(
+					0.7,
+					2.87,
+					0.7
+				);
+			}
+		}
+
 		fire.material.uniforms.seed.value = i + 1;
 		fire.material.uniforms.hue.value = new Color(1, 0.29, 0.051);
 		return fire;
 	});
+	// Cloth is pinned along the crossbar. Undulation is calculated on the GPU.
+	const wind = { value: 0 };
+	if (palace) {
+		const staff = new CylinderGeometry(0.025, 0.038, 3.71, 12);
+		const crosspiece = new CylinderGeometry(0.024, 0.024, 1.04, 12);
+		const tip = new ConeGeometry(0.092, 0.34, 8);
+		const silk = new PlaneGeometry(0.78, 1.98, 16, 30);
+		for (const side of [-1, 1]) {
+			const x = 3.67 * side;
+			place(staff, bronze, x, 1.89, -4.91);
+			place(tip, bronze, x, 3.91, -4.91);
+			place(crosspiece, bronze, x, 3.47, -4.85).rotation.z = Math.PI / 2;
+			const mat = new ShaderMaterial({
+				uniforms: { wind, seed: { value: side * 1.72 } },
+				vertexShader: `
+     varying vec2 st;
+     varying float fold;
+     uniform float wind;
+     uniform float seed;
+     void main(){
+      st=uv;
+      vec3 v=position;
+      float d=1.-uv.y;
+      float phase=uv.x*11.+wind*2.9+seed-d*5.;
+      fold=cos(phase)*.28+sin(phase*2.17)*.11;
+      v.x+=d*d*(.26+.11*sin(wind*2.3+seed-d*3.));
+      v.y+=d*(.035*sin(phase)+.21*abs(uv.x-.5));
+      v.z+=d*(.09*sin(phase)+.18);
+      gl_Position=projectionMatrix*modelViewMatrix*vec4(v,1.);
+     }`,
+				fragmentShader: `
+     varying vec2 st;
+     varying float fold;
+     void main(){
+      vec2 p=vec2(st.x-.5,(st.y-.58)*2.54);
+      float edge=min(abs(abs(p.x)-.415),abs(abs((st.y-.5)*2.54)-1.19));
+      float a=atan(p.x,p.y);
+      float r=length(p);
+      float flower=abs(r-.172-.081*cos(8.*a));
+      float decor=min(flower,min(abs(r-.071),min(abs(r-.304),abs(abs(p.x)+abs(p.y)-.52))));
+      float line=min(decor,min(edge,abs(abs(p.x)-.452)));
+      float weave=.93+.07*sin(490.*st.x);
+      vec3 dye=mix(vec3(.41,.035,.058),vec3(.98,.64,.28),1.-smoothstep(.006,.017,line));
+      gl_FragColor=vec4(dye*(.79+fold+st.y*.11)*weave,1.);
+     }`
+			});
+			place(silk, mat, x, 2.47, -4.82);
+		}
+	}
+	// Both chains share one draw call. The pitch keeps consecutive links interlocked.
+	let chains: InstancedMesh | undefined;
+	if (forge) {
+		const link = new TorusGeometry(0.094, 0.022, 7, 14);
+		solids.add(link);
+		chains = new InstancedMesh(link, black, 64);
+		const anchor = new Object3D();
+		for (let i = 0; i < 64; i++) {
+			const j = i % 32;
+			const side = i < 32 ? -1 : 1;
+			anchor.position.set(side * (4.32 - 0.081 * j), 0.18 + j * 0.181, -4.97);
+			anchor.rotation.set(0, 0.34 + (i % 2) * 1.57, side * 0.42, 'ZXY');
+			anchor.scale.set(0.82, 1.38, 1);
+			anchor.updateMatrix();
+			chains.setMatrixAt(i, anchor.matrix);
+		}
+		root.add(chains);
+	}
+
 	const streams = Array.from({ length: 8 }, (_, i) => {
 		const mesh = place(board, plume(), 0, 0, 0);
 		mesh.material.uniforms.seed.value = 2.3 + i;
@@ -207,7 +357,7 @@ export function terrace() {
 	function fracture(f?: FighterState) {
 		const frost = f?.id === 'div-e-sepid';
 		scatter.visible = !!f && f.progress > 0.29 && f.progress < 0.98;
-		overhead.visible = frost && f.progress > 0.04 && f.progress < 0.42;
+		overhead.visible = frost && f.action === 'super' && f.progress > 0.04 && f.progress < 0.42;
 		if (!f) return;
 		if (overhead.visible) {
 			const fall = sat((f.progress - 0.13) / 0.235) ** 2;
@@ -222,7 +372,8 @@ export function terrace() {
 			const phase = i * 2.39996,
 				u = ((i * 7) % 19) / 19;
 			const p = sat((f.progress - 0.295 - 0.107 * u) * 1.66);
-			const x = 0.42 + u * 2.54 + p * (1.24 * Math.sin(phase) + 0.37);
+			const x =
+				0.42 + u * (f.action === 'down' ? 1.32 : 2.54) + p * (1.24 * Math.sin(phase) + 0.37);
 			const h = p * (3.75 + 1.81 * Math.sin(i * 5.7) - 6.3 * p);
 			const size = sat(h * 7) * (0.055 + 0.031 * Math.cos(i * 4.4));
 			chunk.position.set(
@@ -241,12 +392,14 @@ export function terrace() {
 	const sat = (v: number) => Math.max(0, Math.min(1, v));
 	function show(f: FighterState, at: number) {
 		const p = f.progress;
-		const alive = f.action === 'super' || f.action === 'forward' || f.action === 'special';
+		const down = f.action === 'down';
+		const alive = down || f.action === 'super' || f.action === 'forward' || f.action === 'special';
 		const big = f.action === 'super';
 		const blast =
+			(down && ['kaveh', 'anahita'].includes(f.id)) ||
 			(big && f.id !== 'zahak' && f.id !== 'ibn-sina' && f.id !== 'gordafarid') ||
 			(f.action === 'forward' && ['kaveh', 'anahita', 'div-e-sepid', 'sudabeh'].includes(f.id));
-		const scale = big ? 1 : 0.48;
+		const scale = big ? 1 : down && f.id === 'anahita' ? 0.76 : 0.48;
 		const fire = f.id === 'sudabeh',
 			water = f.id === 'anahita';
 		for (let i = 0; i < 4; i++) {
@@ -261,8 +414,11 @@ export function terrace() {
 				life *
 				(0.84 + 0.27 * Math.sin(12 * p + i * 3));
 			m.scale.set((1.3 + life * 0.58) * scale, h, 1);
-			const x =
-				fire && big
+			const x = down
+				? water
+					? 0.06 + 0.86 * u
+					: 0.91 + 0.54 * u
+				: fire && big
 					? 1.12 + (i < 2 ? -1 : 1) * (1.6 - 1.25 * sat(p * 1.55) + (i % 2) * 0.21)
 					: (0.54 + u * (big ? 2.37 : 1.53)) * sat(p * 3.2);
 			m.position.set(f.x + f.facing * x, h * 0.46, -0.48 + 0.28 * (i % 2));
@@ -276,11 +432,14 @@ export function terrace() {
 	}
 	function draw(match: Match) {
 		const t = match.frame / 60;
+		wind.value = t;
 		for (const p of poles) p.material.uniforms.t.value = t;
 		show(match.fighters[0], 0);
 		show(match.fighters[1], 4);
 		const f = match.fighters.find(
-			(f) => f.action === 'super' && ['div-e-sepid', 'rostam', 'kaveh'].includes(f.id)
+			(f) =>
+				(f.action === 'super' && ['div-e-sepid', 'rostam', 'kaveh'].includes(f.id)) ||
+				(f.action === 'down' && ['div-e-sepid', 'rostam'].includes(f.id))
 		);
 		fracture(f);
 		for (let i = 0; i < spikes.length; i++) {
@@ -291,11 +450,15 @@ export function terrace() {
 			const a = sat((p - 0.235 - 0.007 * i) * 10) * sat((0.89 + 0.005 * i - p) * 3.6);
 			part.geometry = f.id === 'div-e-sepid' ? shard : rock;
 			part.material = f.id === 'div-e-sepid' ? ice : ore;
-			const h = (0.71 + 0.43 * Math.sin(i * 15.43)) * a * (f.id === 'div-e-sepid' ? 1.55 : 1);
+			const h =
+				(f.action === 'down' ? 0.51 : 1) *
+				(0.71 + 0.43 * Math.sin(i * 15.43)) *
+				a *
+				(f.id === 'div-e-sepid' ? 1.55 : 1);
 			if (f.id === 'div-e-sepid') part.scale.set(a * 1.55, h, a);
 			else part.scale.set(0.199 * a, h * (f.id === 'rostam' ? 0.47 : 0.25), a * 0.139);
 			part.position.set(
-				f.x + f.facing * (0.5 + 0.153 * i),
+				f.x + f.facing * (0.5 + (f.action === 'down' ? 0.084 : 0.153) * i),
 				h * 0.32,
 				-0.2 + 0.53 * Math.sin(i * 5.4)
 			);
@@ -312,6 +475,7 @@ export function terrace() {
 		root,
 		draw,
 		dispose() {
+			chains?.dispose();
 			scatter.dispose();
 			for (const m of materials) m.dispose();
 			for (const s of solids) s.dispose();

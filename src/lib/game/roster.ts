@@ -1,83 +1,91 @@
 import type { FighterId } from './types';
 export const roster = {
 	rostam: {
-		name: 'Rostam',
-		title: 'Champion of Sistan',
+		name: 'رستم',
+		title: 'تهمتنِ سیستان',
 		color: '#ffb633',
 		moves: [
-			['Sun Guard', 'Catch an incoming strike and throw your rival back.'],
-			['Lion Rush', 'Charge shoulder first through a light strike.'],
-			['Seven Trials', 'Shatter the ground with a golden shockwave.']
+			['سپر خورشید', 'ضربه را مهار کن و حریف را پس بزن.'],
+			['یورش شیر', 'با شانه یورش ببر و یک ضربهٔ سبک را تاب بیاور.'],
+			['هفت‌خوان', 'زمین را بشکاف و موجی از آتش و سنگ به پا کن.'],
+			['زمین‌لرزه', 'با کوبیدن پا حریف را به هوا پرتاب کن. با پرش می‌توان از موج گریخت.']
 		]
 	},
 	zahak: {
-		name: 'Zahak',
-		title: 'The Serpent King',
+		name: 'ضَحّاک',
+		title: 'شاهِ ماردوش',
 		color: '#9cfd48',
 		moves: [
-			['Fang Strike', 'Send a serpent forward at head height.'],
-			['Coil Snare', 'Lay a low trap that roots a grounded rival.'],
-			['Twin Eclipse', 'Strike with both serpents at long range.']
+			['نیش مار', 'مار را از دور به سوی سر حریف بفرست.'],
+			['حلقهٔ مار', 'دامی بر زمین بگذار تا حریف را در جا نگه داری.'],
+			['دو نیشِ تاریکی', 'هر دو مار را پیاپی به سوی حریف بفرست.'],
+			['خیزش افعی', 'از زیر ضربه بگذر و دو بار به بالا نیش بزن. حریف در هوا آسیب بیشتری می‌بیند.']
 		]
 	},
 	gordafarid: {
-		name: 'Gordafarid',
-		title: 'Guardian of the White Fortress',
+		name: 'گُردآفرید',
+		title: 'نگهبانِ دژ سپید',
 		color: '#ff6439',
 		moves: [
-			['Falcon Heel', 'Leap over a low guard with a flying kick.'],
-			['Gate Sweep', 'Sweep the legs under a high guard.'],
-			['Skybreaker', 'Launch a blazing rising kick from close range.']
+			['پاشنهٔ شاهین', 'بپر و با لگدی از بالا از دفاع نشسته بگذر.'],
+			['دروگر', 'با چرخش پا، حریفی را که ایستاده دفاع می‌کند به زمین بزن.'],
+			['آسمان‌شکن', 'با لگدی آتشین از نزدیک حریف را به آسمان بفرست.'],
+			['بازگشت شاهین', 'از ضربه عقب بکش و بلافاصله با لگدی چرخشی بازگرد.']
 		]
 	},
 	'ibn-sina': {
-		name: 'Ibn Sina',
-		title: 'The Great Physician',
+		name: 'ابن‌سینا',
+		title: 'حکیمِ بزرگ',
 		color: '#39ffdc',
 		moves: [
-			['Star Mirror', 'Counter an attack with a mirrored pulse.'],
-			['Violet Mist', 'Set a cloud of mist in your opponent’s path.'],
-			['Vital Pulse', 'Clear enemy traps and unleash a shockwave.']
+			['آینهٔ اختران', 'نیروی ضربه را به سوی حریف بازتاب بده.'],
+			['مِه بنفش', 'ابری از مه در مسیر حریف بگستران.'],
+			['نبض حیات', 'دام‌ها را از میان ببر و موجی از نیرو رها کن.'],
+			['کیمیا', 'دام‌ها را خنثی کن و از نزدیک بخشی از نیروی حریف را بگیر.']
 		]
 	},
 	kaveh: {
-		name: 'Kaveh',
-		title: 'The Blacksmith',
+		name: 'کاوه',
+		title: 'آهنگرِ دادخواه',
 		color: '#ff782f',
 		moves: [
-			['Anvil Guard', 'Catch a strike to heat your hammer for a stronger swing.'],
-			['Forge Swing', 'Launch your rival with a rising hammer blow. Heat adds a second hit.'],
-			['Uprising', 'Plant the banner and send a shockwave across the ground. Heat two swings.']
+			['سندان', 'ضربه را بگیر تا پتکت برای حملهٔ بعدی داغ شود.'],
+			['پتک گداخته', 'پتک را به بالا بچرخان. پتک داغ دو ضربه می‌زند.'],
+			['خیزش کاوه', 'درفش را بر زمین بکوب و برای دو حمله پتک را داغ کن.'],
+			['دمِ کوره', 'با پتک از ضربه‌ای سبک عبور کن. حتی اگر حریف دفاع کند، پتک داغ می‌شود.']
 		]
 	},
 	anahita: {
-		name: 'Anahita',
-		title: 'Lady of the Waters',
+		name: 'آناهیتا',
+		title: 'بانوی آب‌ها',
 		color: '#54deff',
 		moves: [
-			['River Step', 'Slide under a high strike. A timed follow-up changes sides on impact.'],
-			['Undertow', 'Pull a grounded rival into striking distance. Jump to escape the current.'],
-			['Four Rivers', 'Four surges lift a rival into the air.']
+			['گام رود', 'از زیر ضربه بلغز. اگر به‌موقع ضربه را دنبال کنی، جایت با حریف عوض می‌شود.'],
+			['گرداب', 'حریف را روی زمین به سوی خود بکش. پرش راه گریز است.'],
+			['چهار رود', 'با چهار موج پیاپی حریف را به هوا بلند کن.'],
+			['خروش چشمه', 'با ستونی از آب از میان حمله برخیز. هنگام فرود آسیب‌پذیری.']
 		]
 	},
 	'div-e-sepid': {
-		name: 'Div-e Sepid',
-		title: 'The White Demon',
+		name: 'دیو سپید',
+		title: 'فرمانروای مازندران',
 		color: '#b4d6ff',
 		moves: [
-			['Cave Grip', 'Snatch a nearby rival through their guard and hurl them back.'],
-			['Blind Snow', 'Breathe a cone of frost that slows the next dash.'],
-			['Peak Crusher', 'Crush a low guard with an overhead slab of ice.']
+			['چنگ غار', 'از نزدیک حریف را حتی در حال دفاع بگیر و پرتاب کن.'],
+			['کولاک', 'با نفس یخ‌زده شتاب حرکت بعدی حریف را کم کن.'],
+			['کوه‌شکن', 'توده‌ای یخ بر سر حریف بکوب و دفاع نشسته را بشکن.'],
+			['بهمن', 'از بالا دفاع نشسته را بشکن. حریف یخ‌زده زانو می‌زند و فرصت ضربهٔ بعدی می‌دهد.']
 		]
 	},
 	sudabeh: {
-		name: 'Sudabeh',
-		title: 'The Temptress',
+		name: 'سودابه',
+		title: 'ملکهٔ افسونگر',
 		color: '#ff5095',
 		moves: [
-			['Velvet Lure', 'Catch a high or mid strike in the veil and draw the attacker close.'],
-			['Mirror Kiss', 'Cast a reflection ahead. Catch a dash to trade places.'],
-			['Trial by Fire', 'Enclose a nearby rival between two advancing walls of flame.']
+			['دام مخمل', 'ضربهٔ بالا یا میانی را با ردا بگیر و حریف را پیش بکش.'],
+			['بوسهٔ آینه', 'تصویری از خود بساز. اگر حریف به سوی آن خیز بردارد، جایتان عوض می‌شود.'],
+			['آزمون آتش', 'حریف نزدیک را میان دو دیوار آتش گرفتار کن.'],
+			['سراب ابریشم', 'از کنار حریف نزدیک بلغز و از پشت ضربه بزن.']
 		]
 	}
 } as const satisfies Record<FighterId, unknown>;

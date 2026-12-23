@@ -1,8 +1,5 @@
-@import '@fontsource/cinzel/latin-800.css';
-@import '@fontsource/cinzel/latin-600.css';
-@import '@fontsource/barlow-condensed/latin-600.css';
-@import '@fontsource/barlow-condensed/latin-700.css';
-@import '@fontsource/barlow/latin-500.css';
+@import '@fontsource-variable/vazirmatn';
+@import '@fontsource/markazi-text/arabic-700.css';
 @import 'tailwindcss';
 :root {
 	--gold: #ffda8d;
@@ -1453,5 +1450,332 @@ dialog {
 	}
 	.result button:not(.focus):not(:hover) {
 		background: #0c0d10b0;
+	}
+}
+
+/* فارسی — arrows follow the physical direction of movement. */
+:root {
+	--serif: 'Markazi Text', 'Vazirmatn Variable', serif;
+	--sans: 'Vazirmatn Variable', sans-serif;
+}
+html[lang='fa'] :is(main, dialog) * {
+	letter-spacing: normal;
+}
+.name,
+.difficulty > div,
+.venue,
+.roster,
+.statname,
+.health,
+.bar,
+.rounds {
+	direction: ltr;
+}
+.name button,
+.statname small,
+.thumb b,
+.venue strong,
+.venue small {
+	direction: rtl;
+}
+input,
+kbd,
+td:not(:first-child) {
+	direction: ltr;
+	unicode-bidi: isolate;
+}
+.brand {
+	font-size: 2.38em;
+	gap: 0.23em;
+}
+.brand img {
+	width: 1.37em;
+}
+h1 {
+	font-size: 2.85em;
+	line-height: 1.1;
+}
+.modes button,
+nav button {
+	line-height: 1.8;
+	height: 2.23em;
+	padding-inline: 0.92em;
+}
+.versus {
+	color: var(--gold);
+	padding: 0;
+	top: 35%;
+}
+.versus:before,
+.versus:after {
+	display: none;
+}
+.versus svg {
+	width: 0.91em;
+	height: 0.91em;
+	stroke-width: 1.35;
+}
+.venue {
+	position: absolute;
+	left: 50%;
+	top: 50%;
+	transform: translate(-50%, -50%);
+	display: flex;
+	align-items: center;
+	gap: 0.32em;
+	isolation: isolate;
+	padding: 0.38em 0;
+	text-shadow: 0 1px 4px #000;
+}
+.venue:before {
+	position: absolute;
+	inset: 0 -3em;
+	z-index: -1;
+	content: '';
+	background: linear-gradient(90deg, transparent, #120f10de 27%, #100e10de 73%, transparent);
+	border-block: 1px solid;
+	border-image: linear-gradient(90deg, transparent, #dbb77299, transparent) 1;
+}
+.venue button:nth-child(2) {
+	flex-direction: column;
+	gap: 0.06em;
+	min-width: 7.4em;
+}
+.venue small {
+	color: #dfbd81;
+	font: 0.77em/1.5 var(--sans);
+}
+.venue strong {
+	color: #fff1d6;
+	font: 700 1.65em/1 var(--serif);
+	white-space: nowrap;
+}
+.venue svg {
+	width: 1.27em;
+	height: 1.5em;
+	color: var(--gold);
+}
+.venue button {
+	padding: 0.3em;
+}
+.name {
+	margin: 0.24em 0;
+}
+.name button:nth-child(2) {
+	font-size: 3.5em;
+	line-height: 0.97;
+}
+.tag {
+	padding: 0.12em 0.55em;
+	height: 1.8em;
+	line-height: 1.45;
+	min-width: 8em;
+	font-size: 0.83em;
+}
+.gold {
+	font-size: 1.8em;
+	min-width: 7.7em;
+	height: 2.02em;
+}
+.epithet,
+.training-status,
+.guide,
+.difficulty {
+	font-size: 0.92em;
+	line-height: 1.45;
+}
+.thumb b {
+	padding: 0.19em 0.47em;
+	line-height: 1.33;
+}
+.statname {
+	font-size: 1.45em;
+}
+.entry strong {
+	font-size: 4.6em;
+	line-height: 1.1;
+}
+.entry small,
+.skip,
+.cue {
+	line-height: 1.55;
+}
+.entry0 {
+	text-align: left;
+}
+.charge,
+.chain {
+	font-style: normal;
+}
+.chain span {
+	margin-top: -0.28em;
+}
+.unleash {
+	font-size: 2.6em;
+	bottom: 9.7%;
+}
+.subtitle {
+	position: absolute;
+	bottom: 1.1%;
+	left: 50%;
+	z-index: 3;
+	transform: translateX(-50%);
+	background: linear-gradient(90deg, transparent, #03050bea 13%, #03050bea 87%, transparent);
+	color: #fff6df;
+	padding: 0.1em 2em;
+	line-height: 1.7;
+	font-size: 1.1em;
+	text-shadow: 0 1px 2px black;
+	white-space: nowrap;
+	pointer-events: none;
+}
+.arena:not(.chargedScene, .introducing) .subtitle {
+	bottom: 11%;
+}
+.arena .stats.side0,
+.power.side0 {
+	text-align: left;
+}
+.arena .practice {
+	font-size: 0.83em;
+}
+.arena .practice button {
+	padding: 0.56em;
+	line-height: 1.5;
+}
+.arena .practice kbd {
+	font-size: 0.92em;
+}
+.arena .timer {
+	line-height: 1.4;
+	font-size: 2.46em;
+}
+h2 {
+	font-size: 2.28em;
+}
+.panel button,
+dialog nav button {
+	line-height: 1.6;
+}
+p,
+.move,
+table {
+	text-align: right;
+	font-family: var(--sans);
+	line-height: 1.8;
+}
+dialog {
+	font-size: clamp(14px, 2.1vh, 18px);
+	width: min(94vw, 680px);
+}
+dialog h3 {
+	font-size: 1.7em;
+}
+.move strong {
+	width: 28%;
+}
+@media (max-aspect-ratio: 6/5) {
+	.fighter {
+		top: 55%;
+	}
+	.venue {
+		top: 43%;
+		font-size: 0.9em;
+	}
+	.versus {
+		top: 30%;
+		font-size: 3em;
+	}
+	.name button:nth-child(2) {
+		font-size: 2.84em;
+	}
+	.entry strong {
+		font-size: 3em;
+	}
+}
+@media (max-aspect-ratio: 4/5) {
+	.fighter {
+		top: 51%;
+	}
+	.venue {
+		top: 39%;
+		font-size: 0.83em;
+	}
+	.versus {
+		display: none;
+	}
+	.modes button {
+		min-width: 6.3em;
+	}
+	.gold {
+		font-size: 1.45em;
+		min-width: 6em;
+	}
+	.name button:nth-child(2) {
+		font-size: 2.52em;
+	}
+	.name button {
+		padding: 0.33em 0.08em;
+	}
+	.name {
+		gap: 0.18em;
+	}
+	.brand {
+		font-size: 2em;
+	}
+	.statname {
+		font-size: 1.06em;
+	}
+	.unleash {
+		font-size: 1.85em;
+	}
+	.arena .timer {
+		font-size: 1.82em;
+	}
+	.subtitle {
+		font-size: 0.88em;
+		bottom: 7.5%;
+	}
+	.guide,
+	.difficulty,
+	.training-status {
+		font-size: 0.78em;
+	}
+	.practice {
+		font-size: 0.75em;
+	}
+	.arena:not(.chargedScene, .introducing) .subtitle {
+		bottom: 14%;
+	}
+}
+@media (pointer: coarse) and (orientation: landscape) {
+	.skip {
+		right: auto;
+		left: 50%;
+		transform: translateX(-50%);
+		bottom: 7.5%;
+	}
+	.subtitle {
+		bottom: 0.4%;
+	}
+}
+.escape {
+	font-size: 1.03em;
+	line-height: 1.7;
+}
+.escape kbd {
+	direction: ltr;
+	display: inline-block;
+	padding: 0.02em 0.47em;
+	background: #090c17de;
+	border: 1px solid currentColor;
+	border-radius: 0.3em;
+}
+.escape.armed {
+	color: #80ffdc;
+}
+@media (pointer: coarse) {
+	.touch.intro {
+		display: none;
 	}
 }

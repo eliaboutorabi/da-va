@@ -28,6 +28,7 @@ export type Action =
 	| 'kick'
 	| 'special'
 	| 'forward'
+	| 'down'
 	| 'super'
 	| 'hit'
 	| 'ko'
@@ -57,6 +58,7 @@ export type Pose = {
 	crouching: boolean;
 	perfect?: boolean;
 	knocked?: boolean;
+	recovering?: boolean;
 	heat?: number;
 	chill?: number;
 };
@@ -91,7 +93,7 @@ export type EventKind =
 	| 'ko'
 	| 'win'
 	| 'perfect';
-export type GameEvent = { type: EventKind; side: Side; x: number; y: number };
+export type GameEvent = { type: EventKind; action?: Action; side: Side; x: number; y: number };
 export interface Match {
 	fighters: [FighterState, FighterState];
 	frame: number;

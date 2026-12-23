@@ -1,4 +1,5 @@
-import { basics, moves, sweep } from './moves';
+import { basics, isSignature, MIRAGE_REACH, moves, sweep } from './moves';
+import { AIR_RECOVERY_COST } from './combat';
 import {
 	neutral,
 	type Controls,
@@ -18,9 +19,31 @@ const levels = {
 
 function readAttack(f: FighterState) {
 	const move = f.action;
-	if (move === 'special' || move === 'forward' || move === 'super') return moves[f.id][move];
+	if (isSignature(move)) return moves[f.id][move];
 	if (move === 'kick' && f.crouching) return sweep;
 	if (move in basics) return basics[move as keyof typeof basics];
+}
+
+function wantsDownSpecial(me: FighterState, foe: FighterState) {
+	const blocking = foe.action === 'block';
+	switch (me.id) {
+		case 'rostam':
+			return blocking && !foe.crouching;
+		case 'zahak':
+			return foe.airborne || readAttack(foe)?.height === 'high';
+		case 'gordafarid':
+			return foe.action === 'dash' || (foe.action === 'walk' && foe.moving > 0);
+		case 'ibn-sina':
+			return !!foe.zone || foe.meter > 70;
+		case 'kaveh':
+			return !me.heat && blocking;
+		case 'anahita':
+			return foe.airborne || foe.action === 'dash';
+		case 'div-e-sepid':
+			return !!foe.chill || (blocking && foe.crouching);
+		case 'sudabeh':
+			return Math.abs(me.x) > 2.9 || foe.action === 'dash';
+	}
 }
 
 export function createCpu(difficulty: Difficulty, seed = 1951) {
@@ -40,6 +63,8 @@ export function createCpu(difficulty: Difficulty, seed = 1951) {
 	let repeats = 0;
 	let doubleTap = 0;
 	let wasGrabbed = false;
+	let recoveryAt = 0;
+	let wasLaunched = false;
 	const wait = (frame: number, ticks: number, c: Controls) => {
 		until = frame + ticks;
 		held = c;
@@ -50,7 +75,7 @@ export function createCpu(difficulty: Difficulty, seed = 1951) {
 		if (match.phase !== 'fight') {
 			react = followUp = doubleTap = repeats = 0;
 			lastAction = lastThreat = '';
-			wasGrabbed = confirming = false;
+			wasGrabbed = wasLaunched = confirming = false;
 			return wait(now, level.reaction * 2, neutral());
 		}
 		const me = match.fighters[side];
@@ -59,8 +84,30 @@ export function createCpu(difficulty: Difficulty, seed = 1951) {
 		const forward = me.facing === 1 ? 'right' : 'left';
 		const back = me.facing === 1 ? 'left' : 'right';
 		const reactive = moves[me.id].special.counter;
+		const down = moves[me.id].down;
+		const withinDown =
+			distance <
+			(me.id === 'sudabeh'
+				? MIRAGE_REACH
+				: down.reach + (down.advance ?? 0) - (down.retreat?.[0] ?? 0));
+		const tactical = withinDown && wantsDownSpecial(me, foe);
 		const attack = readAttack(foe);
 		const c = neutral();
+		if (me.knocked && me.airborne) {
+			if (!wasLaunched) {
+				wasLaunched = true;
+				recoveryAt =
+					me.meter >= AIR_RECOVERY_COST && random() < level.caution * 0.65
+						? now + level.reaction
+						: 0;
+			}
+			if (recoveryAt && now >= recoveryAt) {
+				c.block = true;
+				c[Math.abs(me.x) > 3 ? forward : back] = true;
+			}
+			return wait(now, 1, c);
+		}
+		wasLaunched = false;
 		if (foe.action !== lastAction || foe.progress < lastProgress) {
 			lastAction = foe.action;
 			if (attack) {
@@ -93,10 +140,12 @@ export function createCpu(difficulty: Difficulty, seed = 1951) {
 				c[forward] = me.action === 'cross' && random() < 0.4;
 			} else {
 				c.special = true;
+				c.down = !me.heat && withinDown && (tactical || random() < 0.22);
 				c[forward] =
-					me.heat > 0 ||
-					(me.id === 'div-e-sepid' && (distance > 1.8 || foe.airborne)) ||
-					(distance > 1.8 && me.id !== 'zahak');
+					!c.down &&
+					(me.heat > 0 ||
+						(me.id === 'div-e-sepid' && (distance > 1.8 || foe.airborne)) ||
+						(distance > 1.8 && me.id !== 'zahak'));
 			}
 			return wait(now, 2, c);
 		}
@@ -125,6 +174,14 @@ export function createCpu(difficulty: Difficulty, seed = 1951) {
 				random() < level.caution + Math.min(2, repeats) * 0.08
 			) {
 				if (attack.grab) c.up = true;
+				else if (
+					withinDown &&
+					foe.action !== 'super' &&
+					(down.evade || down.armor || tactical) &&
+					attack.height !== 'low' &&
+					random() < 0.27
+				)
+					c.special = c.down = true;
 				else if (reactive && foe.action !== 'super' && random() < 0.4) c.special = true;
 				else {
 					c.block = true;
@@ -160,7 +217,8 @@ export function createCpu(difficulty: Difficulty, seed = 1951) {
 			distance > 1.65 &&
 			random() < level.caution
 		) {
-			c[forward] = c.up = true;
+			if (me.id === 'ibn-sina') c.down = c.special = true;
+			else c[forward] = c.up = true;
 			return wait(now, 9, c);
 		}
 		if (foe.action === 'downed' || foe.action === 'rise') {
@@ -173,7 +231,9 @@ export function createCpu(difficulty: Difficulty, seed = 1951) {
 			return wait(now, 6, c);
 		}
 		if (foe.airborne && distance < 1.75 && random() < level.caution) {
-			c.down = c.punch = true;
+			c.down = true;
+			if (down.antiAir && withinDown) c.special = true;
+			else c.punch = true;
 			return wait(now, 6, c);
 		}
 		const power = moves[me.id].super;
@@ -187,6 +247,10 @@ export function createCpu(difficulty: Difficulty, seed = 1951) {
 			return wait(now, pause, c);
 		}
 		if (random() < level.pause / 80) return wait(now, pause, c);
+		if (withinDown && random() < (tactical ? 0.54 : 0.1)) {
+			c.down = c.special = true;
+			return wait(now, pause, c);
+		}
 		if (distance > 1.54) {
 			const option = moves[me.id].special;
 			const close = !reactive && distance < option.reach + (option.advance ?? 0);

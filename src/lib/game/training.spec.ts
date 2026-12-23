@@ -1,7 +1,26 @@
 import { expect, test } from 'vitest';
-import { practicePair, drills, replenish, spar } from './training';
-import { neutral } from './types';
-import { step } from './combat';
+import { practicePair, drillNames, drills, replenish, spar, type Drill } from './training';
+import { ids, neutral, type Controls } from './types';
+import { step, type Battle } from './combat';
+
+function practise(m: Battle, mode: Drill, input: Partial<Controls> = {}) {
+	replenish(m);
+	step(m, [{ ...neutral(), ...input }, spar(m, mode, neutral())]);
+}
+
+test('the six original drills retain their order before the three new encounters', () => {
+	expect(drillNames).toEqual([
+		'آزاد',
+		'دفاع ایستاده',
+		'دفاع نشسته',
+		'مشت',
+		'زیرپا',
+		'پرتاب',
+		'لگد پرشی',
+		'پرتاب به هوا',
+		'خیز و ضربه'
+	]);
+});
 
 test.each(drills)('practice partner obeys %s using normal combat controls', (mode) => {
 	const m = practicePair('rostam', 'zahak');
@@ -11,8 +30,7 @@ test.each(drills)('practice partner obeys %s using normal combat controls', (mod
 	let lowest = 100;
 	const actions = new Set<string>();
 	for (let i = 0; i < 100; i++) {
-		replenish(m);
-		step(m, [neutral(), spar(m, mode, neutral())]);
+		practise(m, mode);
 		lowest = Math.min(lowest, m.fighters[0].health);
 		const rival = m.fighters[1];
 		actions.add((rival.crouching ? 'low ' : '') + rival.action);
@@ -23,8 +41,70 @@ test.each(drills)('practice partner obeys %s using normal combat controls', (mod
 		'Low guard': 'low block',
 		Jab: 'punch',
 		Sweep: 'low kick',
-		Throw: 'throw'
+		Throw: 'throw',
+		'Jump kick': 'jump',
+		Launcher: 'uppercut',
+		'Running mix-up': 'dash'
 	};
 	expect(actions.has(expected[mode])).toBe(true);
-	if (['Jab', 'Sweep', 'Throw'].includes(mode)) expect(lowest).toBeLessThan(100);
+	if (mode !== 'Free' && !mode.endsWith('guard')) expect(lowest).toBeLessThan(100);
+});
+
+test.each([1.2, 2.46, 5])('jump kicks descend into a standing guard from %s units', (spacing) => {
+	for (const down of [true, false]) {
+		const m = practicePair('zahak', 'gordafarid');
+		const [player, rival] = m.fighters;
+		player.x = spacing / 2;
+		rival.x = -spacing / 2;
+		let contact = '';
+		for (let i = 0; i < 230 && !contact; i++) {
+			practise(m, 'Jump kick', { block: true, down });
+			const impact = m.events.find((e) => e.type === 'hit' || e.type === 'block');
+			if (!impact) continue;
+			contact = impact.type;
+			expect(rival.action).toBe('kick');
+			expect(rival.airborne).toBe(true);
+			expect(rival.vy).toBeLessThan(0);
+		}
+		expect(contact).toBe(down ? 'hit' : 'block');
+	}
+});
+
+test.each(['open', 'guard', 'recover'])('launcher drill responds to %s defense', (defense) => {
+	const m = practicePair('kaveh', 'div-e-sepid');
+	const [player, rival] = m.fighters;
+	let hits = 0;
+	let kick = false;
+	let recovered = false;
+	for (let i = 0; i < 100; i++) {
+		const block = defense === 'guard' || (defense === 'recover' && player.knocked);
+		practise(m, 'Launcher', { block });
+		hits = Math.max(hits, rival.combo);
+		if (rival.action === 'kick') kick = true;
+		if (player.recovering) recovered = true;
+	}
+	expect(kick).toBe(defense !== 'guard');
+	expect(recovered).toBe(defense === 'recover');
+	expect(hits).toBe(defense === 'open' ? 2 : defense === 'recover' ? 1 : 0);
+});
+
+test.each(ids)('%s dashes in and alternates sweeps and overheads against each guard', (id) => {
+	for (const down of [true, false]) {
+		const m = practicePair('rostam', id);
+		const attacks: string[] = [];
+		const impacts: string[] = [];
+		const rival = m.fighters[1];
+		for (let i = 0; i < 190; i++) {
+			const running = rival.action === 'dash';
+			practise(m, 'Running mix-up', { block: true, down });
+			if (running && rival.action !== 'dash') {
+				attacks.push(rival.crouching ? 'sweep' : rival.action);
+			}
+			for (const e of m.events) {
+				if (e.type === 'hit' || e.type === 'heavy' || e.type === 'block') impacts.push(e.type);
+			}
+		}
+		expect(attacks).toEqual(['sweep', 'roundhouse']);
+		expect(impacts).toEqual(down ? ['block', 'heavy'] : ['hit', 'block']);
+	}
 });

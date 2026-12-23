@@ -23,12 +23,13 @@
 	import { GameAudio } from '../lib/audio';
 	import {
 		createMatch,
+		AIR_RECOVERY_COST,
 		step,
 		FIRST_INTRO_FRAMES,
 		READY_FRAMES,
 		type Battle
 	} from '../lib/game/combat';
-	import { drills, practicePair, replenish, spar } from '../lib/game/training';
+	import { drillNames, drills, practicePair, replenish, spar } from '../lib/game/training';
 	import { createCpu } from '../lib/game/cpu';
 	import { FightClock } from '../lib/game/clock';
 	import { Input, bindings, type Command } from '../lib/game/input';
@@ -39,31 +40,43 @@
 		type Controls,
 		type Difficulty
 	} from '../lib/game/types';
+	import { arenas } from '../lib/game/arenas';
+	import { dialogue } from '../lib/game/dialogue';
 	import { roster } from '../lib/game/roster';
 	import type { createArena } from '../lib/render/arena';
 	const sides = [0, 1] as const;
 	const order = [ids[0], ids[2], ids[3], ids[1], ...ids.slice(4)];
 	const portrait = (id: FighterId) => './art/' + id + (ids.indexOf(id) < 4 ? '-ii' : '') + '.webp';
 	const lessons = [
-		['Dash', 'Tap either direction twice. Roll on landing with a direction.'],
-		['Double strike', 'Punch twice. Add a kick, then tap Special during the ring.'],
-		['Launcher', 'Down + Punch. Catch them in the air with a kick or cross.'],
-		['Cross', 'Toward + Punch. Close the gap to extend your attack.'],
-		['Overhead', 'Toward + Kick beats a low guard. Stand and guard to stop it.'],
-		['Sweep', 'Down + Kick. Crouch and guard against low attacks.'],
-		['Throw', 'Punch + Kick at close range. Use the same input to escape.']
+		['خیز', 'برای خیز سریع، جهت را دو بار بزن. هنگام برخاستن با گرفتن جهت غلت بزن.'],
+		[
+			'ضربه در خیز',
+			'هنگام خیز به جلو مشت یا لگد بزن تا ضربه قدرت بیشتری بگیرد. با دفاع می‌توانی خیز را متوقف کنی.'
+		],
+		['ضربه‌های پی‌درپی', 'دو بار مشت بزن، لگد بزن و تا حلقه روشن است ضربهٔ ویژه را اجرا کن.'],
+		['پرتاب به هوا', 'پایین + مشت. حریف را در هوا با لگد یا مشت مستقیم بگیر.'],
+		['مشت مستقیم', 'جلو + مشت. فاصله را کم کن و به حمله ادامه بده.'],
+		['ضربه از بالا', 'جلو + لگد دفاع نشسته را می‌شکند. برای مهار آن ایستاده دفاع کن.'],
+		['زیرپا', 'پایین + لگد. برای دفاع در برابر آن بنشین.'],
+		['پرتاب', 'مشت و لگد را با هم بزن. برای رهایی همین دو دکمه را هم‌زمان بزن.'],
+		[
+			'گریز هوایی',
+			'وقتی به هوا پرتاب شدی، دفاع را بزن و جهتی را بگیر. با شروع فرود، ۲۰ واحد نیرو مصرف می‌شود و از ضربهٔ بعدی می‌گریزی.'
+		]
 	];
 	const levels: Difficulty[] = ['easy', 'normal', 'hard'];
+	const levelNames = ['آسان', 'معمولی', 'دشوار'];
 	const help = [
-		['Move', 'A D', '← →', 'Stick / D-pad'],
-		['Jump', 'W', '↑', 'Up'],
-		['Crouch', 'S', '↓', 'Down'],
-		['Punch', 'F', 'J', 'X / □'],
-		['Kick', 'G', 'K', 'A / ×'],
-		['Guard', 'R', 'I', 'LB / L1'],
-		['Special', 'H', 'L', 'Y / △'],
-		['Super', 'T', 'O', 'RB / R1']
+		['حرکت', 'A D', '← →', 'دستهٔ چپ یا جهت‌ها'],
+		['پرش', 'W', '↑', 'بالا'],
+		['نشستن', 'S', '↓', 'پایین'],
+		['مشت', 'F', 'J', 'X / □'],
+		['لگد', 'G', 'K', 'A / ×'],
+		['دفاع', 'R', 'I', 'LB / L1'],
+		['ویژه', 'H', 'L', 'Y / △'],
+		['نهایی', 'T', 'O', 'RB / R1']
 	];
+	const fa = (n: number) => String(n).replace(/[0-9]/g, (d) => '۰۱۲۳۴۵۶۷۸۹'[Number(d)]);
 	const touchKeys = [
 		'left',
 		'right',
@@ -75,7 +88,8 @@
 		'special',
 		'super'
 	] as const;
-	const touchLabels = ['◀', '▶', '▲', '▼', 'P', 'K', 'G', 'S', '★'];
+	const touchLabels = ['◀', '▶', '▲', '▼', 'م', 'ل', 'د', 'و', '★'];
+	const touchNames = ['چپ', 'راست', 'پرش', 'نشستن', 'مشت', 'لگد', 'دفاع', 'ویژه', 'نهایی'];
 	const audio = new GameAudio();
 	const input = new Input();
 	let picks = $state<[FighterId, FighterId]>(['rostam', 'zahak']);
@@ -92,7 +106,15 @@
 		moves = $state(0),
 		index = $state(0);
 	let menu = $derived(screen === 'menu');
-	let playerTags = $derived(['P1', local ? 'P2' : training ? 'Spar' : 'CPU']);
+	let playerTags = $derived(['۱', local ? '۲' : training ? 'تمرین' : 'رایانه']);
+	let venue = $state(0);
+	let place = $derived(arenas[venue]);
+	let backdrop = $derived("background-image:url('./art/" + place.art + ".webp')");
+	let subtitle = $state('');
+	function changeArena(direction: number) {
+		venue = (venue + direction + arenas.length) % arenas.length;
+		audio.play('select');
+	}
 	let game = $state.raw<Battle>(createMatch('rostam', 'zahak'));
 	let introducing = $derived(
 		game.phase === 'ready' && game.round === 1 && game.phaseFrame < FIRST_INTRO_FRAMES * 0.82
@@ -110,6 +132,9 @@
 		cue = $state(['', '']);
 	let cueTime = [0, 0];
 	let destroyed = false;
+	audio.onLine = (id, line) => {
+		subtitle = line ? dialogue[id][line] : '';
+	};
 	function sound() {
 		muted = !muted;
 		audio.setMuted(muted);
@@ -123,7 +148,7 @@
 			if (document.fullscreenElement) await document.exitFullscreen();
 			else await document.documentElement.requestFullscreen();
 		} catch {
-			notice = 'Fullscreen is unavailable in this browser.';
+			notice = 'این مرورگر از نمایش تمام‌صفحه پشتیبانی نمی‌کند.';
 		}
 	}
 	function choose(id: FighterId, side: Side = active) {
@@ -156,6 +181,7 @@
 		if (screen !== 'game' || !training || game.phase === 'ready') return;
 		game = practicePair(...picks);
 		arena?.reset();
+		audio.resetPractice();
 		cue = ['', ''];
 		input.reset();
 		clock.reset(performance.now());
@@ -195,6 +221,8 @@
 		notice = '';
 		audio.unlock();
 		audio.play('confirm');
+		audio.prepare(...picks);
+		subtitle = '';
 		game = createMatch(...picks);
 		if (training) {
 			drill = 0;
@@ -208,7 +236,7 @@
 			if (!arena) {
 				const mod = await import('../lib/render/arena');
 				if (destroyed) return;
-				arena = mod.createArena(canvas, fx, bg, game);
+				arena = mod.createArena(canvas, fx, bg, game, place);
 			} else arena.reset();
 			arena.draw(game, 0);
 			resume();
@@ -249,6 +277,7 @@
 				);
 			if (cmd === 'other' || cmd === 'up' || cmd === 'down') active = active === 1 ? 0 : 1;
 			if (cmd === 'mode') mode(!local && !training, local);
+			if (cmd === 'back') changeArena(1);
 			if (cmd === 'level' && !local && !training) difficulty(1);
 			if (cmd === 'menu' || cmd === 'accept') void start();
 			if (cmd === 'guide') controls();
@@ -313,6 +342,10 @@
 			return;
 		}
 		if (menu && !guide) {
+			if (e.code === 'KeyQ' || e.code === 'KeyE') {
+				changeArena(e.code === 'KeyQ' ? -1 : 1);
+				return;
+			}
 			if (e.code === 'KeyA' || e.code === 'KeyD') {
 				cycle(0, e.code === 'KeyD' ? 1 : -1);
 				return;
@@ -341,13 +374,13 @@
 		audio.motion(game);
 		for (const e of game.events) {
 			const id = game.fighters[e.side].id;
-			audio.play(e.type, Math.max(-0.7, Math.min(0.7, e.x * 0.2)), id);
+			audio.play(e.type, Math.max(-0.7, Math.min(0.7, e.x * 0.2)), id, e.action);
 			arena?.event(e, game);
 			let message = '';
-			if (e.type === 'perfect') message = 'Perfect!';
-			if (e.type === 'parry') message = 'Parry!';
-			if ((e.type === 'forward' || e.type === 'special') && cue[e.side] !== 'Perfect!')
-				message = roster[id].moves[e.type === 'forward' ? 1 : 0][0];
+			if (e.type === 'perfect') message = 'بی‌نقص!';
+			if (e.type === 'parry') message = e.action === 'jump' ? 'گریز هوایی' : 'دفع ضربه';
+			if ((e.type === 'forward' || e.type === 'special') && cue[e.side] !== 'بی‌نقص!')
+				message = roster[id].moves[e.action === 'down' ? 3 : e.type === 'forward' ? 1 : 0][0];
 			if (message) {
 				cue[e.side] = message;
 				cueTime[e.side] = game.frame + 40;
@@ -360,7 +393,7 @@
 		function frame(now: number) {
 			raf = requestAnimationFrame(frame);
 			const next = input.poll(command, (s) => {
-				if (s === 0 || local || training) pause('Controller disconnected');
+				if (s === 0 || local || training) pause('ارتباط با دسته قطع شد');
 			});
 			if (next[0] !== pads[0] || next[1] !== pads[1]) pads = next;
 			if (screen !== 'game') return;
@@ -393,10 +426,10 @@
 </script>
 
 <svelte:head>
-	<title>Da’va — Legends of Persia</title>
+	<title>دعوا | اسطوره‌های ایران</title>
 	<meta
 		name="description"
-		content="Choose your warrior and duel on Mount Damavand. A Persian 3D fighting game for two local players or one against the CPU."
+		content="مبارز خود را انتخاب کن و در میدان‌های ایران باستان بجنگ. نبرد سه‌بعدی تن‌به‌تن با یک دوست یا رایانه."
 	/>
 </svelte:head>
 <svelte:window
@@ -407,7 +440,7 @@
 />
 <main class={{ playing: !menu }}>
 	{#if menu}
-		<div class="scene" style="background-image:url('./art/ember-pass.webp')"></div>
+		<div class="scene" style={backdrop}></div>
 		<div class="sky"></div>
 		{#each sides as s (s)}
 			{const id = $derived(picks[s])}
@@ -428,14 +461,14 @@
 				></i>{/each}
 		</div>
 		<header>
-			<div class="brand"><img src="./crest.svg" alt="" />Da’va</div>
-			<h1><span>Fighter Select</span></h1>
+			<div class="brand"><img src="./crest.svg" alt="" />دعوا</div>
+			<h1><span>انتخاب مبارز</span></h1>
 			<div class="utilities">
-				<button aria-label={muted ? 'Enable sound' : 'Mute sound'} onclick={sound}>
+				<button aria-label={muted ? 'وصل صدا' : 'قطع صدا'} onclick={sound}>
 					{#if muted}<VolumeX />{:else}<Volume2 />{/if}
 				</button>
 				<button
-					aria-label={full ? 'Exit fullscreen' : 'Fullscreen'}
+					aria-label={full ? 'خروج از تمام‌صفحه' : 'تمام‌صفحه'}
 					onclick={() => void fullscreen()}
 				>
 					{#if full}<Minimize />{:else}<Maximize />{/if}
@@ -448,44 +481,48 @@
 				aria-pressed={!local && !training}
 				onclick={() => mode(false)}
 			>
-				<Cpu />Vs CPU
+				<Cpu />تک‌نفره
 			</button>
 			<button class={{ chosen: local }} aria-pressed={local} onclick={() => mode(true)}>
-				<Users />Local VS
+				<Users />دونفره
 			</button>
 			<button
 				class={{ chosen: training }}
 				aria-pressed={training}
 				onclick={() => mode(false, true)}
 			>
-				<Target /> Training
+				<Target /> تمرین
 			</button>
 		</div>
-		<div class="versus" aria-hidden="true"><span>VS</span></div>
+		<div class="versus" aria-hidden="true"><Swords aria-hidden="true" /></div>
+		<div class="venue" aria-label="میدان نبرد">
+			<button aria-label="میدان قبلی" onclick={() => changeArena(-1)}><ChevronLeft /></button>
+			<button title="تغییر میدان نبرد" onclick={() => changeArena(1)}>
+				<small>میدان نبرد</small><strong>{place.name}</strong>
+			</button>
+			<button aria-label="میدان بعدی" onclick={() => changeArena(1)}><ChevronRight /></button>
+		</div>
 		{#each sides as s (s)}
 			{const fighter = $derived(roster[picks[s]])}
 			<section class={['fighter', 'side' + s, { active: active === s }]}>
 				<button class="tag" aria-pressed={active === s} onclick={() => (active = s)}>
-					{s === 0 ? 'Player 1' : local ? 'Player 2' : training ? 'Spar' : 'CPU'}
+					{s === 0 ? 'بازیکن ۱' : local ? 'بازیکن ۲' : training ? 'حریف تمرینی' : 'رایانه'}
 				</button>
 				<div class="name">
-					<button
-						aria-label={'Previous ' + playerTags[s] + ' fighter'}
-						onclick={() => cycle(s, -1)}
-					>
+					<button aria-label={'مبارز قبلی برای ' + playerTags[s]} onclick={() => cycle(s, -1)}>
 						<ChevronLeft />
 					</button>
 					<button class={{ long: fighter.name.length > 8 }} onclick={() => (active = s)}>
 						{fighter.name}
 					</button>
-					<button aria-label={'Next ' + playerTags[s] + ' fighter'} onclick={() => cycle(s, 1)}>
+					<button aria-label={'مبارز بعدی برای ' + playerTags[s]} onclick={() => cycle(s, 1)}>
 						<ChevronRight />
 					</button>
 				</div>
 				<div class="epithet">{fighter.title}</div>
 			</section>
 		{/each}
-		<div class="roster" aria-label="Fighters">
+		<div class="roster" aria-label="مبارزان">
 			{#each order as id (id)}
 				{const s = $derived(picks.indexOf(id))}
 				<button
@@ -507,18 +544,18 @@
 			{/each}
 		</div>
 		<footer>
-			<button class="guide" onclick={controls}><Gamepad2 /> Controls</button>
-			<button class="gold fight" onclick={() => void start()}><Swords />Fight</button>
+			<button class="guide" onclick={controls}><Gamepad2 /> راهنما</button>
+			<button class="gold fight" onclick={() => void start()}><Swords /> نبرد</button>
 			{#if training}<div class="training-status">
-					<small>Training</small> Unlimited super
+					<small>تمرین</small> نیروی نامحدود
 				</div>{:else if !local}
 				<div class="difficulty">
-					<small>Difficulty</small>
+					<small>درجهٔ سختی</small>
 					<div>
-						<button aria-label="Decrease difficulty" onclick={() => difficulty(-1)}>
+						<button aria-label="کاهش سختی" onclick={() => difficulty(-1)}>
 							<ChevronLeft />
-						</button>{levels[level]}<button
-							aria-label="Increase difficulty"
+						</button>{levelNames[level]}<button
+							aria-label="افزایش سختی"
 							onclick={() => difficulty(1)}
 						>
 							<ChevronRight />
@@ -544,7 +581,7 @@
 		>
 			<div
 				class="scene"
-				style="background-image:url('./art/ember-pass.webp')"
+				style={backdrop}
 				{@attach (node: HTMLDivElement) => {
 					bg = node;
 				}}
@@ -553,7 +590,7 @@
 				{@attach (node: HTMLCanvasElement) => {
 					canvas = node;
 				}}
-				aria-label="3D arena at Mount Damavand"
+				aria-label={'میدان نبرد ' + place.name}
 			></canvas>
 			<canvas
 				{@attach (node: HTMLCanvasElement) => {
@@ -569,7 +606,9 @@
 						<strong>{roster[id].name}</strong>
 					</div>
 				{/key}
-				<button class="skip" onclick={skip}>Skip intro <kbd>{pads[0] ? 'A' : 'Enter'}</kbd></button>
+				<button class="skip" onclick={skip}>
+					رد کردن معرفی <kbd>{pads[0] ? 'A' : 'Enter'}</kbd>
+				</button>
 			{/if}
 			{#if superSide !== -1}
 				{const casting = $derived(picks[superSide])}
@@ -577,6 +616,9 @@
 					{roster[casting].moves[2][0]}
 				</div>
 			{/if}
+			{#if subtitle && screen === 'game'}<div class="subtitle" aria-live="polite">
+					{subtitle}
+				</div>{/if}
 			<div class="hud">
 				{#each sides as s (s)}
 					{const f = $derived({ ...game.fighters[s] })}
@@ -587,46 +629,54 @@
 								{#each sides as marker (marker)}<i class={{ won: f.wins > marker }}></i>{/each}
 							</div>
 						</div>
-						<div class="health" aria-label={roster[f.id].name + ' health ' + f.health}>
+						<div class="health" aria-label={'سلامتی ' + roster[f.id].name + ' ' + fa(f.health)}>
 							<i style:width={f.health + '%'}></i>
 							<div style:width={f.health + '%'}></div>
 						</div>
 						{#if f.combo >= 2}
 							{#key f.combo}<div class="chain">
-									<strong>{f.combo}</strong> hits <span>{f.comboDamage} damage</span>
+									<strong>{fa(f.combo)}</strong> ضربه <span>{fa(f.comboDamage)} آسیب</span>
 								</div>{/key}
 						{/if}
 						{#if cue[s]}<div class="cue">{cue[s]}</div>{/if}
 					</div>
 					<div class={['power', 'side' + s, { charged: f.meter === 100 }]}>
-						{#if f.timing > 0 && (local || training || s === 0)}<div class="prompt">
+						{#if (local || training || s === 0) && game.phase === 'fight' && f.knocked && f.meter >= AIR_RECOVERY_COST}
+							<div class={['prompt escape', { armed: !!f.recoveryDirection }]}>
+								<kbd>{pads[s] ? 'LB' : s ? 'I' : 'R'}</kbd> گریز هوایی
+							</div>
+						{:else if (local || training || s === 0) && f.grapple && !f.grapple.command}
+							<div class="prompt escape">
+								<kbd>{pads[s] ? 'X + A' : s ? 'J + K' : 'F + G'}</kbd> رهایی
+							</div>
+						{:else if f.timing > 0 && (local || training || s === 0)}<div class="prompt">
 								{#if training && f.action === 'punch'}<span>
-										{pads[s] ? 'X' : s ? 'J' : 'F'} Cross ·
+										{pads[s] ? 'X' : s ? 'J' : 'F'} مشت مستقیم ·
 									</span>
 								{:else if training && (f.action === 'cross' || f.action === 'uppercut')}<span>
-										{pads[s] ? 'A' : s ? 'K' : 'G'} Kick ·
+										{pads[s] ? 'A' : s ? 'K' : 'G'} لگد ·
 									</span>{/if}
-								<b style={'--timer:' + f.timing * 360 + 'deg'}>{pads[s] ? 'Y' : s ? 'L' : 'H'}</b> Special
+								<b style={'--timer:' + f.timing * 360 + 'deg'}>{pads[s] ? 'Y' : s ? 'L' : 'H'}</b> ویژه
 							</div>{/if}
 						<div class="bar"><div style:width={f.meter + '%'}></div></div>
 						<small>
-							{f.meter === 100 ? (pads[s] ? 'RB' : s ? 'O' : 'T') + ' · Super' : 'Super'}
+							{f.meter === 100 ? (pads[s] ? 'RB' : s ? 'O' : 'T') + ' · نهایی' : 'نهایی'}
 							{#if f.heat}
-								· Heat ×{f.heat}{/if}{#if f.chill > 0}
-								· Frost{/if}
+								· گرما ×{fa(f.heat)}{/if}{#if f.chill > 0}
+								· یخ‌زدگی{/if}
 						</small>
 					</div>
 				{/each}
 				{#if training && game.phase === 'fight' && superSide === -1}
 					<div class="practice">
-						<button onclick={nextDrill} aria-label="Change sparring drill">
-							<kbd>{pads[0] ? 'View' : 'Q'}</kbd>{drills[drill]}
+						<button onclick={nextDrill} aria-label="تغییر تمرین حریف">
+							<kbd>{pads[0] ? 'View' : 'Q'}</kbd>{drillNames[drill]}
 						</button>
-						<button onclick={resetPractice}><kbd>{pads[0] ? 'B' : '⌫'}</kbd>Reset</button>
+						<button onclick={resetPractice}><kbd>{pads[0] ? 'B' : '⌫'}</kbd>بازنشانی</button>
 					</div>
 				{/if}
-				<div class="timer">{training ? '∞' : game.seconds}</div>
-				<button class="pause" onclick={() => pause()} aria-label="Pause">
+				<div class="timer">{training ? '∞' : fa(game.seconds)}</div>
+				<button class="pause" onclick={() => pause()} aria-label="مکث">
 					<Pause size={18} fill="currentColor" />
 				</button>
 			</div>
@@ -634,23 +684,23 @@
 				{#key game.phase}<div class={['shout', { finish: game.phase === 'ko' }]}>
 						{game.phase === 'ko'
 							? game.winner === null
-								? 'Draw'
+								? 'مساوی'
 								: game.seconds === 0
-									? 'Time'
-									: 'K.O.'
+									? 'پایان وقت'
+									: 'ضربهٔ فنی'
 							: game.phase === 'ready'
 								? training
-									? 'Training'
-									: 'Round ' + game.round
-								: 'Fight'}
+									? 'تمرین'
+									: 'دور ' + fa(game.round)
+								: 'نبرد'}
 					</div>{/key}
 			{/if}
 		</div>
 		{#if screen === 'game'}
-			<div class="touch">
+			<div class={['touch', { intro: introducing }]}>
 				{#each touchKeys as key, i (key)}
 					<button
-						aria-label={key}
+						aria-label={touchNames[i]}
 						class={key}
 						onpointerdown={(e) => pointer(e, key)}
 						onlostpointercapture={(e) => input.pointer(e.pointerId)}
@@ -670,29 +720,31 @@
 				]}
 			>
 				<div class="panel">
-					{#if screen === 'loading'}<h2>Mount Damavand</h2>
-						<p>Entering the arena…</p>
-					{:else if screen === 'error'}<h2>Arena unavailable</h2>
-						<p>Check that WebGL 2 is enabled and try again.</p>
-						<button onclick={home}>Fighter Select</button>
+					{#if screen === 'loading'}<h2>{place.name}</h2>
+						<p>ورود به میدان…</p>
+					{:else if screen === 'error'}<h2>میدان بارگذاری نشد</h2>
+						<p>از فعال بودن WebGL 2 در مرورگر مطمئن شو و دوباره تلاش کن.</p>
+						<button onclick={home}>انتخاب مبارز</button>
 					{:else}
 						{#if screen === 'over'}<small>
-								Victory · {game.fighters[game.winner ?? 0].wins} – {game.fighters[
-									game.winner === 0 ? 1 : 0
-								].wins}
-							</small>{:else}<small>{notice || 'Mount Damavand'}</small>{/if}
-						<h2>{screen === 'over' ? roster[picks[game.winner ?? 0]].name + ' wins' : 'Paused'}</h2>
+								پیروزی · {fa(game.fighters[game.winner ?? 0].wins)} به {fa(
+									game.fighters[game.winner === 0 ? 1 : 0].wins
+								)}
+							</small>{:else}<small>{notice || place.name}</small>{/if}
+						<h2>
+							{screen === 'over' ? roster[picks[game.winner ?? 0]].name + ' پیروز شد' : 'مکث'}
+						</h2>
 						<button class={{ focus: index === 0 }} onclick={() => option(0)}>
-							{#if screen === 'over'}<RotateCcw />Rematch{:else}<Play />Resume{/if}
+							{#if screen === 'over'}<RotateCcw />نبرد دوباره{:else}<Play />ادامه{/if}
 						</button>
 						{#if screen === 'paused'}<button class={{ focus: index === 1 }} onclick={controls}>
-								<Gamepad2 />Controls
+								<Gamepad2 /> راهنما
 							</button>{/if}
 						<button class={{ focus: index === (screen === 'paused' ? 2 : 1) }} onclick={home}>
-							<LayoutGrid />Fighter Select
+							<LayoutGrid />انتخاب مبارز
 						</button>
 						<button onclick={sound}>
-							{#if muted}<VolumeX />Enable sound{:else}<Volume2 />Mute sound{/if}
+							{#if muted}<VolumeX />وصل صدا{:else}<Volume2 />قطع صدا{/if}
 						</button>
 					{/if}
 				</div>
@@ -705,16 +757,16 @@
 		dialog = node;
 	}}
 	oncancel={close}
-	aria-label="Controls and moves"
+	aria-label="راهنمای بازی و فنون"
 >
-	<button class="close" aria-label="Close" onclick={close}><X /></button>
+	<button class="close" aria-label="بستن" onclick={close}><X /></button>
 	<nav>
 		<button class={{ chosen: !moves }} onclick={() => (moves = 0)}>
-			<Gamepad2 />Controls
+			<Gamepad2 /> راهنما
 		</button><button class={{ chosen: moves === 1 }} onclick={() => (moves = 1)}>
-			<BookOpen />Moves
+			<BookOpen /> حرکات
 		</button>
-		<button class={{ chosen: moves === 2 }} onclick={() => (moves = 2)}><Swords /> Tech</button>
+		<button class={{ chosen: moves === 2 }} onclick={() => (moves = 2)}><Swords /> فنون</button>
 	</nav>
 	{#if moves === 2}
 		{#each lessons as lesson (lesson[0])}<div class="move">
@@ -726,7 +778,7 @@
 			{#each roster[id].moves as move, i (move)}
 				<div class="move">
 					<strong>
-						{move[0]}<small>{['Special', 'Forward + Special', 'Super'][i]}</small>
+						{move[0]}<small>{['ویژه', 'جلو + ویژه', 'نهایی', 'پایین + ویژه'][i]}</small>
 					</strong><span>{move[1]}</span>
 				</div>
 			{/each}
@@ -734,7 +786,7 @@
 	{:else}
 		<table>
 			<thead>
-				<tr><th>Action</th><th>Player 1</th><th>Player 2</th><th>Gamepad</th></tr>
+				<tr><th>حرکت</th><th>بازیکن ۱</th><th>بازیکن ۲</th><th>دسته</th></tr>
 			</thead><tbody>
 				{#each help as row (row)}<tr>
 						{#each row as cell (cell)}<td>{cell}</td>{/each}
@@ -742,16 +794,23 @@
 			</tbody>
 		</table>
 		<p>
-			Press a button on each controller to connect. {pads.filter(Boolean).length} connected. Use Esc or
-			Start to pause.
+			برای اتصال هر دسته یکی از دکمه‌های آن را بزن. تعداد دسته‌های متصل {fa(
+				pads.filter(Boolean).length
+			)} است. برای مکث <bdi>Esc</bdi> یا <bdi>Start</bdi> را بزن.
 		</p>
 		<p>
-			On select, use A / D for P1 and the arrows for the rival. On a pad, use left or right to pick,
-			RB to switch sides, LB for mode, Y for difficulty and A to fight.
+			در صفحهٔ انتخاب، با <bdi>A / D</bdi> مبارز اول، با پیکان‌ها حریف و با <bdi>Q / E</bdi> میدان را
+			عوض کن. روی دسته با <bdi>RB</bdi> طرف، با <bdi>LB</bdi> حالت بازی، با <bdi>Y</bdi> سختی و با
+			<bdi>B</bdi> میدان را انتخاب کن.
+		</p>
+		<p>
+			در تمرین، با <bdi>Q</bdi> یا <bdi>View</bdi> رفتار حریف را تغییر بده و با <bdi>⌫</bdi> یا
+			<bdi>B</bdi> مبارزان را به فاصلهٔ نزدیک برگردان.
 		</p>
 	{/if}
 	<p>
-		<strong>Timing</strong> · Guard just before impact to parry. Tap Special when the ring appears after
-		a hit or parry. Hold toward your rival for the second special. Fill the meter for a super.
+		<strong>زمان‌بندی</strong> · لحظه‌ای پیش از برخورد دفاع کن تا ضربه را دفع کنی. با روشن شدن حلقه ضربهٔ
+		ویژه را بزن. برای فن‌های دیگر، جلو یا پایین را هم نگه دار. با پر شدن نوار نیرو می‌توانی ضربهٔ نهایی
+		بزنی.
 	</p>
 </dialog>

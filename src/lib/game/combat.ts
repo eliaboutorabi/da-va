@@ -2,10 +2,14 @@ import type { Action, Controls, EventKind, FighterId, FighterState, Match, Side 
 import {
 	basics,
 	hotSwing,
+	isSignature,
 	jumpKick,
 	jumpPunch,
+	MIRAGE_REACH,
 	moves,
 	riposte,
+	runningCross,
+	runningKick,
 	speeds,
 	sweep,
 	type Attack,
@@ -13,7 +17,7 @@ import {
 } from './moves';
 
 export const FPS = 60;
-export const FIRST_INTRO_FRAMES = 160;
+export const FIRST_INTRO_FRAMES = 320;
 export const SUPER_FREEZE = 24;
 export const READY_FRAMES = 75;
 export const KO_FRAMES = 110;
@@ -25,6 +29,7 @@ const GRAVITY = 0.006;
 type Command = Attack | 'jump' | 'dash';
 const ESCAPE_WINDOW = 10;
 const DASH_WINDOW = 13;
+export const AIR_RECOVERY_COST = 20;
 
 interface Actor extends FighterState {
 	side: Side;
@@ -37,6 +42,7 @@ interface Actor extends FighterState {
 	nextImpact: number;
 	juggles: number;
 	knocked: boolean;
+	recoveryDirection: number;
 	bounced: boolean;
 	comboTime: number;
 	throwBreak: boolean;
@@ -89,6 +95,7 @@ function spawn(id: FighterId, side: Side, wins = 0): Actor {
 		nextImpact: 0,
 		juggles: 0,
 		knocked: false,
+		recoveryDirection: 0,
 		bounced: false,
 		comboTime: 0,
 		combo: 0,
@@ -127,7 +134,7 @@ export function createMatch(a: FighterId, b: FighterId): Battle {
 }
 
 function emit(m: Battle, type: EventKind, f: Actor, x = f.x, y = f.y + 1) {
-	m.events.push({ type, side: f.side, x, y });
+	m.events.push({ type, action: f.action, side: f.side, x, y });
 }
 
 function change(f: Actor, action: Action, duration = 0) {
@@ -137,7 +144,7 @@ function change(f: Actor, action: Action, duration = 0) {
 	f.moving = 0;
 	f.crouching = false;
 	f.move = undefined;
-	f.perfect = f.armored = false;
+	f.perfect = f.armored = f.recovering = false;
 	f.strikes = f.nextImpact = 0;
 	f.grapple = undefined;
 }
@@ -151,10 +158,14 @@ function capture(f: Actor, input: Controls) {
 		(+input.special << 3) |
 		(+input.super << 4) |
 		(+input.left << 5) |
-		(+input.right << 6);
+		(+input.right << 6) |
+		(+input.block << 7);
 	const edges = mask & ~f.pressed;
 	f.pressed = mask;
 	const direction = +input.right - +input.left;
+	// A fresh guard press during launch or hitstop arms an air recovery.
+	if (f.knocked && edges & 128 && f.meter >= AIR_RECOVERY_COST)
+		f.recoveryDirection = direction || -f.facing;
 	const forward = direction === f.facing;
 	const tap = direction !== 0 && !!(edges & 96);
 	const dash = tap && f.tapDirection === direction && f.tapAge > 0;
@@ -168,7 +179,7 @@ function capture(f: Actor, input: Controls) {
 	f.chordAge = edges & 6 ? 2 : Math.max(0, f.chordAge - 1);
 	let command: Command | undefined;
 	if (edges & 16 && f.meter === 100) command = 'super';
-	else if (edges & 8) command = forward ? 'forward' : 'special';
+	else if (edges & 8) command = input.down ? 'down' : forward ? 'forward' : 'special';
 	else if (f.throwBreak && !f.airborne) command = 'throw';
 	else if (edges & 4) command = forward && !input.down && !f.airborne ? 'roundhouse' : 'kick';
 	else if (edges & 2)
@@ -188,13 +199,13 @@ function capture(f: Actor, input: Controls) {
 }
 
 function attack(m: Battle, f: Actor, key: Attack, low: boolean, perfect: boolean) {
-	let data =
-		key === 'forward' || key === 'special' || key === 'super'
-			? moves[f.id][key]
-			: key === 'kick' && low
-				? sweep
-				: basics[key];
+	const running = f.action === 'dash' && f.moving > 0 && !low;
+	if (running && key === 'punch') key = 'cross';
+	if (running && key === 'kick') key = 'roundhouse';
+	let data = isSignature(key) ? moves[f.id][key] : key === 'kick' && low ? sweep : basics[key];
 	if (perfect && data.counter) data = riposte;
+	if (running && key === 'cross') data = runningCross;
+	if (running && key === 'roundhouse') data = runningKick;
 	if (f.airborne && key === 'kick') data = jumpKick;
 	if (f.airborne && key === 'punch') data = jumpPunch;
 	if (f.id === 'kaveh' && key === 'forward' && f.heat > 0) {
@@ -218,14 +229,14 @@ function attack(m: Battle, f: Actor, key: Attack, low: boolean, perfect: boolean
 			: key === 'throw' || key === 'uppercut' || key === 'cross'
 				? 'punch'
 				: key;
-	emit(m, sound, f);
+	emit(m, sound === 'down' ? 'special' : sound, f);
 	if (perfect) emit(m, 'perfect', f);
 }
 
 // Primary attacks can only cancel up the chain on a clean hit. A pressed
 // special after contact can always take the shorter route out of the string.
 function canChain(from: Action, to: Attack) {
-	if (to === 'special' || to === 'forward' || to === 'super') return true;
+	if (isSignature(to)) return true;
 	if (from === 'punch') return to === 'cross' || to === 'kick' || to === 'uppercut';
 	if (from === 'cross') return to === 'uppercut' || to === 'roundhouse' || to === 'kick';
 	return from === 'uppercut' && (to === 'kick' || to === 'cross');
@@ -267,7 +278,7 @@ function command(m: Battle, f: Actor) {
 		if (!free && !cancel && !chord) return;
 		if (f.airborne && key !== 'punch' && key !== 'kick') return;
 		if (key === 'super' && f.meter < 100) return;
-		const perfect = cancel && (key === 'special' || key === 'forward');
+		const perfect = cancel && key !== 'super' && isSignature(key);
 		attack(m, f, key, low && !f.airborne, perfect);
 	}
 	f.queue = undefined;
@@ -284,12 +295,30 @@ function recover(f: Actor, c: Controls) {
 		if (f.airborne) return;
 		change(f, 'downed', 15);
 		f.knocked = false;
+		f.recoveryDirection = 0;
 		f.vx = 0;
 		f.bounced = false;
 		f.juggles = 0;
 		return;
 	}
 	change(f, 'idle');
+}
+
+function airRecover(m: Battle, f: Actor, c: Controls) {
+	// A launch can still be juggled on the way up. On descent, spend meter
+	// to break the fall and steer clear of the next attack.
+	if (!f.recoveryDirection || !f.knocked || !f.airborne || f.vy > 0 || f.meter < AIR_RECOVERY_COST)
+		return;
+	change(f, 'jump', 8);
+	f.recovering = true;
+	f.meter -= AIR_RECOVERY_COST;
+	f.knocked = f.bounced = false;
+	f.juggles = 0;
+	f.queue = undefined;
+	f.vx = (+c.right - +c.left || f.recoveryDirection) * 0.067;
+	f.recoveryDirection = 0;
+	f.vy = f.y > 1.15 ? 0 : 0.024;
+	emit(m, 'parry', f);
 }
 
 function act(m: Battle, f: Actor, c: Controls) {
@@ -299,11 +328,14 @@ function act(m: Battle, f: Actor, c: Controls) {
 	if (f.tapAge) f.tapAge--;
 	if (f.chill) f.chill--;
 	if (f.comboTime && --f.comboTime === 0) f.combo = f.comboDamage = 0;
+	airRecover(m, f, c);
 	if (f.duration && f.age >= f.duration) recover(f, c);
 	command(m, f);
 	if (f.buffer > 0 && --f.buffer === 0) f.queue = undefined;
 	if (f.confirm > 0) f.confirm--;
 	const direction = +c.right - +c.left;
+	// Let players feint a running strike by braking into guard.
+	if (f.action === 'dash' && f.age >= 4 && c.block) change(f, 'block');
 	if (f.action === 'dash' || f.action === 'rise') {
 		const velocity = f.action === 'dash' ? f.dashSpeed : 0.062;
 		f.x += velocity * f.moving * f.facing * (1.2 - (f.age / f.duration) * 0.65);
@@ -322,8 +354,16 @@ function act(m: Battle, f: Actor, c: Controls) {
 	}
 	if (f.move) {
 		const move = f.move;
+		if (f.action === 'down' && f.id === 'zahak') f.crouching = f.age < move.startup;
 		if (f.age >= move.startup) f.armored = false;
-		if (move.advance && f.age < move.startup) f.x += (f.facing * move.advance) / move.startup;
+		if (move.advance && f.age < move.startup) {
+			const retreat = move.retreat;
+			const speed =
+				retreat && f.age < retreat[1]
+					? -retreat[0] / retreat[1]
+					: move.advance / (move.startup - (retreat?.[1] ?? 0));
+			f.x += f.facing * speed;
+		}
 		if (f.age === move.startup && move.trap) {
 			const reach = f.id === 'sudabeh' ? 0.78 : move.reach;
 			f.zone = { x: clamp(f.x + f.facing * reach), radius: move.trap, life: 1 };
@@ -389,7 +429,14 @@ interface Contact {
 }
 
 function detect(from: Actor, to: Actor): Contact | undefined {
-	if (to.action === 'downed' || to.action === 'rise' || to.grapple || to.juggles >= 2) return;
+	if (
+		to.action === 'downed' ||
+		to.action === 'rise' ||
+		to.recovering ||
+		to.grapple ||
+		to.juggles >= 2
+	)
+		return;
 	const zone =
 		!!from.zone &&
 		Math.abs(from.zone.x - to.x) <= from.zone.radius &&
@@ -414,15 +461,13 @@ function detect(from: Actor, to: Actor): Contact | undefined {
 		if (move.height === 'high' && to.crouching) return;
 		if (move.height === 'low' && to.y > 0.35) return;
 		const height = from.y - to.y;
-		if (key !== 'super' && key !== 'uppercut' && (height > 1.1 || height < -1.03)) return;
-		if (
-			to.action === 'dash' &&
-			to.moving < 0 &&
-			to.age < 4 &&
-			key !== 'super' &&
-			move.height !== 'low'
-		)
+		if (key !== 'super' && key !== 'uppercut' && !move.antiAir && (height > 1.1 || height < -1.03))
 			return;
+		if (key !== 'super' && move.height !== 'low') {
+			if (to.action === 'dash' && to.moving < 0 && to.age < 4) return;
+			const evade = to.move?.evade;
+			if (evade && !move.grab && to.age >= evade[0] && to.age < evade[1]) return;
+		}
 		if (
 			move.grab &&
 			(to.airborne ||
@@ -530,6 +575,32 @@ function switchSides(a: Actor, b: Actor) {
 	b.facing = a.facing === 1 ? -1 : 1;
 }
 
+function castingMirage(f: Actor) {
+	return f.id === 'sudabeh' && f.action === 'down' && f.age === 8;
+}
+
+function silkMirage(a: Actor, b: Actor) {
+	const caster = castingMirage(a) ? a : castingMirage(b) ? b : null;
+	if (!caster) return;
+	const target = caster === a ? b : a;
+	const gap = (target.x - caster.x) * caster.facing;
+	if (
+		gap < 0 ||
+		gap > MIRAGE_REACH ||
+		target.airborne ||
+		target.knocked ||
+		target.action === 'rise' ||
+		target.action === 'downed'
+	)
+		return;
+	if (castingMirage(target)) return switchSides(a, b);
+	// Emerge behind the opponent. If the corner is occupied, move them
+	// just enough to make room. Committed strikes keep their facing.
+	if (EDGE - BODY < target.x * caster.facing) target.x = (EDGE - BODY) * caster.facing;
+	caster.x = target.x + caster.facing * BODY;
+	caster.facing = caster.facing === 1 ? -1 : 1;
+}
+
 function resolve(m: Battle, h: Contact, trade = false) {
 	const { from, to, move, key, zone, result, perfect, pulse } = h;
 	const basic = key in basics;
@@ -587,6 +658,7 @@ function resolve(m: Battle, h: Contact, trade = false) {
 	}
 	const pulses = move.pulses ?? 1;
 	const last = pulse === pulses - 1;
+	if (key === 'down' && from.id === 'kaveh') from.heat = Math.min(2, from.heat + 1);
 	if (result === 'block') {
 		const low = to.crouching;
 		change(to, 'block', power ? 17 : basic ? 7 : 11);
@@ -609,15 +681,23 @@ function resolve(m: Battle, h: Contact, trade = false) {
 	} else {
 		const snared = zone && from.id === 'zahak';
 		const pull = key === 'forward' && from.id === 'anahita';
+		const crumple = key === 'down' && from.id === 'div-e-sepid' && to.chill && !to.airborne;
+		const vertical = key === 'uppercut' || (key === 'down' && from.id === 'rostam');
+		if (crumple) to.chill = 0;
+		if (key === 'down' && from.id === 'ibn-sina' && !trade) {
+			const stolen = Math.min(20, to.meter, 100 - from.meter);
+			to.meter -= stolen;
+			meter(from, stolen);
+		}
 		// Trading a hit stops a side switch. Both knockbacks must use the
 		// same orientation, regardless of which side the resolver visits first.
 		const swap =
 			!trade &&
 			((zone && from.id === 'sudabeh' && to.action === 'dash') ||
 				(from.id === 'anahita' && key === 'special' && perfect));
-		const stun = !last ? 13 : power ? 32 : snared ? 24 : key === 'punch' ? 16 : 19;
+		const stun = !last ? 13 : power ? 32 : crumple ? 42 : snared ? 24 : key === 'punch' ? 16 : 19;
 		const push =
-			!last || snared || swap
+			!last || snared || swap || crumple
 				? 0
 				: pull
 					? -0.34
@@ -625,14 +705,15 @@ function resolve(m: Battle, h: Contact, trade = false) {
 						? 0.22
 						: key === 'roundhouse'
 							? 0.16
-							: key === 'uppercut'
+							: vertical
 								? 0.02
 								: basic
 									? 0.034
 									: 0.115;
 		const lift = !last ? 0 : power ? 0.095 : (move.launch ?? 0);
 		const interrupted = h.interrupt && !power;
-		damage(from, to, amount + (interrupted ? 2 : 0), !power);
+		const antiAir = move.antiAir && from.id === 'zahak' && to.airborne && !pulse;
+		damage(from, to, amount + (interrupted ? 2 : 0) + (antiAir ? 4 : 0), !power);
 		hurt(to, stun + (interrupted ? 4 : 0), sign * push, lift);
 		if (swap) switchSides(from, to);
 		if (from.id === 'div-e-sepid' && key === 'forward') to.chill = 150;
@@ -714,11 +795,12 @@ export function step(m: Battle, inputs: [Controls, Controls]): void {
 	}
 	act(m, a, inputs[0]);
 	act(m, b, inputs[1]);
+	silkMirage(a, b);
 	separate(a, b);
 	for (const f of m.fighters) {
-		if (f.action === 'super' && f.age === f.move?.startup) {
+		if ((f.action === 'super' || f.action === 'down') && f.age === f.move?.startup) {
 			if (f.id === 'ibn-sina') m.fighters[1 - f.side].zone = undefined;
-			if (f.id === 'kaveh') f.heat = 2;
+			if (f.id === 'kaveh' && f.action === 'super') f.heat = 2;
 		}
 		if (f.grapple) grapple(m, m.fighters[1 - f.side], f);
 	}

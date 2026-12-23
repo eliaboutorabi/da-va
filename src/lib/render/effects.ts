@@ -1,3 +1,4 @@
+import type { Arena } from '../game/arenas';
 import { roster } from '../game/roster';
 import type { FighterState, FighterId, GameEvent, Match } from '../game/types';
 import { ease, unit, type Shot } from './direction';
@@ -36,7 +37,7 @@ function flare(c: Paint, x: number, y: number, r: number, tint: string) {
 	bloom(c, x, y, r * 2.65, r * 0.084, tint, 0.92);
 	bloom(c, x, y, r * 0.51, r * 0.34, white, 0.94);
 }
-function atmosphere(c: Paint, m: Match, shot: Shot, reduced: boolean) {
+function atmosphere(c: Paint, m: Match, shot: Shot, reduced: boolean, venue: Arena['id']) {
 	const w = c.canvas.width,
 		h = c.canvas.height,
 		t = m.frame / 60;
@@ -73,16 +74,31 @@ function atmosphere(c: Paint, m: Match, shot: Shot, reduced: boolean) {
 	c.globalCompositeOperation = 'lighter';
 	c.globalAlpha = strength;
 	if (shot.burst) bloom(c, w * 0.5, h * 0.6, w * 0.8, h * 0.7, shot.color, 0.145 * shot.burst);
-	for (let i = 0; i < (rush ? 112 : 44); i++) {
+	const forge = venue === 'forge',
+		garden = venue === 'isfahan',
+		dust = venue === 'persepolis';
+	const speed = forge ? 1.8 : garden ? 0.28 : dust ? 0.57 : 1;
+	for (let i = 0; i < (rush ? 112 : forge ? 80 : 44); i++) {
 		const [a, b, d, g] = samples[i];
-		const p = (a + t * (0.064 + 0.11 * g)) % 1;
-		const x = w * ((b + p * 0.43 + 0.017 * Math.cos(t * 2 + d * 9)) % 1),
-			y = h * (0.93 - p * 0.85);
+		const p = (a + t * speed * (0.064 + 0.11 * g)) % 1;
+		const x =
+				w * ((b + p * (forge ? 0.14 : dust ? 0.85 : 0.43) + 0.017 * Math.cos(t * 2 + d * 9)) % 1),
+			y = h * (garden ? 0.81 - 0.49 * p + 0.05 * Math.sin(t + d * 21) : 0.93 - p * 0.85);
 		const r = h * (0.0008 + d * d * 0.0018);
 		c.globalAlpha = strength * (0.64 + 0.28 * Math.sin(g * 32 + t * 5)) * Math.sin(p * Math.PI);
-		c.fillStyle = rush ? shot.color : g > 0.5 ? '#ffa84d' : '#f9d291';
-		c.fillRect(x, y, r, r * (0.7 + g));
-		if (i % 5 === 0) bloom(c, x, y, r * 5, r * 5, rush ? shot.color : gold, 0.48);
+		c.fillStyle = rush
+			? shot.color
+			: garden
+				? '#fff29a'
+				: dust
+					? '#ffe4c277'
+					: forge
+						? '#ff7637'
+						: g > 0.5
+							? '#ffa84d'
+							: '#f9d291';
+		c.fillRect(x, y, r, r * (forge ? 3 + g : 0.7 + g));
+		if (garden || i % 5 === 0) bloom(c, x, y, r * 5, r * 5, rush ? shot.color : gold, 0.48);
 	}
 	if (rush) {
 		c.translate(w / 2, h * 0.52);
@@ -339,11 +355,101 @@ function ultimate(c: Paint, f: FighterState, shot: Shot, tint: string) {
 	}
 }
 
+// Time the silhouette and the leading edge of each effect to the move's active frames.
+function downStrike(c: Paint, f: FighterState, tint: string) {
+	const { id, progress: p, time: t } = f;
+	const drive = ease((p - 0.13) / 0.31);
+	const shock = unit((p - 0.39) / 0.52);
+	c.globalAlpha = unit(p * 9) * unit((0.92 - p) * 3);
+	switch (id) {
+		case 'rostam': {
+			const r = 0.14 + 2.1 * ease((p - 0.32) / 0.26);
+			bloom(c, 0.36, 0.055, r, 0.19, tint, 0.57);
+			ripple(c, tint, 0.36, 0.025, r, 0.09, 0);
+			if (p > 0.26) arc(c, gold, 0.35, 0.1, 0.34 + r, 0.07, 0.095, 0.07, t, 0.05);
+			spray(c, 0.38, 0.065, tint, shock, 86, 1.75, 0.57, 1.23, 1.76);
+			break;
+		}
+		case 'zahak':
+			for (let i = 0; i < 2; i++) {
+				const l = ease((p - 0.14 * i - 0.06) / 0.23);
+				if (!l) continue;
+				const x = 0.29 + l * (1.08 - i * 0.27),
+					y = 0.64 + l * (1.36 + i * 0.27);
+				arc(c, tint, 0.37, 0.51, x, y, i ? 0.38 : -0.41, 0.073, t, 0.1);
+				spray(c, x, y, tint, unit((p - 0.12 * i - 0.13) * 1.55), 25, 0.18, 0.32, 0.46, 0.62);
+			}
+			break;
+		case 'gordafarid':
+			arc(c, tint, -0.46, 0.27, 1.54 * drive, 0.36 + 1.14 * drive, 0.82, 0.107, t, 0.075);
+			arc(c, gold, -0.27, 0.27, 1.53 * drive, 0.32 + 1.03 * drive, 0.64, 0.04, t, 0.05);
+			spray(c, 1.33, 1.37, tint, shock, 48, 0.28, 0.18, 0.95, 0.75);
+			break;
+		case 'ibn-sina':
+			for (let i = 0; i < 3; i++)
+				ripple(
+					c,
+					tint,
+					1.89 - 1.23 * drive,
+					1.14,
+					0.2 + 0.17 * i,
+					0.41,
+					t * 0.058 + (Math.PI * i) / 3
+				);
+			bloom(c, 0.63, 1.14, 0.42, 0.42, tint, 0.54 * drive);
+			for (let i = 0; i < 2; i++)
+				arc(c, tint, 1.98, 0.94 + i * 0.38, 0.51, 1.17, i ? 0.17 : -0.28, 0.05, t, 0.15);
+			spray(c, 1.78, 1.05, tint, p, 42, -1.33, 0.26, 0.48, 0.26);
+			break;
+		case 'kaveh':
+		case 'div-e-sepid': {
+			const frost = id === 'div-e-sepid';
+			const fall = ease((p - 0.27) / 0.2);
+			const x = 0.73 + 0.8 * fall,
+				y = 2.23 - (frost ? 1.94 : 1.56) * fall;
+			arc(c, tint, -0.23, 1.96, x, y, 0.64, 0.11, t, 0.04);
+			bloom(c, x, y, 0.52, 0.62, tint, 0.67);
+			spray(c, 1.38, 0.32, tint, shock, 75, 0.42, 1.4, 1.67, 1.51);
+			break;
+		}
+		case 'anahita': {
+			const y = -f.y + 0.05,
+				top = 2.24 * ease(p * 3.4);
+			for (let i = 0; i < 3; i++)
+				arc(
+					c,
+					tint,
+					0.06 + i * 0.19,
+					y,
+					0.84 + i * 0.26,
+					top - 0.13 * i,
+					0.48 - 0.35 * i,
+					0.097,
+					t,
+					0.16
+				);
+			spray(c, 0.42, y, tint, p, 90, 0.47, 3.69, 1.48, 2.51);
+			ripple(c, tint, 0.41, y, drive, 0.11, 0);
+			break;
+		}
+		case 'sudabeh':
+			for (let i = 0; i < 4; i++) {
+				const spin = t * 0.26 + (i * Math.PI) / 2;
+				const x = 0.68 * Math.sin(spin);
+				arc(c, tint, x, 0.04, -x + 0.26 * drive, 2.02, 0.83 * Math.cos(spin), 0.12, t, 0.12);
+			}
+			spray(c, 0, 0.48, tint, p, 82, 0.22, 1.43, 1.39, 0.42);
+			if (p > 0.27) arc(c, '#ff9270', 0.12, 1.54, 1.56 * drive, 0.91, -0.22, 0.07, t);
+			break;
+	}
+}
+
 function attack(c: Paint, f: FighterState, shot: Shot) {
 	const { action, id, progress: p, time: t } = f,
 		tint = roster[id].color;
 	if (action === 'super') return ultimate(c, f, shot, tint);
 	if (f.chill > 0) bloom(c, 0, 0.15, 0.59, 0.41, '#87d6ff', 0.44);
+	if (action === 'down') return downStrike(c, f, tint);
 	const reach = ease((p - 0.115) / 0.26),
 		life = reach * unit((0.78 - p) * 4);
 	if (!life) return;
@@ -437,7 +543,10 @@ export class Effects {
 	private ctx: Paint;
 	private bursts: Burst[] = [];
 	private current?: Match['fighters'];
-	constructor(canvas: HTMLCanvasElement) {
+	constructor(
+		canvas: HTMLCanvasElement,
+		private venue: Arena['id'] = 'damavand'
+	) {
 		const ctx = canvas.getContext('2d');
 		if (!ctx) throw new Error('The effects layer requires Canvas 2D');
 		this.ctx = ctx;
@@ -481,7 +590,7 @@ export class Effects {
 		const c = this.ctx;
 		c.clearRect(0, 0, c.canvas.width, c.canvas.height);
 		c.save();
-		atmosphere(c, m, shot, reduced);
+		atmosphere(c, m, shot, reduced, this.venue);
 		c.restore();
 		c.save();
 		c.globalCompositeOperation = 'lighter';

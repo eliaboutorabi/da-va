@@ -59,7 +59,9 @@ export class Director {
 		const impact = unit(1 - (m.frame - this.impactAt) / 17) ** 2 * this.heavy;
 		const burst = unit(1 - (m.frame - this.impactAt) / 9) ** 2 * this.heavy;
 		const power = unit((frames + 1) / 5) * (1 - ease((frames - 41) / 39));
-		const casting = m.fighters.find((f) => f.action === 'forward' || f.action === 'special');
+		const casting = m.fighters.find(
+			(f) => f.action === 'forward' || f.action === 'special' || f.action === 'down'
+		);
 		const magic = casting ? Math.sin(Math.PI * casting.progress) ** 2 : 0;
 		const source = power > 0 ? fighter : casting;
 		const color = source ? roster[source.id].color : this.hue;

@@ -1,45 +1,86 @@
-# Da’va · Legends of Persia
+<div dir="rtl">
 
-[Play in your browser](https://eliaboutorabi.github.io/da-va/) · [Concept board](docs/concepts/README.md) · [Modeling workflow](docs/modeling.md) · [Art sources and prompts](docs/game-art-ii.md)
+# دعوا | اسطوره‌های ایران
 
-Fight on the terrace below Mount Damavand. Choose **Vs CPU** for a solo match at one of three difficulty levels, or **Local VS** to share a screen. In **Training**, try any fighter with an unlimited timer and a full super meter. Press **Q** or the controller’s View button to cycle through Free, High guard, Low guard, Jab, Sweep, and Throw. Press **Backspace** or B to reset the fighters at close range. A second player can take over the practice partner during any drill. Press Enter or the A button to skip the entrances. In competitive modes, the first player to win two 60-second rounds wins the duel.
+[بازی در مرورگر](https://eliaboutorabi.github.io/da-va/) · [طرح‌های اولیه](docs/concepts/README.md) · [میدان‌های نبرد](docs/arenas.md) · [مدل‌سازی](docs/modeling.md) · [منابع تصویری](docs/game-art-ii.md)
 
-![Rostam facing Zahak on Mount Damavand in the game](docs/screenshots/rostam-zahak.webp)
+از میان هشت مبارز، یکی را انتخاب کن و در دامنهٔ دماوند، تخت جمشید، باغِ اصفهان یا کورهٔ کاوه به میدان برو. برای بازی به مرورگری با WebGL 2 نیاز داری. نصب بازی لازم نیست.
 
-## Play
+- **تک‌نفره** — در یکی از سه سطح آسان، معمولی یا دشوار به مصاف رایانه برو.
+- **دونفره** — با یک دوست روی همان دستگاه بازی کن. دو دسته یا یک صفحه‌کلید مشترک کافی است.
+- **تمرین** — زمان و نیرو نامحدودند. پس از پایان حمله، نوار سلامتی دوباره پر می‌شود.
 
-Press a button on each controller to connect it. On the selection screen use A and D for P1 and the arrow keys for the rival. On a controller use the D-pad to choose, LB for mode, RB to switch sides with one pad, Y for difficulty and A to start. The **Controls** panel includes a **Moves** tab for the selected pair and a **Tech** tab for shared techniques. Some browsers need a click or a key press before audio starts.
+هر دور مسابقه ۶۰ ثانیه است. اگر زمان تمام شود، مبارزی که سلامتی بیشتری دارد دور را می‌برد. هرکس زودتر دو دور ببرد، پیروز نبرد است.
 
-| Action        | P1    | P2    | Xbox / PlayStation  |
-| ------------- | ----- | ----- | ------------------- |
-| Move          | A / D | ← / → | Left stick or D-pad |
-| Jump / crouch | W / S | ↑ / ↓ | Up / down           |
-| Punch         | F     | J     | X / □               |
-| Kick          | G     | K     | A / ×               |
-| Guard         | R     | I     | LB / L1             |
-| Special       | H     | L     | Y / △               |
-| Super         | T     | O     | RB / R1             |
-| Pause         | Esc   | Esc   | Start / Options     |
+![نبرد رستم و ضحاک در دامنهٔ دماوند](docs/screenshots/rostam-zahak.webp)
 
-Guard just before impact to parry. Crouch and guard to stop a sweep. Stand to block an overhead. After landing a punch, kick or parry, tap Special while the ring is visible for a timed follow-up. Hold toward your opponent for the second special. A full meter unlocks your super.
+## انتخاب مبارز و میدان
 
-- Tap a direction twice to dash. Hold a direction when you land after a knockdown to roll.
-- After a clean hit try Punch → Punch → Kick → Special. You can also take the shorter route straight into Special.
-- Use Down + Punch to launch. Try to catch the airborne fighter with a kick. Toward + Punch is a cross. Toward + Kick is an overhead.
-- Press Punch and Kick together up close to throw. The defending fighter can escape with the same input.
+با `A` و `D` مبارز اول و با پیکان‌های چپ و راست حریف را انتخاب کن. با `Q` به میدان قبلی و با `E` به میدان بعدی برو. برای شروع روی «نبرد» بزن یا `Enter` را فشار بده. برای رد کردن معرفی مبارزان، حتی در تمرین، دوباره `Enter` بزن.
 
-| Fighter     | Special     | Toward + Special | Super         |
-| ----------- | ----------- | ---------------- | ------------- |
-| Rostam      | Sun Guard   | Lion Rush        | Seven Trials  |
-| Zahak       | Fang Strike | Coil Snare       | Twin Eclipse  |
-| Gordafarid  | Falcon Heel | Gate Sweep       | Skybreaker    |
-| Ibn Sina    | Star Mirror | Violet Mist      | Vital Pulse   |
-| Kaveh       | Anvil Guard | Forge Swing      | Uprising      |
-| Anahita     | River Step  | Undertow         | Four Rivers   |
-| Div-e Sepid | Cave Grip   | Blind Snow       | Peak Crusher  |
-| Sudabeh     | Velvet Lure | Mirror Kiss      | Trial by Fire |
+اگر از دسته استفاده می‌کنی، برای اتصال هر دسته یکی از دکمه‌هایش را بزن. با جهت‌های چپ و راست مبارز را عوض کن. اگر یک دسته داری، با `RB` بین دو طرف جابه‌جا شو. با `LB` حالت بازی، با `Y` درجهٔ سختی و با `B` میدان را عوض کن. برای شروع و رد کردن معرفی از `A` استفاده کن.
 
-![Kaveh unleashing Uprising against Div-e Sepid](docs/screenshots/uprising.webp)
+در صفحهٔ انتخاب، «راهنما» را با `C` یا دکمهٔ `X` دسته باز کن. در بخش «حرکات» فن‌های دو مبارز انتخاب‌شده و در بخش «فنون» روش اجرای ضربه‌های مشترک را ببین.
+
+## دکمه‌ها در نبرد
+
+| حرکت      | بازیکن ۱  | بازیکن ۲  | Xbox              | PlayStation       |
+| --------- | --------- | --------- | ----------------- | ----------------- |
+| چپ و راست | `A` و `D` | `←` و `→` | دستهٔ چپ یا جهت‌ها | دستهٔ چپ یا جهت‌ها |
+| پرش       | `W`       | `↑`       | بالا              | بالا              |
+| نشستن     | `S`       | `↓`       | پایین             | پایین             |
+| مشت       | `F`       | `J`       | X                 | □                 |
+| لگد       | `G`       | `K`       | A                 | ×                 |
+| دفاع      | `R`       | `I`       | LB یا LT          | L1 یا L2          |
+| ویژه      | `H`       | `L`       | Y                 | △                 |
+| نهایی     | `T`       | `O`       | RB یا RT          | R1 یا R2          |
+| مکث       | `Esc`     | `Esc`     | Start             | Options           |
+
+روی صفحهٔ لمسی، بازیکن اول با دکمه‌های «م»، «ل»، «د»، «و» و «★» به‌ترتیب مشت، لگد، دفاع، ضربهٔ ویژه و ضربهٔ نهایی را اجرا می‌کند.
+
+## اولین تمرین
+
+پس از معرفی، با `Q` یا دکمهٔ `View` دسته، یکی از نُه تمرین را انتخاب کن. با `Backspace` یا دکمهٔ `B`، دو مبارز را دوباره در فاصلهٔ نزدیک قرار بده. بازیکن دوم هم می‌تواند در هر تمرین کنترل حریف را به دست بگیرد.
+
+۱. در حالت «آزاد» از نزدیک دو مشت و یک لگد بزن. بعد از برخورد، تا حلقه روشن است دکمهٔ ویژه را بزن. برای بازیکن اول ترتیب کلیدها `F`، `F`، `G` و `H` است. می‌توانی پس از همان مشت اول هم ویژه بزنی.
+
+۲. حریف را روی «دفاع ایستاده» بگذار و با **پایین + لگد** زیرپایش را بزن. سپس «دفاع نشسته» را امتحان کن و با **جلو + لگد** از بالا ضربه بزن. «جلو» همیشه یعنی به طرف حریف.
+
+۳. حالت «مشت» را انتخاب کن. درست پیش از برخورد، دفاع بزن تا ضربه را دفع کنی. وقتی حلقه روشن شد، با ضربهٔ ویژه پاسخ بده.
+
+برای تمرین دفاع، «زیرپا» و «پرتاب» را امتحان کن. سپس سراغ سه حملهٔ ترکیبی برو.
+
+- **لگد پرشی** — حریف هنگام فرود لگد می‌زند. ایستاده دفاع کن.
+- **پرتاب به هوا** — حریف با مشت تو را به هوا می‌فرستد و ضربه را با لگد دنبال می‌کند. در هوا دفاع بزن تا از لگد بگریزی.
+- **خیز و ضربه** — حریف با خیز نزدیک می‌شود و یک بار زیرپا می‌زند و بار بعد از بالا حمله می‌کند. برای زیرپا نشسته و برای ضربهٔ بعدی ایستاده دفاع کن.
+
+## فنون
+
+- **خیز** — یک جهت را دو بار بزن. هنگام خیز به جلو، مشت یا لگد قوی‌تری می‌زنی. با دفاع می‌توانی خیز را متوقف کنی.
+- **پرتاب به هوا** — پایین و مشت را با هم بزن. پیش از فرود حریف با لگد یا مشت مستقیم (جلو + مشت) به حمله ادامه بده.
+- **پرتاب از نزدیک** — مشت و لگد را هم‌زمان بزن. برای رهایی از پرتاب عادی حریف هم همین دو دکمه را با هم بزن.
+- **گریز هوایی** — اگر به هوا پرتاب شدی، با ۲۰ واحد نیرو دکمهٔ دفاع را بزن و با جهت، مسیر فرود را انتخاب کن. اگر زمین خوردی، هنگام برخاستن یک جهت را نگه دار تا غلت بزنی.
+
+## حرکات مبارزان
+
+دکمهٔ ویژه را به‌تنهایی یا همراه با جلو یا پایین بزن. با پر شدن نوار نیرو، ضربهٔ نهایی آماده است.
+
+| مبارز    | ویژه        | جلو + ویژه | پایین + ویژه | نهایی         |
+| -------- | ----------- | ---------- | ------------ | ------------- |
+| رستم     | سپر خورشید  | یورش شیر   | زمین‌لرزه    | هفت‌خوان      |
+| ضَحّاک     | نیش مار     | حلقهٔ مار   | خیزش افعی    | دو نیشِ تاریکی |
+| گُردآفرید | پاشنهٔ شاهین | دروگر      | بازگشت شاهین | آسمان‌شکن     |
+| ابن‌سینا | آینهٔ اختران | مِه بنفش    | کیمیا        | نبض حیات      |
+| کاوه     | سندان       | پتک گداخته | دمِ کوره      | خیزش کاوه     |
+| آناهیتا  | گام رود     | گرداب      | خروش چشمه    | چهار رود      |
+| دیو سپید | چنگ غار     | کولاک      | بهمن         | کوه‌شکن       |
+| سودابه   | دام مخمل    | بوسهٔ آینه  | سراب ابریشم  | آزمون آتش     |
+
+![کاوه در نبرد با دیو سپید، هنگام اجرای «خیزش کاوه»](docs/screenshots/uprising.webp)
+
+**صدا و زیرنویس** — بعضی مرورگرها برای پخش صدا به یک کلیک یا فشردن یک کلید نیاز دارند. با `M` صدا را قطع و وصل کن. اگر مرورگر به صدای فارسی نصب‌شده روی دستگاه دسترسی داشته باشد، می‌تواند گفت‌وگوهای مبارزان را بخواند. حتی وقتی صدا قطع است، زیرنویس فارسی نمایش داده می‌شود.
+
+</div>
 
 ## Develop
 
@@ -74,6 +115,6 @@ BASE_PATH=/da-va npm run preview
 - [Combat](src/lib/game/combat.ts) runs at 60 ticks per second independently of the browser refresh rate. The [clock](src/lib/game/clock.ts) carries fractional time forward and limits catch-up, following the [fixed timestep pattern](https://new.gafferongames.com/post/fix_your_timestep/). A seeded [CPU](src/lib/game/cpu.ts) reacts to visible poses and emits the same actions as a player.
 - [Input](src/lib/game/input.ts) combines two keyboard layouts, touch buttons for P1 and two standard controllers via the [Gamepad API](https://developer.mozilla.org/en-US/docs/Web/API/Gamepad_API/Using_the_Gamepad_API). Losing a controller pauses the match.
 - [Three.js fighters](src/lib/render/fighter.ts) share a two-segment inverse kinematics rig. [Geometry is combined](https://threejs.org/manual/pages/optimize-lots-of-objects.html) per moving part. The arena adjusts shadow cost and render resolution under sustained load. [Camera cuts and lighting](src/lib/render/direction.ts) follow the combat clock. Stage meshes and shaders handle fire and erupted stone. A separate canvas draws trails, sparks, pressure waves and traps.
-- [Audio](src/lib/audio.ts) mixes two local instrumental tracks and 30 effects including breath and exertion cues. No runtime keys are required.
+- [Audio](src/lib/audio.ts) mixes two local instrumental tracks and 48 sound cues. [Persian dialogue](src/lib/game/dialogue.ts) has captions even when the game is muted. The game plays local recordings when available, then falls back to an installed Persian voice exposed by the browser. Without either, captions remain available. No runtime keys are required.
 
 This prototype requires WebGL 2. Multiplayer is local. The models are procedural and some cloth or armor may intersect during moves. Controller tests simulate standard gamepads. Physical pads and lower-end hardware still need hands-on testing.

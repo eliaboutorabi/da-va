@@ -1,4 +1,21 @@
-import type { EventKind, FighterId, Match } from './game/types';
+import { FIRST_INTRO_FRAMES, FPS } from './game/combat';
+import { dialogue, openingLine } from './game/dialogue';
+import type { Action, EventKind, FighterId, Match } from './game/types';
+
+type Line = keyof (typeof dialogue)[FighterId];
+type ActiveLine = {
+	id: FighterId;
+	kind: Line;
+	timeout: ReturnType<typeof setTimeout>;
+	source?: AudioBufferSourceNode;
+	volume?: GainNode;
+	utterance?: SpeechSynthesisUtterance;
+	waiting?: AbortController;
+};
+// Resolve presence at build time. No requests for missing recordings on Pages.
+const recorded = new Set(
+	Object.keys(import.meta.glob('/static/audio/fa/*/*.mp3', { query: '?url' }))
+);
 
 type Scene = 'menu' | 'fight' | 'pause';
 type Bank = 'effects' | 'battle' | 'menu';
@@ -7,48 +24,141 @@ type Sound = EventKind | FighterId | 'select' | 'confirm';
 // Start and length in seconds in the gapless effects bank. Leave the silence
 // between samples out of the playback range so transients start on the tick.
 const cues = {
-	sleeve: [0.05, 0.452],
-	swipe: [0.552, 0.565],
-	chain: [1.167, 0.64],
-	whip: [1.857, 0.77],
-	grit: [2.677, 0.63],
-	boot: [3.357, 0.396],
-	scuff: [3.803, 0.48],
-	clash: [4.333, 1.25],
-	steel: [5.633, 0.965],
-	forge: [6.648, 1.784],
-	impact: [8.482, 0.455],
-	blunt: [8.987, 0.501],
-	solid: [9.538, 0.501],
-	guard: [10.089, 0.305],
-	hiss: [10.444, 1.13],
-	surge: [11.624, 1.91],
-	tide: [13.584, 2.444],
-	mirror: [16.078, 2.202],
-	gale: [18.33, 2.253],
-	gong: [20.633, 2.88],
-	gate: [23.563, 2.305],
-	shock: [25.918, 3.736],
-	drum: [29.704, 1.364],
-	breath: [31.118, 0.294],
-	push: [31.462, 0.33],
-	exhale: [31.842, 0.365],
-	strain: [32.257, 0.372],
-	effort: [32.679, 0.45],
-	growl: [33.179, 0.45],
-	force: [33.679, 0.35]
+	impact: [0.05, 0.41],
+	blunt: [0.51, 0.459],
+	solid: [1.019, 0.508],
+	heel: [1.577, 0.557],
+	hook: [2.184, 0.606],
+	slam: [2.84, 0.655],
+	guard: [3.545, 0.394],
+	brace: [3.989, 0.435],
+	drop: [4.474, 0.84],
+	pull: [5.364, 0.426],
+	jab: [5.84, 0.25],
+	cross: [6.14, 0.33],
+	arc: [6.52, 0.489],
+	rush: [7.059, 0.46],
+	rumble: [7.569, 1.151],
+	ember: [8.77, 0.94],
+	shimmer: [9.76, 0.852],
+	spray: [10.662, 0.798],
+	frost: [11.51, 0.945],
+	rattle: [12.505, 0.796],
+	smite: [13.351, 1.34],
+	parry: [14.741, 0.94],
+	sleeve: [15.731, 0.452],
+	swipe: [16.233, 0.565],
+	chain: [16.848, 0.64],
+	whip: [17.538, 0.77],
+	grit: [18.358, 0.63],
+	boot: [19.038, 0.396],
+	scuff: [19.484, 0.48],
+	clash: [20.014, 1.25],
+	steel: [21.314, 0.965],
+	forge: [22.329, 1.784],
+	hiss: [24.163, 1.13],
+	surge: [25.343, 1.91],
+	tide: [27.303, 2.444],
+	mirror: [29.797, 2.202],
+	gale: [32.049, 2.253],
+	gong: [34.352, 2.88],
+	gate: [37.282, 2.305],
+	shock: [39.637, 3.736],
+	drum: [43.423, 1.364],
+	breath: [44.837, 0.294],
+	push: [45.181, 0.33],
+	exhale: [45.561, 0.365],
+	strain: [45.976, 0.372],
+	effort: [46.398, 0.45],
+	growl: [46.898, 0.45],
+	force: [47.398, 0.35]
 } as const;
 type Cue = keyof typeof cues;
 const profile = {
-	rostam: { pitch: 0.89, power: 'gate', vocal: 'low' },
-	zahak: { pitch: 0.94, power: 'hiss', vocal: 'low' },
-	gordafarid: { pitch: 1.06, power: 'surge', vocal: 'high' },
-	'ibn-sina': { pitch: 1.02, power: 'mirror', vocal: 'low' },
-	kaveh: { pitch: 0.84, power: 'forge', vocal: 'low' },
-	anahita: { pitch: 1.03, power: 'tide', vocal: 'high' },
-	'div-e-sepid': { pitch: 0.65, power: 'gale', vocal: 'low' },
-	sudabeh: { pitch: 0.96, power: 'surge', vocal: 'high' }
-} as const satisfies Record<FighterId, { pitch: number; power: Cue; vocal: 'low' | 'high' }>;
+	rostam: {
+		pitch: 0.9,
+		vocal: 'low',
+		special: 'brace',
+		forward: 'rumble',
+		down: 'smite',
+		super: 'rumble',
+		contact: 'smite'
+	},
+	zahak: {
+		pitch: 0.97,
+		vocal: 'low',
+		special: 'rattle',
+		forward: 'hiss',
+		down: 'arc',
+		super: 'rattle',
+		contact: 'hiss'
+	},
+	gordafarid: {
+		pitch: 1.06,
+		vocal: 'high',
+		special: 'arc',
+		forward: 'rush',
+		down: 'whip',
+		super: 'surge',
+		contact: 'ember'
+	},
+	'ibn-sina': {
+		pitch: 1.02,
+		vocal: 'low',
+		special: 'shimmer',
+		forward: 'gale',
+		down: 'mirror',
+		super: 'mirror',
+		contact: 'shimmer'
+	},
+	kaveh: {
+		pitch: 0.85,
+		vocal: 'low',
+		special: 'steel',
+		forward: 'arc',
+		down: 'ember',
+		super: 'forge',
+		contact: 'forge'
+	},
+	anahita: {
+		pitch: 1.04,
+		vocal: 'high',
+		special: 'spray',
+		forward: 'tide',
+		down: 'shimmer',
+		super: 'tide',
+		contact: 'spray'
+	},
+	'div-e-sepid': {
+		pitch: 0.69,
+		vocal: 'low',
+		special: 'pull',
+		forward: 'gale',
+		down: 'smite',
+		super: 'gale',
+		contact: 'frost'
+	},
+	sudabeh: {
+		pitch: 0.98,
+		vocal: 'high',
+		special: 'ember',
+		forward: 'mirror',
+		down: 'shimmer',
+		super: 'surge',
+		contact: 'ember'
+	}
+} as const satisfies Record<
+	FighterId,
+	{
+		pitch: number;
+		vocal: 'low' | 'high';
+		special: Cue;
+		forward: Cue;
+		down: Cue;
+		super: Cue;
+		contact: Cue;
+	}
+>;
 
 function choose(a: Cue, b: Cue, c: Cue): Cue {
 	const k = Math.random();
@@ -58,7 +168,14 @@ const variation = () => 0.92 + Math.random() * 0.16;
 
 /** A single mixer per mounted game. Audio never gates a simulation frame. */
 export class GameAudio {
+	onLine?: (id: FighterId, line: Line | null) => void;
+	private line?: ActiveLine;
+	private voices = new Map<string, Promise<AudioBuffer | undefined>>();
+	private match?: Match;
+	private phase?: Match['phase'];
+	private entrant?: number;
 	private context?: AudioContext;
+	private bed?: GainNode;
 	private master?: GainNode;
 	private score?: GainNode;
 	private fighting = false;
@@ -66,7 +183,7 @@ export class GameAudio {
 	private duckLevel = 1;
 	private lastHeavy = -1;
 	private lastEffort = new Map<FighterId, number>();
-	private steps = [0, 1].map(() => ({ air: false, dash: false, down: false, hit: false, next: 0 }));
+	private steps = [0, 1].map(() => ({ air: false, action: 'idle', next: 0 }));
 	private track?: { bank: Bank; source: AudioBufferSourceNode; volume: GainNode };
 	private banks = new Map<Bank, AudioBuffer>();
 	private scene: Scene = 'menu';
@@ -102,7 +219,9 @@ export class GameAudio {
 			output.gain.value = 0.62;
 			this.master.connect(limiter).connect(output).connect(ctx.destination);
 			this.score = ctx.createGain();
-			this.score.connect(this.master);
+			this.bed = ctx.createGain();
+			this.score.connect(this.bed);
+			this.bed.connect(this.master);
 			for (const bank of ['effects', 'menu', 'battle'] as const) {
 				void this.load(bank, ctx);
 			}
@@ -110,9 +229,199 @@ export class GameAudio {
 		if (this.context.state !== 'running') void this.context.resume().catch(() => {});
 	}
 
+	/** Warm only the chosen fighters. Intro clips have first priority on a cold launch. */
+	prepare(a: FighterId, b: FighterId) {
+		if (this.abort.signal.aborted) return;
+		this.clearLine();
+		this.entrant = undefined;
+		this.match = undefined;
+		this.phase = undefined;
+		this.fighting = false;
+		this.updateScore();
+		this.unlock();
+		// Some engines enumerate the local voices asynchronously on first use.
+		if (typeof speechSynthesis !== 'undefined') speechSynthesis.getVoices();
+		const ctx = this.context;
+		if (!ctx) return;
+		for (const line of [openingLine(a, b), 'super', 'win'] as const) {
+			for (const id of [a, b]) {
+				const path = '/audio/fa/' + id + '/' + line + '.mp3';
+				if (recorded.has('/static' + path) && !this.voices.has(path))
+					this.voices.set(path, this.voiceBuffer(path, ctx));
+			}
+		}
+	}
+
+	resetPractice() {
+		this.clearLine();
+		this.match = undefined;
+		this.resetFootsteps();
+	}
+	private resetFootsteps() {
+		this.lastEffort.clear();
+		this.lastHeavy = -1;
+		for (const step of this.steps) {
+			step.next = 0;
+			step.air = false;
+			step.action = 'idle';
+		}
+	}
+	private async voiceBuffer(path: string, ctx: AudioContext) {
+		try {
+			const response = await fetch('.' + path, { signal: this.abort.signal });
+			if (response.ok) return await ctx.decodeAudioData(await response.arrayBuffer());
+		} catch {
+			// A dropped request can fall back to a local Persian voice.
+		}
+		this.voices.delete(path);
+		return undefined;
+	}
+
+	private underSpeech(active: boolean) {
+		if (this.bed && this.context)
+			this.bed.gain.setTargetAtTime(
+				active ? 0.46 : 1,
+				this.context.currentTime,
+				active ? 0.012 : 0.11
+			);
+	}
+
+	private stopVoice() {
+		const current = this.line;
+		if (!current) return;
+		current.waiting?.abort();
+		if (current.source && this.context) {
+			const now = this.context.currentTime;
+			current.volume?.gain.setTargetAtTime(0, now, 0.005);
+			current.source.stop(now + 0.026);
+			current.source = undefined;
+		}
+		if (current.utterance) {
+			current.utterance = undefined;
+			speechSynthesis.cancel();
+		}
+		this.underSpeech(false);
+	}
+
+	private clearLine() {
+		if (!this.line) return;
+		const { id, timeout } = this.line;
+		this.stopVoice();
+		clearTimeout(timeout);
+		this.line = undefined;
+		this.onLine?.(id, null);
+	}
+
+	// Captions track the shot even with no output device, mute enabled, or a
+	// missing recording. A late load can never start in the next fighter's shot.
+	private say(id: FighterId, kind: Line) {
+		this.clearLine();
+		const current: ActiveLine = {
+			id,
+			kind,
+			timeout: setTimeout(
+				() => this.clearLine(),
+				kind === 'win' ? 2950 : kind === 'super' ? 1910 : 2500
+			)
+		};
+		this.line = current;
+		this.onLine?.(id, kind);
+		if (this.muted || typeof document === 'undefined' || document.hidden) return;
+		const clip = this.voices.get('/audio/fa/' + id + '/' + kind + '.mp3');
+		if (!clip) {
+			this.speakLocal(current);
+			return;
+		}
+		const requested = performance.now();
+		void clip.then((buffer) => {
+			const ctx = this.context;
+			if (this.line !== current || this.muted || !ctx || !this.master || document.hidden) return;
+			const wait = (performance.now() - requested) / 1000;
+			if (wait > 0.48) return;
+			if (!buffer) {
+				this.speakLocal(current);
+				return;
+			}
+			const source = ctx.createBufferSource(),
+				volume = ctx.createGain();
+			current.source = source;
+			current.volume = volume;
+			source.buffer = buffer;
+			// Preserve the cast voice. Only shorten a late entrance that would overrun the cut.
+			if (kind === 'intro' || kind === 'rival')
+				source.playbackRate.value = Math.max(
+					1,
+					Math.min(1.09, buffer.duration / ((FIRST_INTRO_FRAMES * 0.41) / FPS - 0.05 - wait))
+				);
+			volume.gain.value = 0.96;
+			source.connect(volume).connect(this.master);
+			this.underSpeech(true);
+			source.onended = () => {
+				if (this.line === current && current.source === source) {
+					current.source = undefined;
+					this.underSpeech(false);
+				}
+			};
+			source.start(ctx.currentTime + (kind === 'win' ? 0.23 : 0));
+		});
+	}
+
+	// No remote synthesis, implicit default voice or transliteration. The
+	// browser's queue is shared, so cancel only a line we started ourselves.
+	private speakLocal(current: ActiveLine) {
+		if (typeof speechSynthesis === 'undefined' || typeof SpeechSynthesisUtterance === 'undefined')
+			return;
+		const synth = speechSynthesis;
+		if (synth.speaking || synth.pending) return;
+		const voice = synth.getVoices().find((v) => v.localService && /^fa(?:-IR)?$/i.test(v.lang));
+		if (!voice) {
+			if (!current.waiting && synth.addEventListener) {
+				const requested = performance.now();
+				current.waiting = new AbortController();
+				synth.addEventListener(
+					'voiceschanged',
+					() => {
+						if (
+							this.line === current &&
+							!this.muted &&
+							!document.hidden &&
+							performance.now() - requested < 480
+						)
+							this.speakLocal(current);
+					},
+					{ once: true, signal: current.waiting.signal }
+				);
+			}
+			return;
+		}
+		const { id, kind } = current;
+		const phrase = new SpeechSynthesisUtterance(dialogue[id][kind]);
+		phrase.lang = voice.lang;
+		phrase.voice = voice;
+		phrase.pitch = Math.max(0.83, profile[id].pitch);
+		phrase.rate = kind === 'super' ? 1.1 : 1;
+		current.utterance = phrase;
+		phrase.onend = phrase.onerror = () => {
+			if (this.line === current && current.utterance === phrase) {
+				current.utterance = undefined;
+				this.underSpeech(false);
+			}
+		};
+		this.underSpeech(true);
+		try {
+			synth.speak(phrase);
+		} catch {
+			current.utterance = undefined;
+			this.underSpeech(false);
+		}
+	}
+
 	private async load(bank: Bank, ctx: AudioContext) {
 		try {
-			const response = await fetch('./audio/' + bank + '.mp3?v=2', { signal: this.abort.signal });
+			const response = await fetch(
+				'./audio/' + bank + '.mp3?v=' + (bank === 'effects' ? '3' : '2'),
+				{ signal: this.abort.signal }
+			);
 			if (!response.ok) throw new Error(response.statusText);
 			const buffer = await ctx.decodeAudioData(await response.arrayBuffer());
 			if (this.abort.signal.aborted) return;
@@ -131,6 +440,7 @@ export class GameAudio {
 
 	setMuted(value: boolean) {
 		this.muted = value;
+		if (value || (typeof document !== 'undefined' && document.hidden)) this.stopVoice();
 		if (this.master && this.context) {
 			this.master.gain.setTargetAtTime(
 				value || document.hidden ? 0 : 1,
@@ -143,7 +453,12 @@ export class GameAudio {
 	setScene(scene: Scene) {
 		if (this.scene === scene) return;
 		this.scene = scene;
-		if (scene === 'menu') this.fighting = false;
+		if (scene !== 'fight') this.clearLine();
+		if (scene === 'menu') {
+			this.fighting = false;
+			this.match = undefined;
+			this.entrant = undefined;
+		}
 		this.pending = undefined;
 		this.updateScore();
 	}
@@ -189,52 +504,91 @@ export class GameAudio {
 		gain.setTargetAtTime(1, this.duckUntil, 0.16);
 	}
 
-	/** Quiet contact sounds follow the simulation, including air-to-ground transitions. */
-	motion(match: Match) {
-		if (!this.context || this.muted || match.phase !== 'fight') return;
+	/** Advance captions on simulation ticks, including while muted. */
+	motion(match: Match & { phaseFrame?: number }) {
+		if (this.abort.signal.aborted) return;
+		const phase = match.phase;
+		const shot =
+			phase === 'ready' && match.round === 1
+				? (match.phaseFrame ?? match.frame) / FIRST_INTRO_FRAMES
+				: 1;
+		const entrant = shot < 0.41 ? 0 : shot < 0.82 ? 1 : undefined;
+		if (entrant !== this.entrant) {
+			this.entrant = entrant;
+			if (entrant !== undefined) {
+				const id = match.fighters[entrant].id;
+				this.say(id, openingLine(id, match.fighters[1 - entrant].id));
+				if (!this.muted) {
+					const style = profile[id],
+						pan = entrant ? 0.32 : -0.32;
+					if (entrant === 1) this.clip('gong', 0, 0.19, 0.94, 0, 2.1);
+					this.clip(style.contact, pan, 0.21, style.pitch, 0.11, 1.48);
+				}
+			} else {
+				if (this.line?.kind === 'intro' || this.line?.kind === 'rival') this.clearLine();
+				if (phase === 'ready' && !this.muted) this.clip('drum', 0, 0.39, 0.93);
+			}
+		}
+		if (phase === 'ko' && this.phase !== 'ko') {
+			const winner = match.winner === null ? undefined : match.fighters[match.winner];
+			if (winner && winner.wins >= 2) this.say(winner.id, 'win');
+		}
+		this.match = match;
+		this.phase = phase;
+		if (!this.context || this.muted || phase !== 'fight') return;
 		for (let i = 0; i < 2; i++) {
 			const actor = match.fighters[i],
 				state = this.steps[i];
 			const now = actor.time,
 				pan = actor.x * 0.21;
-			const dash = actor.action === 'dash',
+			const changed = state.action !== actor.action,
 				down = actor.action === 'downed';
-			if ((state.air && !actor.airborne) || (down && !state.down)) {
-				this.clip('grit', pan, down ? 0.36 : 0.23, down ? 0.66 : 0.9);
-				if (down) this.clip('drum', pan, 0.21, 1.22);
+			if ((state.air && !actor.airborne) || (down && changed)) {
+				this.clip(
+					down ? 'drop' : 'grit',
+					pan,
+					down ? 0.61 : 0.35,
+					profile[actor.id].pitch * variation()
+				);
+				if (!down) this.clip('boot', pan, 0.17, 0.79, 0.042);
 				state.next = now + 0.2;
-			} else if (dash && !state.dash) {
-				this.clip('chain', pan, 0.18, 0.97);
+			} else if (changed && actor.action === 'dash') {
+				this.clip('pull', pan, 0.23, profile[actor.id].pitch);
 				this.clip('scuff', pan, 0.2, 0.8);
 				state.next = now + 0.16;
+			} else if (changed && (actor.action === 'rise' || actor.action === 'thrown')) {
+				this.clip('swipe', pan, 0.2, profile[actor.id].pitch);
+			} else if (changed && actor.action === 'block' && now >= state.next) {
+				this.clip('sleeve', pan, 0.12, profile[actor.id].pitch);
+				state.next = now + 0.24;
 			} else if (actor.action === 'walk' && now >= state.next) {
 				this.clip(
 					choose('boot', 'scuff', 'grit'),
 					pan,
-					0.083,
+					0.113,
 					variation() * profile[actor.id].pitch
 				);
 				state.next = now + Math.PI / 11;
 			}
-			if (actor.action === 'hit' && !state.hit && Math.random() < 0.32) {
+			if (actor.action === 'hit' && changed && Math.random() < 0.45 && !this.line) {
 				const style = profile[actor.id];
 				this.clip(
-					style.vocal === 'low' ? 'strain' : 'exhale',
+					style.vocal === 'low'
+						? choose('strain', 'force', 'growl')
+						: choose('exhale', 'breath', 'push'),
 					pan,
-					0.15,
+					actor.health <= 25 ? 0.24 : 0.17,
 					style.pitch * variation(),
 					0.061
 				);
 			}
-			state.hit = actor.action === 'hit';
 			state.air = actor.airborne;
-			state.down = down;
-			state.dash = dash;
+			state.action = actor.action;
 		}
 	}
 
 	private exert(id: FighterId, pan: number, strong: boolean) {
-		if (!this.context || (!strong && Math.random() > 0.36)) return;
+		if (!this.context || this.line || (!strong && Math.random() > 0.36)) return;
 		const time = this.context.currentTime;
 		if (time - (this.lastEffort.get(id) ?? -2) < (strong ? 0.48 : 1.1)) return;
 		this.lastEffort.set(id, time);
@@ -244,16 +598,15 @@ export class GameAudio {
 		this.clip(cue, pan, strong ? 0.26 : 0.18, pitch * variation(), 0.025);
 	}
 
-	play(name: Sound, pan = 0, fighter?: FighterId) {
+	play(name: Sound, pan = 0, fighter?: FighterId, move?: Action) {
+		if (this.abort.signal.aborted) return;
+		if (name === 'super' && fighter) this.say(fighter, 'super');
+		if (name === 'fight' && (this.line?.kind === 'intro' || this.line?.kind === 'rival'))
+			this.clearLine();
 		if (name === 'ready' || name === 'fight' || name === 'win') {
 			this.fighting = name === 'fight';
 			if (name === 'ready') {
-				for (const step of this.steps) {
-					step.next = 0;
-					step.air = step.down = step.dash = step.hit = false;
-				}
-				this.lastEffort.clear();
-				this.lastHeavy = -1;
+				this.resetFootsteps();
 			}
 			this.updateScore();
 		}
@@ -274,17 +627,23 @@ export class GameAudio {
 		const id = fighter ?? 'rostam';
 		const style = profile[id];
 		const speed = variation();
+		const game = this.match;
+		const actor = game?.fighters.find((f) => f.id === id);
+		// On a deciding hit the actor may already have transitioned to victory.
+		const event = game?.events.find((e) => e.type === name && game.fighters[e.side].id === id);
+		const action = move ?? event?.action ?? actor?.action;
+		const weight = speed * (0.49 + 0.51 * style.pitch);
 		switch (name) {
 			case 'ready':
-				this.clip('gong', 0, 0.36, 1.15);
+				this.clip('gong', 0, 0.28, 1.15);
 				break;
 			case 'fight':
-				this.clip('drum', 0, 0.79, 0.88);
-				this.clip('steel', 0, 0.35, 0.69);
+				this.clip('drum', 0, 0.74, 0.89);
+				this.clip('parry', 0, 0.38, 0.76);
 				break;
 			case 'ko':
-				this.clip('gate', 0, 0.85, 0.73);
-				this.clip('shock', 0, 0.57, 0.75, 0.04);
+				this.clip('gate', 0, 0.73, 0.77);
+				this.clip('shock', 0, 0.41, 0.76, 0.04, 1.85);
 				this.duck(1.65, 0.08);
 				break;
 			case 'win':
@@ -300,79 +659,114 @@ export class GameAudio {
 				this.duck(0.55, 0.17);
 				break;
 			case 'jump':
-				this.clip('grit', pan, 0.21, 0.9 * speed);
-				this.clip('swipe', pan, 0.1, 0.79 * speed);
+				this.clip('grit', pan, 0.29, weight);
+				this.clip('rush', pan, 0.17, 1.12 * weight);
 				break;
 			case 'punch':
-			case 'kick':
-				this.clip(
-					name === 'punch' ? choose('sleeve', 'swipe', 'sleeve') : choose('whip', 'chain', 'swipe'),
-					pan,
-					name === 'kick' ? 0.32 : 0.24,
-					style.pitch * speed * (name === 'punch' ? 1.28 : 0.93)
-				);
-				this.exert(id, pan, false);
+			case 'kick': {
+				// Match the wind-up to each move's startup. A whiff has air and
+				// cloth, while all contact transients wait for an actual hit.
+				const sweep = actor?.crouching && name === 'kick';
+				const arc = action === 'uppercut' || action === 'roundhouse';
+				const cue =
+					action === 'throw'
+						? 'pull'
+						: arc
+							? 'arc'
+							: name === 'kick'
+								? 'rush'
+								: action === 'cross'
+									? 'cross'
+									: 'jab';
+				this.clip(cue, pan, arc ? 0.38 : 0.3, weight * (sweep ? 1.17 : 1));
+				if (sweep) this.clip('scuff', pan, 0.19, 0.86 * speed, 0.076);
+				if (actor?.airborne) this.clip('whip', pan, 0.17, 1.28 * speed);
+				this.exert(id, pan, arc);
 				break;
-			case 'hit':
-				this.clip(choose('impact', 'solid', 'blunt'), pan, 0.77, speed);
-				this.clip(choose('boot', 'scuff', 'grit'), pan, 0.47, speed * 0.77);
-				this.clip('chain', pan, 0.19, speed * 1.31, 0.012);
-				this.duck(0.075, 0.67);
+			}
+			case 'hit': {
+				const cue =
+					action === 'kick'
+						? 'heel'
+						: action === 'cross'
+							? 'blunt'
+							: choose('impact', 'solid', 'impact');
+				const chain = Math.min(4, actor?.combo ?? 0);
+				this.clip(cue, pan, 0.82 + 0.035 * chain, weight * (1.07 - 0.041 * chain));
+				this.duck(0.089, 0.52);
 				break;
+			}
 			case 'heavy': {
-				// Repeated contacts share the first hit's low-frequency tail.
 				const repeat = this.context.currentTime - this.lastHeavy < 0.25;
 				this.lastHeavy = this.context.currentTime;
-				this.clip(choose('impact', 'solid', 'solid'), pan, repeat ? 0.62 : 0.79, speed * 0.82);
-				this.clip(choose('steel', 'chain', 'grit'), pan, repeat ? 0.25 : 0.48, speed * 0.75);
-				if (!repeat) this.clip('drum', pan, 0.38, speed * 1.12, 0.018);
-				this.duck(0.15, 0.53);
+				const cue =
+					action === 'uppercut'
+						? 'hook'
+						: action === 'roundhouse'
+							? 'heel'
+							: action === 'throw'
+								? 'drop'
+								: repeat
+									? 'solid'
+									: choose('slam', 'hook', 'slam');
+				this.clip(cue, pan, repeat ? 0.65 : 0.97, weight * (repeat ? 1.14 : 0.92));
+				const signature =
+					action === 'special' || action === 'down' || action === 'forward' || action === 'super';
+				if (signature)
+					this.clip(
+						style.contact,
+						pan,
+						repeat ? 0.17 : action === 'super' ? 0.6 : 0.34,
+						weight,
+						0.009,
+						repeat ? 0.33 : undefined
+					);
+				if (!repeat && action === 'super') this.clip('gate', 0, 0.72, 0.95, 0.02);
+				this.duck(repeat ? 0.1 : 0.22, 0.38);
 				break;
 			}
 			case 'block':
-				this.clip('guard', pan, 0.54, speed * 0.81);
-				this.clip('chain', pan, 0.32, speed);
+				this.clip(Math.random() < 0.5 ? 'brace' : 'guard', pan, 0.72, weight);
+				if (id === 'kaveh' || id === 'gordafarid')
+					this.clip('steel', pan, 0.23, weight, 0.025, 0.4);
 				break;
 			case 'parry':
-				this.clip('forge', pan, 0.76, speed * 0.86);
-				this.clip('gate', pan, 0.37, 1.27);
-				this.duck(0.19, 0.4);
+				this.clip('parry', pan, 0.81, weight);
+				this.clip(style.contact, -pan, 0.36, weight, 0.06, 0.47);
+				this.duck(0.27, 0.31);
 				break;
 			case 'perfect':
-				this.clip('clash', pan, 0.42, 0.93);
+				this.clip('clash', pan, 0.32, 1.13, 0.034);
 				break;
 			case 'special':
 			case 'forward':
 			case 'super': {
-				const superMove = name === 'super';
-				if (superMove) {
-					// Start the intake near the end of the 24-tick freeze.
-					// Its crest lands as the attacker extends their strike.
-					this.duck(0.9, 0.21);
-					this.clip('shock', 0, 0.67, 0.92, 0.33);
-					this.clip('drum', 0, 0.55, 0.73);
+				const power = name === 'super';
+				const signature = name === 'special' && action === 'down' ? 'down' : name;
+				if (power) {
+					this.duck(1.14, 0.18);
+					this.clip('drum', 0, 0.68, 0.74);
+					// The intake crests just before the strike, after the camera freeze.
+					this.clip('shock', 0, 0.57, 0.99, 0.36, 2.18);
+					this.clip(style.super, pan, 0.67, weight, 0.08);
+					if (id === 'zahak') this.clip('rattle', -pan, 0.52, 0.72, 0.36);
+					if (id === 'anahita') this.clip('tide', -pan, 0.32, 1.14, 0.42);
+					if (id === 'div-e-sepid') this.clip('frost', -pan, 0.45, 0.86, 0.29);
+					if (id === 'sudabeh') this.clip('mirror', -pan, 0.41, 1.12, 0.18);
+					if (id === 'kaveh' || id === 'rostam') this.clip('ember', pan, 0.32, 0.72, 0.23);
 				} else {
-					this.duck(0.12, 0.81);
-					this.clip('whip', pan, 0.21, style.pitch * speed);
+					this.duck(0.15, 0.67);
+					this.clip(style[signature], pan, 0.36, weight, 0, 0.82);
+					if (signature === 'forward') this.clip('rush', pan, 0.17, weight);
+					if (signature === 'down') this.clip('grit', pan, 0.25, weight);
+					if (id === 'kaveh' && actor?.heat) this.clip('ember', pan, 0.26, 1.17);
+					this.exert(id, pan, false);
 				}
-				this.exert(id, pan, superMove);
-				const tail = superMove ? undefined : 0.62;
-				this.clip(style.power, pan, superMove ? 0.64 : 0.32, style.pitch * speed, 0, tail);
-				if (id === 'zahak' && superMove) {
-					this.clip('gale', pan, 0.18, 1.06);
-					this.clip('hiss', -pan, 0.31, 0.76, 0.32);
-				}
-				if (id === 'div-e-sepid') this.clip('mirror', pan, 0.37, 0.76, 0.11, tail);
-				if (id === 'kaveh' || id === 'rostam') this.clip('steel', pan, 0.27, 0.78, 0.035, tail);
-				if (id === 'kaveh' && superMove) this.clip('clash', -pan, 0.4, 0.64, 0.42);
-				if (id === 'anahita' && superMove) this.clip('tide', -pan, 0.5, 1.13, 0.58);
-				if (id === 'sudabeh' && name !== 'special')
-					this.clip('mirror', -pan, 0.38, 1.19, 0.14, tail);
 				break;
 			}
 			default:
 				// Fighter selection is deliberately quieter than the round cues.
-				this.clip('sleeve', 0, 0.19, profile[name].pitch);
+				this.clip(profile[name].special, 0, 0.23, profile[name].pitch, 0, 0.46);
 				this.clip('boot', 0, 0.31, 0.79);
 		}
 	}
@@ -380,7 +774,7 @@ export class GameAudio {
 	private clip(cue: Cue, pan: number, volume: number, rate: number, delay = 0, tail?: number) {
 		const ctx = this.context;
 		const buffer = this.banks.get('effects');
-		if (!ctx || !buffer || !this.master) return;
+		if (!ctx || !buffer || !this.bed) return;
 		const source = ctx.createBufferSource();
 		const gain = ctx.createGain();
 		source.buffer = buffer;
@@ -390,9 +784,9 @@ export class GameAudio {
 		if (pan) {
 			const spatial = ctx.createStereoPanner();
 			spatial.pan.value = Math.max(-1, Math.min(1, pan)) * 0.65;
-			gain.connect(spatial).connect(this.master);
+			gain.connect(spatial).connect(this.bed);
 		} else {
-			gain.connect(this.master);
+			gain.connect(this.bed);
 		}
 		const [start, length] = cues[cue];
 		const when = ctx.currentTime + delay;
@@ -405,7 +799,11 @@ export class GameAudio {
 	}
 
 	dispose() {
+		this.clearLine();
 		this.abort.abort();
+		this.voices.clear();
+		this.bed = undefined;
+		this.match = undefined;
 		this.banks.clear();
 		this.track = undefined;
 		this.master = undefined;

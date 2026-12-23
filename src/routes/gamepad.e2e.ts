@@ -39,42 +39,39 @@ test('two gamepads select fighters, trade hits and keep their slots after a disc
 
 	await page.goto('/');
 	await page.locator('#svelte-announcer').waitFor({ state: 'attached' });
-	await expect(page.getByRole('heading', { name: 'Fighter Select' })).toBeVisible();
+	await expect(page.getByRole('heading', { name: 'انتخاب مبارز' })).toBeVisible();
 	await pad(0, { button: 4 }); // LB
-	await expect(page.getByRole('button', { name: 'Local VS' })).toHaveAttribute(
+	await expect(page.getByRole('button', { name: 'دونفره' })).toHaveAttribute(
 		'aria-pressed',
 		'true'
 	);
 	await pad(1, { button: 14 }); // P2 D-pad left
-	await expect(page.locator('.fighter.side1 .name')).toContainText('Ibn Sina');
+	await expect(page.locator('.fighter.side1 .name')).toContainText('ابن‌سینا');
 	await pad(1);
 	await pad(0, { button: 15 }); // P1 D-pad right, even though P2 was the last to select
-	await expect(page.locator('.fighter.side0 .name')).toContainText('Gordafarid');
+	await expect(page.locator('.fighter.side0 .name')).toContainText('گُردآفرید');
 
 	await pad(0, { button: 0 }); // A
 	await expect(page.locator('.timer')).toBeVisible({ timeout: 15000 });
 	await pad(0, { x: 1 }); // Hold the left stick toward P2 through the opening countdown.
-	await expect(page.locator('.timer')).toHaveText(/5\d/, { timeout: 10000 });
+	await expect(page.locator('.timer')).toHaveText(/۵[۰-۹]/, { timeout: 16000 });
 	await pad(0, { button: 2 }); // X, punch
 	await expect(page.locator('.side1 .health')).toHaveAttribute(
 		'aria-label',
-		/^Ibn Sina health \d{1,2}$/
+		/^سلامتی ابن‌سینا [۰-۹]{1,2}$/
 	);
-	await expect(page.locator('.side0 .health')).toHaveAttribute(
-		'aria-label',
-		'Gordafarid health 100'
-	);
+	await expect(page.locator('.side0 .health')).toHaveAttribute('aria-label', 'سلامتی گُردآفرید ۱۰۰');
 
 	await pad(0, { connected: false });
-	await expect(page.getByText('Controller disconnected')).toBeVisible();
-	await expect(page.getByText('Paused')).toBeVisible();
+	await expect(page.getByText('ارتباط با دسته قطع شد')).toBeVisible();
+	await expect(page.getByRole('heading', { name: 'مکث' })).toBeVisible();
 	await pad(1, { button: 9 }); // Start
 	await expect(page.locator('.overlay')).toHaveCount(0);
 	await expect(page.locator('.side0 .prompt')).toHaveCount(0); // Wait for hit stun to end.
 	await pad(1, { button: 0 }); // A, kick
 	await expect(page.locator('.side0 .health')).toHaveAttribute(
 		'aria-label',
-		/^Gordafarid health \d{1,2}$/
+		/^سلامتی گُردآفرید [۰-۹]{1,2}$/
 	);
 	expect(errors).toEqual([]);
 });

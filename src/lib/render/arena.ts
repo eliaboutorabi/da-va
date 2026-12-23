@@ -1,3 +1,4 @@
+import type { Arena } from '../game/arenas';
 import {
 	CanvasTexture,
 	DirectionalLight,
@@ -39,7 +40,8 @@ export function createArena(
 	canvas: HTMLCanvasElement,
 	fx: HTMLCanvasElement,
 	bg: HTMLElement,
-	match: Match
+	match: Match,
+	place: Arena
 ) {
 	const renderer = new WebGLRenderer({
 		canvas,
@@ -51,7 +53,7 @@ export function createArena(
 	renderer.shadowMap.type = PCFShadowMap;
 	const scene = new Scene();
 	const camera = new PerspectiveCamera(28, 1, 0.1, 120);
-	const key = new DirectionalLight(0xffe2bd, 2.1);
+	const key = new DirectionalLight(place.sun, 2.1);
 	key.position.set(2.5, 5, 4);
 	key.castShadow = true;
 	key.shadow.mapSize.set(1536, 1536);
@@ -60,16 +62,16 @@ export function createArena(
 	key.shadow.normalBias = 0.008;
 	key.shadow.bias = -0.0003;
 	key.shadow.radius = 2;
-	const rim = new DirectionalLight(0xffb36a, 4.2);
+	const rim = new DirectionalLight(place.rim, 4.2);
 	rim.position.set(-1.5, 3, -5);
 	const fill = new DirectionalLight(0x92c9ff, 1.08);
 	fill.position.set(-4, 3, 3);
-	const ambient = new HemisphereLight(0xfff1e1, 0x817892, 1.15);
+	const ambient = new HemisphereLight(place.sky, place.ground, 1.15);
 	const flare = new PointLight(0xffcf97, 0, 4.75, 1.8);
-	const sunset = new Color(0xffac63);
+	const sunset = new Color(place.rim);
 	let director = new Director();
 	scene.add(ambient, key, rim, fill, flare);
-	const stage = terrace();
+	const stage = terrace(place);
 	const plane = new PlaneGeometry(1, 1);
 	// The front lip becomes visible on a tall screen when players separate.
 	const plinth = new Mesh(plane, new MeshBasicMaterial({ color: 0x10172d }));
@@ -97,7 +99,7 @@ export function createArena(
 		scene.add(model.root, contact);
 		return { model, contact, id: f.id };
 	});
-	let effects = new Effects(fx);
+	let effects = new Effects(fx, place.id);
 	let width = 1,
 		height = 1,
 		budget = 1900000;
@@ -187,8 +189,11 @@ export function createArena(
 			actor.model.root.position.set(f.x, f.y, 0);
 			actor.model.pose(
 				f,
-				shot.intro < 1 ? clampUnit((shot.intro - (i === 0 ? 0 : 0.41)) / 0.55) : undefined
+				shot.intro < 1 ? clampUnit((shot.intro - (i === 0 ? 0 : 0.41)) / 0.55) : undefined,
+				m.fighters[1 - i],
+				shot.charging
 			);
+			actor.model.animateFace(m, shot, i);
 			actor.contact.position.x = f.x;
 			actor.contact.scale.set(1.99 + f.y * 0.35, 0.85 + f.y * 0.35, 1);
 			actor.contact.material.opacity = 0.97 / (1 + f.y * 2);
@@ -199,7 +204,7 @@ export function createArena(
 		const jump = Math.max(a.y, b.y, 0);
 		const span = Math.abs(b.x - a.x);
 		const framing = Math.max(
-			3.1 + Math.min(span * 0.045, 0.27) + jump * 0.86,
+			3.21 + Math.min(span * 0.045, 0.27) + jump * 0.86,
 			(span + 2.2) / camera.aspect
 		);
 		const target = (a.x + b.x) * 0.5;
@@ -213,7 +218,7 @@ export function createArena(
 		phase += ms * 0.105;
 		const x = MathUtils.lerp(center, shot.aimX, shot.weight) + Math.sin(phase) * shake;
 		const y =
-			MathUtils.lerp(view * 0.323 + lift, shot.aimY, shot.weight) +
+			MathUtils.lerp(view * 0.352 + lift, shot.aimY, shot.weight) +
 			Math.cos(phase * 1.36) * shake * 0.52;
 		shake *= Math.exp(-ms * 0.021);
 		const push = reduceMotion.matches ? 0 : Math.min(0.062, shot.impact * 0.048);
@@ -227,8 +232,8 @@ export function createArena(
 		camera.position.set(x + horiz * Math.sin(yaw), y + elevation, horiz * Math.cos(yaw));
 		camera.lookAt(x, y, 0);
 		const gain = shot.power + 0.42 * shot.magic;
-		key.intensity = 2.06 - 0.98 * gain;
-		ambient.intensity = 0.91 - 0.4 * gain;
+		key.intensity = (place.id === 'isfahan' ? 2.52 : 2.06) - 0.98 * gain;
+		ambient.intensity = (place.id === 'isfahan' ? 1.21 : 0.91) - 0.4 * gain;
 		rim.intensity = 4 + gain * 2.5;
 		flare.color.set(shot.color);
 		rim.color.copy(sunset).lerp(flare.color, gain * 0.85);
@@ -252,7 +257,12 @@ export function createArena(
 				')';
 		}
 		const grade = shot.weight * 0.48 + gain * 0.37 + 0.12;
-		bg.style.filter = 'brightness(' + (0.89 - 0.65 * gain) + ') blur(' + grade * 6 + 'px)';
+		bg.style.filter =
+			'brightness(' +
+			((place.id === 'isfahan' ? 1.12 : place.id === 'persepolis' ? 0.76 : 0.89) - 0.65 * gain) +
+			') blur(' +
+			(grade * 6 + (place.id === 'damavand' ? 0 : 0.63)) +
+			'px)';
 		// Anchor screen effects to the focus plane even on an oblique close-up.
 		origin.set(x, y, 0).project(camera);
 		unit.set(x, y + 1, 0).project(camera);
@@ -289,7 +299,7 @@ export function createArena(
 		initial = true;
 		shake = 0;
 		director = new Director();
-		effects = new Effects(fx);
+		effects = new Effects(fx, place.id);
 	}
 	function dispose() {
 		observer.disconnect();

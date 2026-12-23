@@ -1,4 +1,4 @@
-import { Box3, Vector3 } from 'three';
+import { Box3, Mesh, Vector3 } from 'three';
 import { expect, test } from 'vitest';
 import { ids, type Action, type Pose } from '../game/types';
 import { createFighter } from './fighter';
@@ -18,6 +18,15 @@ const rest: Pose = {
 test.each(ids)('%s holds floor contact and projects its strikes toward either opponent', (id) => {
 	const model = createFighter(id);
 	const bounds = new Box3();
+	// setFromObject includes invisible geometry. In a closed punch the
+	// unloaded open claws can project past the actual striking knuckles.
+	function measure() {
+		model.root.updateMatrixWorld();
+		bounds.makeEmpty();
+		model.root.traverseVisible((part) => {
+			if (part instanceof Mesh) bounds.expandByObject(part, true);
+		});
+	}
 	try {
 		const checks: [Action, number, number][] = [
 			['punch', contact(basics.punch), 1],
@@ -28,18 +37,18 @@ test.each(ids)('%s holds floor contact and projects its strikes toward either op
 		for (const facing of [-1, 1] as const) {
 			for (const [action, progress, reach] of checks) {
 				model.pose({ ...rest, action, progress, facing, time: progress });
-				bounds.setFromObject(model.root, true);
+				measure();
 				const extension = facing > 0 ? bounds.max.x : -bounds.min.x;
 				expect(Math.abs(extension - reach)).toBeLessThan(0.095);
 				expect(Math.abs(bounds.min.y)).toBeLessThan(0.02);
 			}
 			for (let i = 0; i <= 16; i++) {
 				model.pose({ ...rest, action: 'walk', moving: 1, time: i / 16, facing });
-				bounds.setFromObject(model.root, true);
+				measure();
 				expect(Math.abs(bounds.min.y)).toBeLessThan(0.02);
 			}
 			model.pose({ ...rest, action: 'ko', facing, time: 2, progress: 1 });
-			bounds.setFromObject(model.root, true);
+			measure();
 			expect(bounds.max.y).toBeLessThan(1.1);
 			expect(bounds.min.y).toBeGreaterThan(-0.085);
 		}
@@ -123,6 +132,110 @@ test('Kaveh keeps hold of his hammer and strikes the floor during the super', ()
 			if (progress === 0) expect(bounds.max.y).toBeGreaterThan(1.9);
 			if (progress === slam) expect(Math.abs(bounds.min.y)).toBeLessThan(0.02);
 		}
+	} finally {
+		model.dispose();
+	}
+});
+
+test.each(ids)(
+	'%s keeps rigid limbs and clears the head and rib cage throughout every attack',
+	(id) => {
+		const model = createFighter(id);
+		const head = model.root.getObjectByName('head')!;
+		const torso = model.root.getObjectByName('torso')!;
+		const axis = new Vector3(),
+			offset = new Vector3();
+		const limbs = ['rear', 'lead'].map((side) => {
+			const part = (name: string) => model.root.getObjectByName(side + ' ' + name)!;
+			const arm = part('arm'),
+				forearm = part('forearm'),
+				hand = part('fist');
+			const thigh = part('thigh'),
+				knee = part('shin'),
+				foot = part('boot');
+			const segments = [
+				[arm, forearm],
+				[forearm, hand],
+				[thigh, knee],
+				[knee, foot]
+			].map(([a, b]) => ({ a, b, length: a.position.distanceTo(b.position) }));
+			return { forearm, hand, segments, lastWrist: hand.quaternion.clone() };
+		});
+		let drift = 0,
+			closestFace = Infinity,
+			closestRibs = Infinity,
+			maxRoll = 0;
+		try {
+			const attacks = { ...basics, ...moves[id] };
+			// Sample actual simulation ticks, including the release and recovery
+			// frames where a pole flip can be invisible on the impact keyframe.
+			for (const action of Object.keys(attacks) as (keyof typeof attacks)[]) {
+				const move = attacks[action];
+				const duration = move.startup + move.active + move.recovery;
+				for (let i = 0; i <= duration; i++) {
+					model.pose({ ...rest, action, progress: i / duration, time: i / 60 });
+					axis.set(0, 1, 0).applyQuaternion(torso.quaternion);
+					for (const { forearm, hand, segments, lastWrist } of limbs) {
+						for (const { a, b, length } of segments)
+							drift = Math.max(drift, Math.abs(a.position.distanceTo(b.position) - length));
+						closestFace = Math.min(closestFace, hand.position.distanceTo(head.position));
+						for (const center of [forearm.position, hand.position]) {
+							offset.subVectors(center, torso.position);
+							offset.addScaledVector(axis, -Math.max(0, Math.min(52, offset.dot(axis))));
+							closestRibs = Math.min(closestRibs, offset.length());
+						}
+						if (i > 0) maxRoll = Math.max(maxRoll, lastWrist.angleTo(hand.quaternion));
+						lastWrist.copy(hand.quaternion);
+					}
+				}
+			}
+			expect(drift).toBeLessThan(1e-4);
+			expect(closestFace).toBeGreaterThan(20);
+			expect(closestRibs).toBeGreaterThan(20);
+			expect(maxRoll).toBeLessThan(Math.PI / 2);
+		} finally {
+			model.dispose();
+		}
+	}
+);
+
+test('lead boots plant in separate lanes and an attack tracks a crouching opponent', () => {
+	const a = createFighter('zahak'),
+		b = createFighter('rostam');
+	const left = { ...rest, x: -0.59, y: 0 };
+	const right = { ...rest, x: 0.59, y: 0, facing: -1 as const };
+	try {
+		a.pose(left, 1, right);
+		b.pose(right, 1, left);
+		const ankle = (actor: typeof a) => actor.root.getObjectByName('lead boot')!.position;
+		expect(Math.abs(ankle(a).z - ankle(b).z)).toBeGreaterThan(20);
+		const punch = { ...left, action: 'punch' as const, progress: contact(basics.punch) };
+		a.pose(punch, 1, right);
+		const fist = a.root.getObjectByName('rear fist')!;
+		const high = fist.position.y;
+		a.pose(punch, 1, { ...right, crouching: true });
+		expect(fist.position.y).toBeLessThan(high - 20);
+	} finally {
+		a.dispose();
+		b.dispose();
+	}
+});
+
+test('the White Div raises his arms during the super close-up with a paused pose clock', () => {
+	const model = createFighter('div-e-sepid');
+	const wrist = model.root.getObjectByName('rear fist')!;
+	const state = { ...rest, action: 'super' as const, time: 1 / 60 };
+	try {
+		const start = wrist.position.y;
+		const last = wrist.quaternion.clone();
+		let rotation = 0;
+		for (let frame = 0; frame <= 24; frame++) {
+			model.pose(state, 1, undefined, frame / 24);
+			rotation = Math.max(rotation, last.angleTo(wrist.quaternion));
+			last.copy(wrist.quaternion);
+		}
+		expect(wrist.position.y - start).toBeGreaterThan(50);
+		expect(rotation).toBeLessThan(Math.PI / 2);
 	} finally {
 		model.dispose();
 	}

@@ -293,7 +293,8 @@ export function serpent(attach: (shape: Sculpt) => Mesh, side: number) {
 		lift: number,
 		fall: number,
 		salute: number,
-		rear: number
+		rear: number,
+		bloom: number
 	) {
 		const near = side === -1;
 		const extend = (near ? 0 : attack) + lift * (near ? 0.98 : 0.85);
@@ -306,7 +307,8 @@ export function serpent(attach: (shape: Sculpt) => Mesh, side: number) {
 			(near ? 199 : 120) * lift +
 			low * 53 -
 			13 * rear +
-			side * 14 * salute;
+			side * 14 * salute +
+			(near ? 164 : 78) * bloom;
 		const dy =
 			(near ? 51 : 47) +
 			idle * 6 -
@@ -314,12 +316,13 @@ export function serpent(attach: (shape: Sculpt) => Mesh, side: number) {
 			84 * low +
 			(near ? 5 : -15) * lift +
 			15 * salute +
-			11 * rear;
+			11 * rear +
+			(near ? 51 : 29) * bloom;
 		const bow = near ? -86 : 34;
-		const cx1 = bow * (1 - extend) + (near ? -68 : 37) * extend;
-		const cx2 = dx - 26;
+		const cx1 = bow * (1 - extend) + (near ? -68 : 37) * extend + (near ? 62 : 40) * bloom;
+		const cx2 = dx - 26 + 34 * bloom;
 		const cy1 = -2 + 2 * idle + (near ? 146 : 59) * lift;
-		const cy2 = dy + 22 - 55 * low + 28 * extend + (near ? 13 : -63) * lift;
+		const cy2 = dy + 22 - 55 * low + 28 * extend + (near ? 13 : -63) * lift - 91 * bloom;
 		const p = start;
 		for (let i = 0; i <= length; i++) {
 			const f = i / length,
@@ -349,7 +352,7 @@ export function serpent(attach: (shape: Sculpt) => Mesh, side: number) {
 		// Collapse them onto the anchor for accurate CPU-side bounds.
 		for (let i = (length + 1) * samples; i < position.count; i++) position.setXYZ(i, p.x, p.y, p.z);
 		head.scale.setScalar(1.2 + 0.33 * extend);
-		head.rotation.z = -0.32 + idle * 0.18 + 0.28 * extend;
+		head.rotation.z = -0.32 + idle * 0.18 + 0.28 * extend + 0.99 * bloom;
 		position.needsUpdate = normal.needsUpdate = true;
 	};
 }
