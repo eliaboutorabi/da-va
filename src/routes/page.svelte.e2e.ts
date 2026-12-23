@@ -277,7 +277,7 @@ test('voice gallery plays local Persian recordings and interrupts a playlist on 
 	await gallery.getByText('پخش همه').click();
 	expect((await clip).ok()).toBe(true);
 	await expect(gallery.locator('.line-display')).toContainText('ایران');
-	const stream = page.waitForResponse((r) => r.url().endsWith('/audio/fa/anahita/super.mp3'));
+	const stream = page.waitForResponse((r) => r.url().endsWith('/audio/fa/anahita/super-5.mp3'));
 	await gallery.getByRole('button', { name: 'نهایی آناهیتا' }).click();
 	expect((await stream).ok()).toBe(true);
 	await expect(gallery.locator('.line-display')).toContainText('خروش');
@@ -386,10 +386,10 @@ test('echo replays the current take and remembers the setting independently', as
 	await expect(page.locator('.take-list .current')).toContainText('برداشت ۱');
 	await page.reload();
 	await expect(toggle).not.toBeChecked();
-	await expect(page.locator('.take-list .current')).toContainText('برداشت ۲');
+	await expect(page.locator('.take-list .current')).toContainText('اجرای ۴');
 });
 
-test('the voting gallery plays only the current line, starting with the released game take', async ({
+test('the voting gallery plays only the current line, starting with the original comparison take', async ({
 	page
 }) => {
 	const files = trackVoices(page);
@@ -456,7 +456,7 @@ test('old votes and notes stay attached to their lines when voting for a new per
 	await expect(newVote).toHaveAttribute('aria-pressed', 'true');
 	const tabs = page.locator('.voice-tabs');
 	await tabs.getByText('همهٔ صداها', { exact: true }).click();
-	await expect(page.locator('.take-actions span')).toContainText('برداشت ۲');
+	await expect(page.locator('.take-actions span')).toContainText('اجرای ۴');
 	await tabs.getByText('رأی‌گیری الون‌لبز ۴', { exact: true }).click();
 	await page.reload();
 	await expect(newVote).toHaveAttribute('aria-pressed', 'true');

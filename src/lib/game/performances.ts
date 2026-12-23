@@ -1,4 +1,4 @@
-import { eleven, defaultVariant, type Take, type Variant } from './voice-review';
+import { eleven, ballotBase, type Take, type Variant } from './voice-review';
 import type { Vote } from './voice-votes';
 import type { FighterId } from './types';
 
@@ -16,7 +16,7 @@ const speakers: Record<FighterId, Partial<Record<Variant, string>>> = {
 };
 
 export function performances(clip: Take & { takes: Variant[] }) {
-	const base = defaultVariant(clip);
+	const base = ballotBase(clip);
 	const takes = [base, ...clip.takes.filter((v) => v >= eleven && v !== base)];
 	return takes.map((v) => {
 		const vote: Vote =

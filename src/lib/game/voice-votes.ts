@@ -2,7 +2,7 @@ import { dialogue } from './dialogue.ts';
 import { roster } from './roster.ts';
 import {
 	allLines,
-	defaultVariant,
+	ballotBase,
 	eleven,
 	lineNames,
 	maxNote,
@@ -56,7 +56,7 @@ export function readVotes(raw: unknown): Votes {
 	return votes;
 }
 
-// A comparison always refers to the released game take. Personal playback
+// A comparison always refers to the original comparison take. Personal playback
 // choices and retake flags are stored independently.
 export function voteEntries(raw: unknown) {
 	const votes = readVotes(raw);
@@ -71,7 +71,7 @@ export function voteEntries(raw: unknown) {
 				name: roster[take.id].name,
 				kind: lineNames[take.line],
 				text: dialogue[take.id][take.line],
-				baseVariant: defaultVariant(take),
+				baseVariant: ballotBase(take),
 				...(typeof candidate === 'number'
 					? { candidateVariant: candidate }
 					: { candidateVariants: takeNumbers(take).filter((v) => v >= eleven) }),
@@ -88,7 +88,7 @@ export function voteReport(votes: Votes): string {
 			[
 				`${name} · ${kind} (${key})`,
 				`«${text}»`,
-				`نسخهٔ بازی · ${baseVariant === 0 ? 'ضبط اصلی' : variantNames[baseVariant]}`,
+				`نسخهٔ مبنا · ${baseVariant === 0 ? 'ضبط اصلی' : variantNames[baseVariant]}`,
 				vote && `رأی من · ${typeof vote === 'number' ? variantNames[vote] : labels[vote]}`,
 				note && `یادداشت · ${note}`
 			]
@@ -104,7 +104,7 @@ export function ballotReport(votes: Votes, notes: Notes) {
 	const comments: Notes = {};
 	for (const take of allLines) {
 		for (const v of takeNumbers(take)) {
-			if (v !== defaultVariant(take) && v < eleven) continue;
+			if (v !== ballotBase(take) && v < eleven) continue;
 			const key = noteKey(take, v);
 			if (notes[key] !== undefined) comments[key] = notes[key];
 		}
@@ -121,7 +121,7 @@ export function trialPicks(votes: Votes, notes: Notes): Picks {
 		const key = reviewKey(take);
 		const vote = votes[key]?.vote;
 		if (!vote || vote === 'neither' || !isVote(take, vote)) continue;
-		const v = vote === 'game' ? defaultVariant(take) : vote === 'eleven' ? eleven : vote;
+		const v = vote === 'game' ? ballotBase(take) : vote === 'eleven' ? eleven : vote;
 		if (notes[noteKey(take, v)] === undefined) picks[key] = v;
 	}
 	return picks;

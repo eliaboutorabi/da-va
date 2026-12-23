@@ -29,21 +29,45 @@ export const variantNames = [
 
 // 0 always means the original file. Keep take numbers stable for saved
 // preferences and editorial notes, even if the release choice changes.
-type Edition = { count: 1 | 2 | 3; release: Variant; audition?: boolean; extra?: boolean };
+type Edition = { count: 1 | 2 | 3; base: Variant; audition?: boolean; extra?: boolean };
 const editions: Partial<Record<Key, Edition>> = {
-	'rostam/rival': { count: 2, release: 2, audition: true, extra: true },
-	'zahak/intro': { count: 2, release: 1 },
-	'zahak/rival': { count: 3, release: 3, audition: true },
-	'zahak/win': { count: 2, release: 1 },
-	'ibn-sina/intro': { count: 2, release: 1, audition: true },
-	'ibn-sina/rival': { count: 2, release: 1 },
-	'anahita/intro': { count: 2, release: 2, audition: true, extra: true },
-	'div-e-sepid/super': { count: 3, release: 2, audition: true },
-	'div-e-sepid/win': { count: 2, release: 1 },
-	'sudabeh/super': { count: 3, release: 1, audition: true },
-	'sudabeh/win': { count: 3, release: 3, extra: true }
+	'rostam/rival': { count: 2, base: 2, audition: true, extra: true },
+	'zahak/intro': { count: 2, base: 1 },
+	'zahak/rival': { count: 3, base: 3, audition: true },
+	'zahak/win': { count: 2, base: 1 },
+	'ibn-sina/intro': { count: 2, base: 1, audition: true },
+	'ibn-sina/rival': { count: 2, base: 1 },
+	'anahita/intro': { count: 2, base: 2, audition: true, extra: true },
+	'div-e-sepid/super': { count: 3, base: 2, audition: true },
+	'div-e-sepid/win': { count: 2, base: 1 },
+	'sudabeh/super': { count: 3, base: 1, audition: true },
+	'sudabeh/win': { count: 3, base: 3, extra: true }
 };
-export const defaultVariant = (take: Take): Variant => editions[reviewKey(take)]?.release ?? 0;
+// A stored 'game' vote refers to the recording used when the ballot opened.
+// Keep this independent from subsequent releases and personal playback choices.
+export const ballotBase = (take: Take): Variant => editions[reviewKey(take)]?.base ?? 0;
+const selected: Picks = {
+	'rostam/rival': 8,
+	'zahak/rival': 4,
+	'gordafarid/intro': 5,
+	'gordafarid/rival': 6,
+	'gordafarid/super': 6,
+	'ibn-sina/super': 6,
+	'ibn-sina/win': 6,
+	'kaveh/intro': 5,
+	'kaveh/rival': 5,
+	'kaveh/super': 5,
+	'kaveh/win': 6,
+	'anahita/rival': 6,
+	'anahita/super': 5,
+	'sudabeh/intro': 5,
+	'sudabeh/rival': 6,
+	'sudabeh/super': 4,
+	'sudabeh/win': 8
+};
+export const defaultVariant = (take: Take): Variant =>
+	selected[reviewKey(take)] ?? ballotBase(take);
+
 export function takeNumbers(take: Take) {
 	const edition = editions[reviewKey(take)];
 	const numbers: Variant[] = ([0, 1, 2, 3] as const).slice(0, 1 + (edition?.count ?? 0));

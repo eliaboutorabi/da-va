@@ -1,6 +1,7 @@
 import { expect, test } from 'vitest';
 import { ids } from './types';
 import {
+	ballotBase,
 	defaultVariant,
 	eleven,
 	lines,
@@ -18,11 +19,11 @@ import {
 	type Picks
 } from './voice-review';
 
-test('the game defaults to the eleven approved retakes and keeps every other original', () => {
+test('the ballot retains the eleven approved retakes and keeps every other original', () => {
 	const release: Picks = {};
 	for (const id of ids) {
 		for (const line of lines) {
-			const variant = defaultVariant({ id, line });
+			const variant = ballotBase({ id, line });
 			if (variant !== 0) release[reviewKey({ id, line })] = variant;
 		}
 	}
@@ -191,4 +192,20 @@ test('new take flags and playback choices have independent Persian export labels
 	expect(text).toContain('نیاز به اصلاح · اجرای ۳');
 	expect(text).toContain('نیاز به اصلاح · اجرای ۴');
 	expect(text).not.toContain('bad');
+});
+
+test('matches use the reviewed performances and retain the unrated releases', () => {
+	const mix = {
+		rostam: [0, 8, 0, 0],
+		zahak: [1, 4, 0, 1],
+		gordafarid: [5, 6, 6, 0],
+		'ibn-sina': [1, 1, 6, 6],
+		kaveh: [5, 5, 5, 6],
+		anahita: [2, 6, 5, 0],
+		'div-e-sepid': [0, 0, 2, 1],
+		sudabeh: [5, 6, 4, 8]
+	};
+	for (const id of Object.keys(mix) as (keyof typeof mix)[]) {
+		expect(lines.map((line) => defaultVariant({ id, line }))).toEqual(mix[id]);
+	}
 });

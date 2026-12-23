@@ -1,6 +1,6 @@
 import { expect, test } from 'vitest';
 import { ids } from './types';
-import { defaultVariant, lines, maxNote, retakes, reviewKey, variantNames } from './voice-review';
+import { ballotBase, lines, maxNote, retakes, reviewKey, variantNames } from './voice-review';
 import {
 	trialPicks,
 	ballotReport,
@@ -25,7 +25,7 @@ test('only the original six auditioned lines accept the legacy ElevenLabs vote',
 	]);
 });
 
-test('all 32 ballots accept the released take, both new performances and neither', () => {
+test('all 32 ballots accept the original comparison take, both new performances and neither', () => {
 	const takes = ids.flatMap((id) => lines.map((line) => ({ id, line })));
 	expect(takes).toHaveLength(32);
 	for (const vote of ['game', 'neither', 5, 6] as const) {
@@ -40,7 +40,7 @@ test('all 32 ballots accept the released take, both new performances and neither
 			const entry = entries[i];
 			expect(entry).toMatchObject({
 				key: reviewKey(take),
-				baseVariant: defaultVariant(take),
+				baseVariant: ballotBase(take),
 				vote,
 				note: 'صدا'
 			});
@@ -142,7 +142,7 @@ test('the comparison export records both takes without changing game preferences
 	});
 	const text = voteReport(votes);
 	expect(text).toContain('رستم · رویارویی (rostam/rival)\n«نوبتِ خوان هفتم است!»');
-	expect(text).toContain('نسخهٔ بازی · برداشت ۲');
+	expect(text).toContain('نسخهٔ مبنا · برداشت ۲');
 	expect(text).toContain('رأی من · الون‌لبز ۴');
 	expect(text).toContain('یادداشت · طبیعی‌تر است');
 	expect(voteReport({ 'zahak/rival': { vote: 'neither' } })).toContain('هیچ‌کدام');

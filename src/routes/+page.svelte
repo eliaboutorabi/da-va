@@ -1192,7 +1192,7 @@
 			<div class="ballot" role="group" aria-label={'رأی به صدای ' + roster[selectedTake.id].name}>
 				{#each candidates as { v, vote, speaker } (v)}
 					{const label = $derived(
-						vote === 'game' ? 'نسخهٔ بازی' : v === eleven ? 'الون‌لبز قبلی' : variantNames[v]
+						vote === 'game' ? 'نسخهٔ مبنا' : v === eleven ? 'الون‌لبز ۴' : variantNames[v]
 					)}
 					{const takeKey = $derived(noteKey(selectedTake, v))}
 					{const active = $derived(playing === selected && variant === v)}
