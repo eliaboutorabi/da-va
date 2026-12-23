@@ -37,7 +37,8 @@ export type Command =
 	| 'guide'
 	| 'mode'
 	| 'level'
-	| 'other';
+	| 'other'
+	| 'drill';
 const commands: Command[] = [
 	'left',
 	'right',
@@ -49,7 +50,8 @@ const commands: Command[] = [
 	'guide',
 	'mode',
 	'level',
-	'other'
+	'other',
+	'drill'
 ];
 export function decodePad(p: Gamepad) {
 	const b = (i: number) => !!p.buttons[i]?.pressed;
@@ -78,7 +80,8 @@ export function decodePad(p: Gamepad) {
 			guide: b(2),
 			mode: b(4),
 			level: b(3),
-			other: b(5)
+			other: b(5),
+			drill: b(8)
 		}
 	};
 }

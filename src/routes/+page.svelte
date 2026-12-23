@@ -28,6 +28,7 @@
 		READY_FRAMES,
 		type Battle
 	} from '../lib/game/combat';
+	import { drills, practicePair, replenish, spar } from '../lib/game/training';
 	import { createCpu } from '../lib/game/cpu';
 	import { FightClock } from '../lib/game/clock';
 	import { Input, bindings, type Command } from '../lib/game/input';
@@ -80,6 +81,7 @@
 	let picks = $state<[FighterId, FighterId]>(['rostam', 'zahak']);
 	let active = $state<Side>(0);
 	let training = $state(false);
+	let drill = $state(0);
 	let local = $state(false),
 		level = $state(1),
 		muted = $state(false),
@@ -150,6 +152,20 @@
 		game.phaseFrame = (game.round === 1 ? FIRST_INTRO_FRAMES : READY_FRAMES) - 1;
 		input.reset();
 	}
+	function resetPractice() {
+		if (screen !== 'game' || !training || game.phase === 'ready') return;
+		game = practicePair(...picks);
+		arena?.reset();
+		cue = ['', ''];
+		input.reset();
+		clock.reset(performance.now());
+		audio.play('select');
+	}
+	function nextDrill() {
+		if (screen !== 'game' || !training || game.phase !== 'fight') return;
+		drill = (drill + 1) % drills.length;
+		audio.play('select');
+	}
 	function resume() {
 		notice = '';
 		screen = 'game';
@@ -180,7 +196,10 @@
 		audio.unlock();
 		audio.play('confirm');
 		game = createMatch(...picks);
-		if (training) game.fighters[0].meter = 100;
+		if (training) {
+			drill = 0;
+			replenish(game);
+		}
 		cpu = createCpu(levels[level], Math.random() * 2 ** 32);
 		cue = ['', ''];
 		cueTime = [0, 0];
@@ -219,7 +238,7 @@
 	function command(cmd: Command, side?: Side) {
 		if (guide) {
 			if (['back', 'guide', 'accept', 'menu'].includes(cmd)) close();
-			else if (['left', 'right'].includes(cmd)) moves = (moves + 1) % 3;
+			else if (['left', 'right'].includes(cmd)) moves = (moves + (cmd === 'left' ? 2 : 1)) % 3;
 			return;
 		}
 		if (menu) {
@@ -236,6 +255,8 @@
 		} else if (screen === 'game') {
 			if (cmd === 'menu') pause();
 			else if (cmd === 'accept') skip();
+			else if (cmd === 'back') resetPractice();
+			else if (cmd === 'drill') nextDrill();
 		} else if (screen !== 'loading') {
 			if (cmd === 'back' || cmd === 'menu') {
 				if (screen === 'paused') resume();
@@ -266,6 +287,12 @@
 			command('menu');
 			return;
 		}
+		if (screen === 'game' && training && (e.code === 'Backspace' || e.code === 'KeyQ')) {
+			e.preventDefault();
+			if (e.code === 'KeyQ') nextDrill();
+			else resetPractice();
+			return;
+		}
 		if (e.code === 'KeyM') {
 			sound();
 			return;
@@ -282,7 +309,7 @@
 			return;
 		}
 		if (guide && (e.code === 'ArrowRight' || e.code === 'ArrowLeft')) {
-			moves = (moves + 1) % 3;
+			moves = (moves + (e.code === 'ArrowLeft' ? 2 : 1)) % 3;
 			return;
 		}
 		if (menu && !guide) {
@@ -304,15 +331,13 @@
 		input.pointer(e.pointerId, k);
 	}
 	function update() {
-		if (training) {
-			// The second control set remains live so a partner can rehearse defense.
-			game.clock = 60 * 60;
-			for (const f of game.fighters) {
-				if (!game.fighters[1 - f.side].combo && f.action === 'idle') f.health = 100;
-				if (f.action !== 'super') f.meter = 100;
-			}
-		}
-		step(game, [input.take(0), local || training ? input.take(1) : cpu(game, 1)]);
+		if (training) replenish(game);
+		const opponent = training
+			? spar(game, drills[drill], input.take(1))
+			: local
+				? input.take(1)
+				: cpu(game, 1);
+		step(game, [input.take(0), opponent]);
 		audio.motion(game);
 		for (const e of game.events) {
 			const id = game.fighters[e.side].id;
@@ -321,8 +346,8 @@
 			let message = '';
 			if (e.type === 'perfect') message = 'Perfect!';
 			if (e.type === 'parry') message = 'Parry!';
-			if (['forward', 'special', 'super'].includes(e.type) && cue[e.side] !== 'Perfect!')
-				message = roster[id].moves[e.type === 'forward' ? 1 : e.type === 'special' ? 0 : 2][0];
+			if ((e.type === 'forward' || e.type === 'special') && cue[e.side] !== 'Perfect!')
+				message = roster[id].moves[e.type === 'forward' ? 1 : 0][0];
 			if (message) {
 				cue[e.side] = message;
 				cueTime[e.side] = game.frame + 40;
@@ -570,7 +595,13 @@
 					</div>
 					<div class={['power', 'side' + s, { charged: f.meter === 100 }]}>
 						{#if f.timing > 0 && (local || training || s === 0)}<div class="prompt">
-								<b style={'--timer:' + f.timing * 360 + 'deg'}>{pads[s] ? 'Y' : s ? 'L' : 'H'}</b> Special!
+								{#if training && f.action === 'punch'}<span>
+										{pads[s] ? 'X' : s ? 'J' : 'F'} Cross ·
+									</span>
+								{:else if training && (f.action === 'cross' || f.action === 'uppercut')}<span>
+										{pads[s] ? 'A' : s ? 'K' : 'G'} Kick ·
+									</span>{/if}
+								<b style={'--timer:' + f.timing * 360 + 'deg'}>{pads[s] ? 'Y' : s ? 'L' : 'H'}</b> Special
 							</div>{/if}
 						<div class="bar"><div style:width={f.meter + '%'}></div></div>
 						<small>
@@ -581,12 +612,20 @@
 						</small>
 					</div>
 				{/each}
+				{#if training && game.phase === 'fight' && superSide === -1}
+					<div class="practice">
+						<button onclick={nextDrill} aria-label="Change sparring drill">
+							<kbd>{pads[0] ? 'View' : 'Q'}</kbd>{drills[drill]}
+						</button>
+						<button onclick={resetPractice}><kbd>{pads[0] ? 'B' : '⌫'}</kbd>Reset</button>
+					</div>
+				{/if}
 				<div class="timer">{training ? '∞' : game.seconds}</div>
 				<button class="pause" onclick={() => pause()} aria-label="Pause">
 					<Pause size={18} fill="currentColor" />
 				</button>
 			</div>
-			{#if !introducing && (game.phase === 'ready' || game.phase === 'ko' || (game.phase === 'fight' && game.phaseFrame < 23))}
+			{#if !introducing && (game.phase === 'ready' || (game.phase === 'ko' && game.phaseFrame < 45) || (game.phase === 'fight' && game.phaseFrame < 23))}
 				{#key game.phase}<div class={['shout', { finish: game.phase === 'ko' }]}>
 						{game.phase === 'ko'
 							? game.winner === null

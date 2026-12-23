@@ -2,7 +2,7 @@
 
 [Play in your browser](https://eliaboutorabi.github.io/da-va/) · [Concept board](docs/concepts/README.md) · [Modeling workflow](docs/modeling.md) · [Art sources and prompts](docs/game-art-ii.md)
 
-Fight on the terrace below Mount Damavand. Choose **Vs CPU** for a solo match at one of three difficulty levels, or **Local VS** to share a screen. In **Training**, try any fighter with an unlimited timer and a full super meter. The second fighter stays still until someone uses the second set of controls. Press Enter or the A button to skip the entrances. In competitive modes, the first player to win two 60-second rounds wins the duel.
+Fight on the terrace below Mount Damavand. Choose **Vs CPU** for a solo match at one of three difficulty levels, or **Local VS** to share a screen. In **Training**, try any fighter with an unlimited timer and a full super meter. Press **Q** or the controller’s View button to cycle through Free, High guard, Low guard, Jab, Sweep, and Throw. Press **Backspace** or B to reset the fighters at close range. A second player can take over the practice partner during any drill. Press Enter or the A button to skip the entrances. In competitive modes, the first player to win two 60-second rounds wins the duel.
 
 ![Rostam facing Zahak on Mount Damavand in the game](docs/screenshots/rostam-zahak.webp)
 

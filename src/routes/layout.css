@@ -1371,3 +1371,34 @@ h1 {
 		animation: none;
 	}
 }
+.practice {
+	position: absolute;
+	bottom: 4%;
+	left: 50%;
+	transform: translateX(-50%);
+	display: flex;
+	align-items: center;
+	background: linear-gradient(90deg, transparent, #130f0be3 20%, #130f0be3 80%, transparent);
+	padding: 0 1.4em;
+	font-size: 0.94em;
+	white-space: nowrap;
+}
+.practice button {
+	padding: 0.46em 0.8em;
+	pointer-events: auto;
+}
+.practice kbd {
+	font: inherit;
+	color: var(--gold);
+	border: 1px solid #d6af6777;
+	padding: 0.15em 0.35em;
+	border-radius: 0.25em;
+	line-height: 1;
+}
+@media (max-aspect-ratio: 6/5), (pointer: coarse) {
+	.practice {
+		bottom: auto;
+		top: 19%;
+		font-size: 0.84em;
+	}
+}

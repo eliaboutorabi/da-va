@@ -63,10 +63,22 @@ export class Director {
 		const magic = casting ? Math.sin(Math.PI * casting.progress) ** 2 : 0;
 		const source = power > 0 ? fighter : casting;
 		const color = source ? roster[source.id].color : this.hue;
-		const focus = opening ? subject : fighter;
+		const victory =
+			m.phase === 'ko' && m.winner !== null
+				? ease((m.fighters[m.winner].progress - 0.55) / 0.45)
+				: 0;
+		const focus = opening ? subject : victory ? m.fighters[m.winner!] : fighter;
 		const dx = focus.facing;
 		const tall = focus.id === 'zahak' || focus.id === 'kaveh';
-		const elevated = tall ? 0.27 : focus.id === 'anahita' ? 0.095 : 0;
+		const elevated = tall
+			? 0.27
+			: focus.id === 'anahita'
+				? 0.095
+				: focus.id === 'div-e-sepid'
+					? 0.17
+					: 0;
+		const chargeHigh = !opening && ['rostam', 'kaveh', 'div-e-sepid'].includes(focus.id);
+		const lift = chargeHigh ? 0.183 : 0;
 		return {
 			intro,
 			take,
@@ -78,11 +90,17 @@ export class Director {
 			power,
 			magic,
 			color,
-			weight: reduced ? 0 : Math.max(zoom, opening),
-			aimX: focus.x + dx * (opening ? 0.45 : 0.17),
-			aimY: focus.y + (opening ? 1.29 + unit(take) * 0.13 + elevated * 0.6 : 1.31 + elevated * 0.7),
-			yaw: dx * (opening ? 0.61 - 0.41 * unit(take) : 0.58 - 0.4 * unit(charging)),
-			size: elevated + (opening ? 1.83 - 0.36 * unit(take) : 1.84 - 0.33 * unit(charging)),
+			weight: reduced ? 0 : Math.max(zoom, opening, victory * 0.8),
+			aimX: focus.x + dx * (opening ? 0.45 : 0.29),
+			aimY:
+				focus.y +
+				(opening ? 1.29 + unit(take) * 0.13 + elevated * 0.6 : 1.31 + elevated * 0.7 + lift),
+			yaw:
+				dx *
+				(opening
+					? 0.61 - 0.41 * unit(take)
+					: (focus.id === 'rostam' ? 0.97 : 0.58) - 0.4 * unit(charging)),
+			size: elevated + lift + (opening ? 1.83 - 0.36 * unit(take) : 1.84 - 0.33 * unit(charging)),
 			lightX: source ? source.x + source.facing * (0.51 + source.progress * 1.2) : this.hitX,
 			lightY: source ? source.y + 0.96 : Math.max(this.hitY, 0.4)
 		};

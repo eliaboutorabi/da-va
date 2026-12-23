@@ -3,6 +3,9 @@ import {
 	BoxGeometry,
 	Color,
 	ConeGeometry,
+	DodecahedronGeometry,
+	InstancedMesh,
+	Object3D,
 	CylinderGeometry,
 	Group,
 	Mesh,
@@ -177,7 +180,7 @@ export function terrace() {
 		mesh.material.uniforms.seed.value = 2.3 + i;
 		return mesh;
 	});
-	const shard = new ConeGeometry(0.15, 1, 5);
+	const shard: BufferGeometry = new ConeGeometry(0.15, 1, 5);
 	const ice = new MeshPhongMaterial({
 		color: 0x7fadc9,
 		emissive: 0x193449,
@@ -192,6 +195,48 @@ export function terrace() {
 	});
 	materials.add(ore);
 	const spikes = Array.from({ length: 17 }, () => place(shard, ice, 0, 0, 0));
+	const rock = new DodecahedronGeometry(1);
+	const scatter = new InstancedMesh(rock, ore, 44);
+	scatter.frustumCulled = false;
+	root.add(scatter);
+	solids.add(rock);
+	const chunk = new Object3D();
+	const overhead = place(rock, ice, 0, 0, 0);
+	// One instanced draw for the rubble. Each piece follows an independent
+	// parabola and tumbles around its centre until it reaches the terrace.
+	function fracture(f?: FighterState) {
+		const frost = f?.id === 'div-e-sepid';
+		scatter.visible = !!f && f.progress > 0.29 && f.progress < 0.98;
+		overhead.visible = frost && f.progress > 0.04 && f.progress < 0.42;
+		if (!f) return;
+		if (overhead.visible) {
+			const fall = sat((f.progress - 0.13) / 0.235) ** 2;
+			const r = sat((f.progress - 0.04) * 9) * sat((0.42 - f.progress) * 19);
+			overhead.position.set(f.x + f.facing * (0.21 + 1.47 * fall), 2.27 - 2.09 * fall, -0.09);
+			overhead.rotation.set(0.26, 2.63 * fall, 0.1 - f.facing * 0.47 * fall);
+			overhead.scale.set(0.91 * r, 0.51 * r, 0.56 * r);
+		}
+		if (!scatter.visible) return;
+		scatter.material = frost ? ice : ore;
+		for (let i = 0; i < scatter.count; i++) {
+			const phase = i * 2.39996,
+				u = ((i * 7) % 19) / 19;
+			const p = sat((f.progress - 0.295 - 0.107 * u) * 1.66);
+			const x = 0.42 + u * 2.54 + p * (1.24 * Math.sin(phase) + 0.37);
+			const h = p * (3.75 + 1.81 * Math.sin(i * 5.7) - 6.3 * p);
+			const size = sat(h * 7) * (0.055 + 0.031 * Math.cos(i * 4.4));
+			chunk.position.set(
+				f.x + x * f.facing,
+				h,
+				0.49 * Math.cos(phase) + 0.69 * p * Math.cos(i * 7.39)
+			);
+			chunk.rotation.set(phase + 8.3 * p, i * 24 - 13 * p, 7 * p + u);
+			chunk.scale.set(size, size * (frost ? 1.82 : 0.76), size * 0.61);
+			chunk.updateMatrix();
+			scatter.setMatrixAt(i, chunk.matrix);
+		}
+		scatter.instanceMatrix.needsUpdate = true;
+	}
 	const zero = new Vector3(0, 0, 0);
 	const sat = (v: number) => Math.max(0, Math.min(1, v));
 	function show(f: FighterState, at: number) {
@@ -237,15 +282,18 @@ export function terrace() {
 		const f = match.fighters.find(
 			(f) => f.action === 'super' && ['div-e-sepid', 'rostam', 'kaveh'].includes(f.id)
 		);
+		fracture(f);
 		for (let i = 0; i < spikes.length; i++) {
 			const part = spikes[i];
 			part.visible = !!f;
 			if (!f) continue;
 			const p = f.progress;
 			const a = sat((p - 0.235 - 0.007 * i) * 10) * sat((0.89 + 0.005 * i - p) * 3.6);
+			part.geometry = f.id === 'div-e-sepid' ? shard : rock;
 			part.material = f.id === 'div-e-sepid' ? ice : ore;
 			const h = (0.71 + 0.43 * Math.sin(i * 15.43)) * a * (f.id === 'div-e-sepid' ? 1.55 : 1);
-			part.scale.set(a * 1.55, h, a);
+			if (f.id === 'div-e-sepid') part.scale.set(a * 1.55, h, a);
+			else part.scale.set(0.199 * a, h * (f.id === 'rostam' ? 0.47 : 0.25), a * 0.139);
 			part.position.set(
 				f.x + f.facing * (0.5 + 0.153 * i),
 				h * 0.32,
@@ -264,6 +312,7 @@ export function terrace() {
 		root,
 		draw,
 		dispose() {
+			scatter.dispose();
 			for (const m of materials) m.dispose();
 			for (const s of solids) s.dispose();
 			for (const t of maps) t.dispose();

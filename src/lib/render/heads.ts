@@ -487,7 +487,20 @@ function beard(b: Sculpt, f: Relief, tones: string[], tiers: Tier[], rise: numbe
 			const u = (2 * i) / (count - 1) - 1;
 			const [x, y, z] = f.around(u * spread, y0 + rise * u * u, 0.3);
 			const fall = drop * (1 - 0.45 * u * u) * (i % 2 ? 1 : 0.88);
-			const sway = 0.65 * Math.sin(i * 2.4 + tier * 1.7);
+			const sway = 0.58 * Math.sin(i * 2.4 + tier * 1.7);
+			for (const side of sides) {
+				const dx = side * r * 0.47;
+				b.sweep(
+					tones[(i + tier + side + 1) % tones.length],
+					[
+						[x + dx, y, z + 0.3, 0.12],
+						[x * 1.03 + sway + dx, y - fall * 0.32, z + 0.61 + r, 0.31],
+						[x * (1 - tuck * 0.45) - sway + dx, y - fall * 0.71, z + 0.47 + r * 0.8, 0.23],
+						[x * (1 - tuck) + sway * 0.55 + dx, y - fall * 1.12, z + 0.45, 0.025]
+					],
+					4
+				);
+			}
 			b.sweep(
 				tones[(i * 2 + tier) % tones.length],
 				curve([
@@ -535,7 +548,7 @@ function mouth(b: Sculpt, f: Relief) {
 // Rostam ---------------------------------------------------------------------
 
 const SPOT = '#351a1e';
-const FUR = ['#f8e2ba', '#d9a86c', '#f0cf9c', '#bf8248'];
+const FUR = ['#ddb581', '#bd854e', '#e4c393', '#af7e54'];
 
 function leopard() {
 	return new Relief(
@@ -684,7 +697,7 @@ function rostamHead(skin: string) {
 		for (let i = 0; i < count; i++) {
 			const q = 1.04 + ((2 * Math.PI - 2.08) * i) / (count - 1);
 			const len = drop * (0.88 + 0.12 * Math.sin(i * 5.1 + tier * 2));
-			const sway = 0.07 * Math.sin(i * 2.7 + tier);
+			const sway = 0.127 * Math.sin(i * 2.7 + tier);
 			const place = (t: number, bulge: number, r: number, turn = 0): Knot => {
 				const R = mix(r0, r1, t) + bulge,
 					a = q + sway * t + turn;
@@ -702,6 +715,22 @@ function rostamHead(skin: string) {
 				6,
 				0.16
 			);
+			// Split the outer coat into finer, uneven locks near the jawline.
+			for (let j = 0; j < 6; j++) {
+				const angle = (j - 2.5) * 0.057;
+				const shade = Math.sin((j + 1) * 7.15 + i * 2.2 + tier);
+				const c = shade > 0.57 ? SPOT : FUR[(i + j + tier) % 4];
+				b.sweep(
+					c,
+					[
+						place(0.15, 2.3, 0.15, angle),
+						place(0.42, 4.43, 0.42 + shade * 0.19, angle + 0.023),
+						place(0.69, 3.4, 0.45, angle + 0.012 + shade * 0.03),
+						place(0.96 + 0.14 * shade, 1.4 + shade, 0.028, angle + 0.07 * shade)
+					],
+					4
+				);
+			}
 			// A stray tuft breaks up each silhouette.
 			b.sweep(
 				FUR[(i * 3 + tier + 2) % 4],
@@ -929,8 +958,8 @@ function zahakHead(skin: string, gem: string) {
 		tones,
 		[
 			[-14.4, 9.6, 0.62, 5, 1.55],
-			[-12.8, 7.6, 0.9, 7, 1.45],
-			[-11.4, 4.4, 1.4, 11, 1.05]
+			[-12.8, 7.6, 1.08, 11, 1.48],
+			[-11.4, 6, 1.4, 17, 1.14]
 		],
 		7.5,
 		0.72

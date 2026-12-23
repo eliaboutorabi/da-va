@@ -126,6 +126,27 @@ test('training skips the intro, shows a multi-hit super, then resets health and 
 	await page.keyboard.press('o');
 	await advance(page, 100);
 	await expect(page.locator('.unleash')).toHaveText('Twin Eclipse');
+	await page.keyboard.press('Backspace');
+	await advance(page, 100);
+	await expect(page.locator('.power.charged')).toHaveCount(2);
+	await expect(page.locator('.unleash')).toHaveCount(0);
+	await page.keyboard.press('q');
+	await expect(page.locator('.practice')).toContainText('High guard');
+	await page.getByRole('button', { name: 'Change sparring drill' }).click();
+	await expect(page.locator('.practice')).toContainText('Low guard');
+	await advance(page, 150);
+	// A standing jab is guarded, a forward kick breaks the low guard.
+	await page.keyboard.press('f');
+	await advance(page, 400);
+	await expect(page.locator('.side1 .health')).toHaveAttribute('aria-label', 'Zahak health 100');
+	await page.keyboard.down('d');
+	await page.keyboard.press('g');
+	await advance(page, 350);
+	await page.keyboard.up('d');
+	await expect(page.locator('.side1 .health')).toHaveAttribute(
+		'aria-label',
+		/^Zahak health (?!100)\d+$/
+	);
 });
 
 test('pick fighters, inspect controls, fight and return to selection', async ({ page }) => {

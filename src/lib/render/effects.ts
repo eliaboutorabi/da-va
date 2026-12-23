@@ -134,7 +134,7 @@ function spray(
 		c.beginPath();
 		c.moveTo(u, v);
 		c.lineTo(u - len * vx, v - len * (vy - 2 * gravity * p));
-		c.lineWidth = 0.003 + 0.013 * d * d;
+		c.lineWidth = 0.0026 + 0.009 * d * d;
 		c.stroke();
 		if (i % 7 === 0) bloom(c, u, v, 0.053, 0.053, tint, 0.57);
 	}
@@ -236,8 +236,9 @@ function ultimate(c: Paint, f: FighterState, shot: Shot, tint: string) {
 	const build = unit(shot.charging),
 		release = ease((p - 0.18) / 0.22);
 	c.globalAlpha = unit((0.95 - p) * 2.68);
-	const x = 0.41,
-		y = 1.23;
+	const overhead = id === 'div-e-sepid' || id === 'rostam' || id === 'kaveh';
+	const x = overhead ? 0.16 : 0.59,
+		y = overhead ? 1.89 : 1.19;
 	if (p < 0.34) {
 		const q = 1 - p / 0.34;
 		c.save();
@@ -316,9 +317,9 @@ function ultimate(c: Paint, f: FighterState, shot: Shot, tint: string) {
 			for (let i = 0; i < 4; i++) {
 				const u = 0.4 + i * 0.86,
 					q = unit((p - 0.18 - i * 0.044) * 2.3);
-				if (q === 0) continue;
+				if (q < 0.055 || q > 0.975) continue;
 				const h = Math.sin(q * 3.14) * 2.18;
-				arc(c, tint, u - 0.64, 0.09, u + 0.36, h, -0.71, 0.236, t);
+				arc(c, tint, u - 0.64, 0.12, u + 0.36, h, -0.53 * h, 0.236, t);
 				spray(c, u, 0.21, '#a5edff', q, 48, 0.34, 2.22, 1.19, 1.91);
 				ripple(c, tint, u, 0.045, q * 1.4, 0.107, 0);
 			}

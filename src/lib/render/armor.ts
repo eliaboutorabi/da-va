@@ -1,5 +1,4 @@
 import type { MeshPhongMaterial } from 'three';
-type FighterId = 'rostam' | 'zahak' | 'gordafarid' | 'ibn-sina';
 import { palettes } from './costume';
 import {
 	Sculpt,
@@ -19,6 +18,7 @@ import {
  * Every exported function returns one Sculpt, so each part stays a single draw.
  * Lofts must list their rings from bottom to top to keep normals outward. */
 
+type FighterId = 'rostam' | 'zahak' | 'gordafarid' | 'ibn-sina';
 type Knot = [number, number, number, number];
 /** Elevation, half width, half depth, z offset, baked light. */
 type Station = [number, number, number, number?, number?];
@@ -200,25 +200,25 @@ function leopard(a: number, v: number, cells: number) {
 		y = w - Math.floor(w) - 0.36 - 0.28 * fleck(seed + 105);
 	const angle = Math.atan2(y, x) + seed;
 	const r =
-		Math.hypot(x, y * (0.91 + 0.53 * fleck(seed + 3))) +
-		0.034 * Math.sin(3 * angle) +
-		0.026 * Math.cos(5 * angle);
-	const edge = clamp((r - 0.25 - 0.1 * fleck(seed + 45)) * 13, 0, 1);
+		Math.hypot(x, y * (0.87 + 0.35 * fleck(seed + 3))) +
+		0.032 * Math.sin(3 * angle) +
+		0.023 * Math.cos(5 * angle);
+	const edge = clamp((r - 0.24 - 0.09 * fleck(seed + 45)) * 13, 0, 1);
 	const heart =
 		fleck(seed + 91) < 0.4 ? 0 : clamp((0.15 - r) * 7 + 0.29 * Math.sin(angle * 2), 0, 1);
-	return (0.018 + 0.98 * Math.max(edge, 0.68 * heart)) * (0.8 + 0.3 * fleck(u * 31 + w * 11));
+	return (0.022 + 0.99 * Math.max(edge, 0.68 * heart)) * (0.8 + 0.3 * fleck(u * 31 + w * 11));
 }
 
 /** Two-sided, tapered ribbons. Share the direction of light across locks
  * of fur instead of giving every hair a separate metallic highlight. */
 class Coat extends Sculpt {
 	private fringe: (() => void)[] = [];
-	private nap: V3[] = [];
-	lock(dye: string, [x, y, z]: V3, a: number, length: number, seed: number, sweep = 0) {
+	private nap: number[] = [];
+	lock(dye: string, [x, y, z]: V3, a: number, length: number, seed: number, sweep = 0, slope = 0) {
 		this.fringe.push(() => {
 			const nx = Math.sin(a),
 				nz = Math.cos(a),
-				width = 0.18 + 0.47 * fleck(seed + 1),
+				width = 0.13 + 0.46 * fleck(seed + 1),
 				curl = (fleck(seed + 7) - 0.5) * 0.85,
 				lift = 0.07 + 0.16 * fleck(seed + 17),
 				drift = sweep + 0.38 * (fleck(seed + 3) - 0.5),
@@ -233,15 +233,15 @@ class Coat extends Sculpt {
 					const across =
 						side * width * (i === 0 ? 0.008 : i === 1 ? 1 : 0.27) +
 						length * t * (drift + curl * (1 - t));
-					const out = -0.2 + length * t * (lift + 0.33 * (1 - t));
+					const out = -0.2 + length * t * (lift + slope + 0.33 * (1 - t));
 					p.set(x + nx * out + nz * across, y - length * t, z + nz * out - nx * across);
 					const angle = a + side * 0.23 + drift * 0.55,
-						incline = 0.29 - 0.39 * t + 0.18 * curl;
-					this.nap.push([
+						incline = 0.28 - 0.39 * t + 0.18 * curl + Math.atan(slope) * 0.82;
+					this.nap.push(
 						Math.sin(angle) * Math.cos(incline),
 						Math.sin(incline),
 						Math.cos(angle) * Math.cos(incline)
-					]);
+					);
 					return (0.92 + 0.25 * t + 0.1 * side) * shade;
 				},
 				false
@@ -252,9 +252,10 @@ class Coat extends Sculpt {
 		for (const make of this.fringe) make();
 		this.fringe.length = 0;
 		const mesh = super.mesh(material);
-		const normal = mesh.geometry.attributes.normal;
-		const start = normal.count - this.nap.length;
-		this.nap.forEach((n, i) => normal.setXYZ(start + i, ...n));
+		// All ribbons were appended last, so their authored normals occupy a
+		// contiguous suffix of the buffer computed by Sculpt.
+		const normal = mesh.geometry.attributes.normal.array;
+		normal.set(this.nap, normal.length - this.nap.length);
 		return mesh;
 	}
 }
@@ -266,10 +267,12 @@ function spottedHide(
 	cells: number,
 	start: number,
 	end: number,
-	seed: number
+	seed: number,
+	back = false
 ) {
-	const rows = Math.ceil((end - start) / (cells === 12 ? 4 : 1.56));
-	b.strip(dye, rows + 1, cells * (cells === 12 ? 4 : 6), (i, u, p) => {
+	// Spend more samples on the exposed face of the wrap.
+	const rows = Math.ceil((end - start) / (back ? 4.3 : 1.43));
+	b.strip(dye, rows + 1, cells * (back ? 3 : 6), (i, u, p) => {
 		const a = u - 0.29 * Math.sin(u);
 		const v = start + ((end - start) * i) / rows;
 		p.set(...place(a, v));
@@ -278,7 +281,7 @@ function spottedHide(
 }
 
 function fringe(b: Coat, place: Place, cells: number, start: number, seed: number) {
-	const count = 328;
+	const count = 290;
 	for (let i = 0; i < count; i++) {
 		const j = i + seed * 117,
 			u = (2 * Math.PI * (i + fleck(j))) / count,
@@ -565,24 +568,33 @@ function heroTorso(b: Coat, t: Station[]) {
 		[61, 17, 11, -5, 0.9],
 		[65, 10, 9, -5, 0.6]
 	];
-	spottedHide(b, (a, y) => on(pelt, a, y), '#9e6942', 12, -4, 64, 3);
+	spottedHide(b, (a, y) => on(pelt, a, y), '#9e6942', 12, -4, 64, 3, true);
 	for (const s of sides) {
 		// Sloping, uneven folds of the pelt over the acromion.
 		const tilt = -s * 0.37;
 		const mantle: Place = (a, v) => {
 			const angle = Math.max(v / 11, -0.08);
 			const radius =
-				(15.5 + 0.49 * Math.sin(6 * a + angle) + 0.25 * Math.sin(11 * a)) * Math.cos(angle);
+				(16.3 + 0.49 * Math.sin(6 * a + angle) + 0.25 * Math.sin(11 * a)) * Math.cos(angle);
 			const x = radius * Math.sin(a),
 				y = (v < 0 ? v : 10.4 * Math.sin(angle)) + 0.52 * Math.sin(5 * a) + 0.25 * Math.cos(12 * a);
 			return [
-				s * 23.5 + x * Math.cos(tilt) - y * Math.sin(tilt),
+				s * 25.2 + x * Math.cos(tilt) - y * Math.sin(tilt),
 				57.8 + x * Math.sin(tilt) + y * Math.cos(tilt),
 				0.5 + radius * Math.cos(a)
 			];
 		};
-		spottedHide(b, mantle, '#c7996d', 10, -8.5, 17.2, s * 4);
+		spottedHide(b, mantle, '#bf8b58', 10, -8.5, 17.2, s * 4);
 		fringe(b, mantle, 10, -7.8, s * 4);
+		// Short guard hairs follow the shoulder curve as it falls away.
+		for (let i = 0; i < 104; i++) {
+			const seed = i + s * 571,
+				a = 2 * Math.PI + s * (2.9 * fleck(seed) - 0.53),
+				v = 1.5 + fleck(seed + 8) * 10.5;
+			const dye =
+				leopard(a, v / 8.6 + s * 4, 10) < 0.31 ? spot : fleck(seed + 9) < 0.39 ? tawny : cream;
+			b.lock(dye, mantle(a, v), a, 2.8 + 3.7 * fleck(seed + 11), seed, 0.27 * s, 0.11 * (v - 1.6));
+		}
 
 		// Pale underfur turns over at the collar, framing the mail.
 		const lapel: Place = (a, y) => {
@@ -592,7 +604,7 @@ function heroTorso(b: Coat, t: Station[]) {
 			return [cx + r * Math.sin(a), y, cz + r * Math.cos(a)];
 		};
 		spottedHide(b, lapel, '#ead2ae', 4, 15, 62, s);
-		for (let i = 0; i < 138; i++) {
+		for (let i = 0; i < 113; i++) {
 			const j = i + 135 * s,
 				y = 18 + fleck(j) * 42,
 				a = 2 * Math.PI + 3.25 * (fleck(j + 99) - 0.5);
@@ -682,8 +694,8 @@ function heroTorso(b: Coat, t: Station[]) {
 		2.2,
 		0.85
 	);
-	for (let i = 0; i < 54; i++) {
-		const x = 35 * (i / 54 - 0.5);
+	for (let i = 0; i < 38; i++) {
+		const x = 35 * (i / 38 - 0.5);
 		b.lock(i % 4 ? tawny : cream, [x, -29 + fleck(i) * 3, -20.6], Math.PI, 5 + 6 * fleck(i + 6), i);
 	}
 }
@@ -1300,12 +1312,14 @@ function armMuscle(b: Sculpt, skin: string, k: number, core: Station[], upper: b
 		const lobe = (center: number, spread: number, axis: number, focus: number) =>
 			Math.exp(-(((y - center) / spread) ** 2) + focus * (Math.cos(a - axis) - 1));
 		const mass = upper
-			? 2.28 * lobe(-20, 8.3, 1.06, 3.9) +
-				1.55 * lobe(-15, 10, -1.42, 3) +
-				1.27 * lobe(-5, 8, -0.25, 2) +
-				0.7 * lobe(-28, 5, 0.04, 4) -
-				0.75 * lobe(-16, 7, 0.18, 13)
-			: 1.08 * lobe(-10, 8, 1.36 + y * 0.028, 4) + 0.81 * lobe(-6.5, 8, -1.07, 3);
+			? 2.25 * lobe(-20, 7.85, 0.88, 3.5) +
+				1.74 * lobe(-15, 10, -1.26, 2.8) +
+				1.37 * lobe(-5, 7, -0.25, 2) +
+				0.87 * lobe(-27, 5, -0.21, 4.2) -
+				0.93 * lobe(-19, 8, 0.04 + 0.033 * (y + 18), 12)
+			: 1.18 * lobe(-10, 7, 1.18 + y * 0.031, 4) +
+				0.89 * lobe(-6.5, 7, -0.95, 3) -
+				0.47 * lobe(-10, 5, 0.09 + y * 0.025, 12);
 		p.set(k * (w + mass) * Math.sin(a), y, k * (z + (d + mass) * Math.cos(a)));
 		return (
 			0.9 +
@@ -1573,18 +1587,22 @@ export function fist(id: FighterId) {
 		{ skin } = palettes[id],
 		{ deep, lit } = flesh[id];
 	const fine = id === 'gordafarid' ? 0.9 : id === 'ibn-sina' ? 0.95 : 1;
-	form(
-		b,
-		skin,
-		[
-			[-10.5, 6.6 * fine, 3.4, -0.3],
-			[-8, 7.5 * fine, 4.6, 0.2],
-			[-3.5, 6.8 * fine, 4.6, 0.2],
-			[1.5, 5 * fine, 4.3, 0, 0.85],
-			[4, 4.4 * fine, 4, 0, 0.75]
-		],
-		12
-	);
+	// The tendons lie just under the skin, fanning towards each knuckle.
+	const hand: Station[] = [
+		[-10.5, 6.6 * fine, 3.4, -0.3],
+		[-8, 7.5 * fine, 4.6, 0.2],
+		[-3.5, 6.8 * fine, 4.6, 0.2],
+		[1.5, 5 * fine, 4.3],
+		[4, 4.4 * fine, 4]
+	];
+	b.strip(skin, 7, 20, (i, a, p) => {
+		const y = -10.5 + (14.5 * i) / 6;
+		const [x, , z] = on(hand, a, y);
+		const relief =
+			0.17 * Math.sin((Math.PI * i) / 6) * Math.cos(4 * a) ** 2 * Math.max(0, -Math.cos(a));
+		p.set(x, y, z - relief);
+		return 1 - 0.25 * (i / 6) ** 4 + relief * 0.42;
+	});
 	for (let i = 0; i < 4; i++) {
 		const x = (i * 3.55 - 5.3) * fine,
 			q = i === 3 ? 0.86 : 1;
@@ -1613,15 +1631,6 @@ export function fist(id: FighterId) {
 				],
 				4
 			);
-		b.sweep(
-			skin,
-			[
-				[x * 0.25, 1, -4.3, 0.1],
-				[x * 0.65, -4, -4.36, 0.42],
-				[x * 0.95, -8.6, -3.5, 0.15]
-			],
-			4
-		);
 	}
 	// Thenar pad and thumb locked across the fingers.
 	b.oval(skin, [-4.6, -3.6, 3.4], 3.5, 5, 3.5, -0.45, 10);
@@ -1782,7 +1791,7 @@ export function thigh(id: FighterId) {
 				y + 0.79 * Math.sin(6 * a) + 0.34 * Math.sin(13 * a),
 				0.46 * Math.cos(a * 8 + y * 0.11) + 0.32 * Math.sin(13 * a)
 			);
-		spottedHide(b, skirt, tawny, 11, -30, 6, 6);
+		spottedHide(b, skirt, '#b47b48', 11, -30, 6, 6);
 		fringe(b, skirt, 11, -30.8, 6);
 	} else if (id === 'zahak') {
 		const skirt: Station[] = [

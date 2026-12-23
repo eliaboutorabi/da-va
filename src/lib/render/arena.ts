@@ -253,13 +253,15 @@ export function createArena(
 		}
 		const grade = shot.weight * 0.48 + gain * 0.37 + 0.12;
 		bg.style.filter = 'brightness(' + (0.89 - 0.65 * gain) + ') blur(' + grade * 6 + 'px)';
-		origin.set(0, 0, 0).project(camera);
-		unit.set(1, 0, 0).project(camera);
+		// Anchor screen effects to the focus plane even on an oblique close-up.
+		origin.set(x, y, 0).project(camera);
+		unit.set(x, y + 1, 0).project(camera);
+		const scale = (unit.y - origin.y) * height * 0.5;
 		effects.draw(
 			m,
-			(origin.x + 1) * width * 0.5,
-			(1 - origin.y) * height * 0.5,
-			(unit.x - origin.x) * width * 0.5,
+			(origin.x + 1) * width * 0.5 - x * scale,
+			(1 - origin.y) * height * 0.5 + y * scale,
+			scale,
 			shot,
 			reduceMotion.matches
 		);
