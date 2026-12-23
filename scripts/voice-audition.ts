@@ -3,16 +3,107 @@ import { homedir } from 'node:os';
 import { join, sep } from 'node:path';
 import { parseEnv } from 'node:util';
 
-const lines = [
-	['rostam', 'Adam', '[determined] نوبَتِ خوانِ هَفتُم اَست!'],
-	['zahak', 'Callum', '[angry] آهَنگَر، زانو بِزَن!'],
-	['anahita', 'Sarah', '[softly] صِدایِ آب را بِشنَو.'],
-	['sudabeh', 'Lily', '[shouts] دَر آتَش بِسوز!'],
-	['ibn-sina', 'Brian', 'نَبضَت تُند می‌زَنَد.'],
-	['div-e-sepid', 'Harry', '[shouts] یَخ بِزَن!']
-] as const;
+type Prompt = readonly [
+	fighter: string,
+	cue: string,
+	variant: number,
+	speaker: string,
+	text: string
+];
+
+const original: Prompt[] = [
+	['rostam', 'rival', 4, 'Adam', '[determined] نوبَتِ خوانِ هَفتُم اَست!'],
+	['zahak', 'rival', 4, 'Callum', '[angry] آهَنگَر، زانو بِزَن!'],
+	['anahita', 'intro', 4, 'Sarah', '[softly] صِدایِ آب را بِشنَو.'],
+	['sudabeh', 'super', 4, 'Lily', '[shouts] دَر آتَش بِسوز!'],
+	['ibn-sina', 'intro', 4, 'Brian', 'نَبضَت تُند می‌زَنَد.'],
+	['div-e-sepid', 'super', 4, 'Harry', '[shouts] یَخ بِزَن!']
+];
+
+// These are the source performances behind the published file IDs, including
+// replacement takes. Keep the Persian vowel marks, IPA and delivery tags intact.
+const stock: Prompt[] = [
+	['rostam', 'intro', 5, 'Brian', '[deep voice] به نامِ ایران!'],
+	['rostam', 'intro', 6, 'Bill', '[shouts] بِه نامِ ایران!'],
+	['rostam', 'rival', 5, 'Brian', '[deep voice] نوبتِ خوانِ هفتم است!'],
+	['rostam', 'rival', 6, 'Bill', '[angry] نوبَتِ خانِ هَفتُم اَست!'],
+	['rostam', 'rival', 7, 'George', '[growling] نوبَتِ خوانِ هَفتُم اَست!'],
+	['rostam', 'rival', 8, 'Charlie', '[deep voice] [shouts] نوبتِ خانِ هَفْتُم اَست!'],
+	['rostam', 'super', 5, 'Brian', '[roars] هَفت خان!'],
+	['rostam', 'super', 6, 'Bill', '[shouts] هَفت‌خوان!'],
+	['rostam', 'win', 5, 'Brian', '[deep voice] هَنوز ایستاده‌اَم.'],
+	['rostam', 'win', 6, 'Bill', '[proudly] هَنوز ایستاده‌ام!'],
+	['zahak', 'intro', 5, 'Callum', '[menacing] ترس را می‌بینم.'],
+	['zahak', 'intro', 6, 'Callum', '[quietly] تَرس را می‌بینم.'],
+	['zahak', 'rival', 5, 'Callum', '[sternly] آهَنگَر، زانو بِزَن!'],
+	['zahak', 'rival', 6, 'Callum', '[shouts] آهَنگَر! زانو بِزَن!'],
+	['zahak', 'super', 5, 'Callum', '[angry] بِدَرید!'],
+	['zahak', 'super', 6, 'Callum', '[shouts] بِدَرید!'],
+	['zahak', 'win', 5, 'Callum', '[firmly] تَخت از آنِ مَنَست!'],
+	['zahak', 'win', 6, 'Callum', '[coldly] تَخت، اَز آنِ مَن اَست.'],
+	['gordafarid', 'intro', 0, 'Alice', '[sternly] اَز این دِژ نِمی‌گُذَری.'],
+	['gordafarid', 'intro', 5, 'Bella', '[defiant] اَز این دِژ نِمی‌گُذَری!'],
+	['gordafarid', 'intro', 6, 'Laura', '[confidently] اَز این دِژ نِمی‌گُذَری.'],
+	['gordafarid', 'rival', 0, 'Alice', '[confidently] نِیرَنگَت را می‌شِناسَم.'],
+	['gordafarid', 'rival', 5, 'Bella', '[wryly] نِیرَنگَت را می‌شِناسَم!'],
+	['gordafarid', 'rival', 6, 'Laura', '[angry] نِیرَنگَت را می‌شِناسَم.'],
+	['gordafarid', 'super', 0, 'Alice', '[shouts] پَرواز کُن!'],
+	['gordafarid', 'super', 5, 'Bella', '[commanding] پَرواز کُن!'],
+	['gordafarid', 'super', 6, 'Laura', '[angry] پَرواز کُن!'],
+	['gordafarid', 'win', 0, 'Alice', '[proudly] دِژ پابَرجاست!'],
+	['gordafarid', 'win', 5, 'Bella', 'دِژ پا بَرجاست!'],
+	['gordafarid', 'win', 6, 'Laura', '[confidently] دِژ، پابَرجاست!'],
+	['ibn-sina', 'intro', 5, 'George', '[calmly] نَبضَت تُند می‌زَنَد.'],
+	['ibn-sina', 'intro', 6, 'Daniel', '[concerned] نَبضَت تُند می‌زَنَد.'],
+	['ibn-sina', 'rival', 5, 'George', '[calmly] هَر /ɢætˈɾe/، جَهانی‌ست.'],
+	['ibn-sina', 'rival', 6, 'Daniel', 'هَر قَطرِه، جَهانی‌ست.'],
+	['ibn-sina', 'super', 5, 'George', '[commanding] /næb.ze/ حَیات!'],
+	['ibn-sina', 'super', 6, 'Daniel', '[shouts] نَبضِ حَیات!'],
+	['ibn-sina', 'win', 5, 'George', '[confidently] دَردَت را شِناختَم.'],
+	['ibn-sina', 'win', 6, 'Daniel', 'دَردَت را شِناختَم.'],
+	['kaveh', 'intro', 0, 'Adam', '[angry] دیگَر بَس اَست!'],
+	['kaveh', 'intro', 5, 'Chris', '[serious] دیگَر بَس اَست!'],
+	['kaveh', 'intro', 6, 'Eric', '[shouts] دیگَر بَس اَست!'],
+	['kaveh', 'rival', 0, 'Adam', '[angry] زَهّاک! پِسَرانَم را پَس بِدِه!'],
+	['kaveh', 'rival', 5, 'Chris', '[angry] زَهّاک، پِسَرانَم را پَس بِدِه!'],
+	['kaveh', 'rival', 6, 'Eric', '[shouts] زَهّاک! پِسَرانَم را پَس بِدِه!'],
+	['kaveh', 'super', 0, 'Adam', '[shouts] بَرخیز، ایران!'],
+	['kaveh', 'super', 5, 'Chris', '[triumphant] بَرخیز ایران!'],
+	['kaveh', 'super', 6, 'Eric', '[shouts] بَرخیز، ایران!'],
+	['kaveh', 'win', 0, 'Adam', '[proudly] این دِرَفش نِمی‌اُفتَد.'],
+	['kaveh', 'win', 5, 'Chris', 'این دِرَفش نِمی‌اُفتَد!'],
+	['kaveh', 'win', 6, 'Eric', '[defiant] این دِرَفش نِمی‌اُفتَد.'],
+	['anahita', 'intro', 5, 'Sarah', '[warmly] صِدایِ آب را بِشْنو.'],
+	['anahita', 'intro', 6, 'Matilda', '[calmly] صِدایِ آب را /ˈbeʃ.no/.'],
+	['anahita', 'intro', 7, 'Sarah', 'صِدایِ آب را /ˈbeʃno/.'],
+	['anahita', 'intro', 8, 'Bella', '[serious] صِدایِ آب را بِشْنُو!'],
+	['anahita', 'rival', 5, 'Sarah', '[curious] ای حَکیم، آب را می‌شِناسی؟'],
+	['anahita', 'rival', 6, 'Matilda', 'ای حَکیم، آب را می‌شناسی؟'],
+	['anahita', 'super', 5, 'Sarah', '[shouts] خُروشِ رود!'],
+	['anahita', 'super', 6, 'Matilda', '[commanding] خُروشِ رود!'],
+	['anahita', 'win', 5, 'Sarah', '[warmly] رود راهَش را یافت.'],
+	['anahita', 'win', 6, 'Matilda', 'رود، راهَش را یافت.'],
+	['div-e-sepid', 'intro', 5, 'Charlie', '[deep voice] بویِ آدَمی می‌آیَد!'],
+	['div-e-sepid', 'intro', 6, 'Roger', '[growling] بویِ آدَمی می‌آیَد.'],
+	['div-e-sepid', 'rival', 5, 'Charlie', '[angry] رُستَم، گُورَت هَمین‌جاست!'],
+	['div-e-sepid', 'rival', 6, 'Roger', '[menacing] رُستَم، گورَت هَمین جاست.'],
+	['div-e-sepid', 'super', 5, 'Charlie', '[deep voice] [shouts] یَخ بِزَن!'],
+	['div-e-sepid', 'super', 6, 'Roger', '[angry] یَخ بِزَن!'],
+	['div-e-sepid', 'win', 5, 'Charlie', '[deep voice] کوه اَز جا نَرَفت.'],
+	['div-e-sepid', 'win', 6, 'Roger', '[proudly] کوه اَز جا نَرَفت!'],
+	['sudabeh', 'intro', 5, 'Lily', '[softly] به چَشمَم نِگاه کُن.'],
+	['sudabeh', 'intro', 6, 'Lily', '[commanding] به چَشمَم نِگاه کُن!'],
+	['sudabeh', 'rival', 5, 'Lily', '[mocking] زِرِه، دِل را نِمی‌پوشانَد.'],
+	['sudabeh', 'rival', 6, 'Lily', '[wryly] زِرِه دِل را نِمی‌پوشانَد.'],
+	['sudabeh', 'super', 5, 'Lily', '[angry] دَر آتَش بِسوز!'],
+	['sudabeh', 'super', 6, 'Lily', '[shouts] دَر آتَش، بِسوز!'],
+	['sudabeh', 'win', 5, 'Lily', '[smug] فَریبَم را خوردی.'],
+	['sudabeh', 'win', 6, 'Lily', '[amused] فَریبَم را خُوردی!']
+];
+
 const model = 'eleven_v4';
-const usage = 'Use preview [fighter] or render <fighter>. Rendering one line can spend credits.';
+const usage =
+	'Use preview [fighter] or preview --catalog. To preview or render one take, supply fighter, cue and variant. Rendering one line can spend credits.';
 
 type Local = {
 	project: string;
@@ -97,25 +188,40 @@ async function synthesize(local: Local, speaker: string, text: string) {
 }
 
 export async function audition(args: string[], local: Local) {
-	const [command = 'preview', id] = args;
-	const chosen = lines.find(([name]) => name === id);
-	if (args.length > 2 || (id !== undefined && !chosen)) throw new AuditionError(usage);
-	if (command === 'preview' || command === '--dry-run') {
+	const [command = 'preview', fighter, cue, variant] = args;
+	const preview = command === 'preview' || command === '--dry-run';
+	if (args.length > 4 || (!preview && command !== 'render')) throw new AuditionError(usage);
+	const matches =
+		cue === undefined
+			? fighter === '--catalog'
+				? stock
+				: original.filter(([id]) => fighter === undefined || id === fighter)
+			: [...original, ...stock].filter(
+					([id, line, n]) =>
+						id === fighter && line === cue && (variant === undefined || String(n) === variant)
+				);
+	if (!matches.length) throw new AuditionError(usage);
+	if (preview) {
 		return [
 			'Offline preview · ' + model + ' · fa',
-			...(chosen ? [chosen] : lines).map((line) => line.join(' · '))
+			...matches.map(([id, line, n, speaker, text]) => {
+				const label = n === 4 && cue === undefined ? id : id + '/' + line + '-' + n;
+				return [label, speaker, text].join(' · ');
+			})
 		].join('\n');
 	}
-	if (command !== 'render' || !chosen) throw new AuditionError(usage);
-
-	const [fighter, speaker, text] = chosen;
+	// A render must specify one original shortcut or one exact catalog entry.
+	if (matches.length !== 1 || (args.length !== 2 && args.length !== 4))
+		throw new AuditionError(usage);
+	const [id, line, n, speaker, text] = matches[0];
+	const stem = n === 4 ? id : id + '-' + line + '-' + n;
 	const folder = join(local.home, '.local/share/da-va/voice-auditions');
 	await mkdir(folder, { recursive: true, mode: 0o700 });
 	const dir = await realpath(folder);
 	const project = await realpath(local.project);
 	if (dir === project || dir.startsWith(project + sep))
 		throw new AuditionError('Auditions must be outside the repository.');
-	const output = join(dir, fighter + '.mp3');
+	const output = join(dir, stem + '.mp3');
 	// Reserve the name before contacting the service. Two simultaneous runs
 	// for the same line must not both spend credits.
 	const file = await open(output, 'wx', 0o600).catch((error: NodeJS.ErrnoException) => {

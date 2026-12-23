@@ -5,11 +5,14 @@ import {
 	eleven,
 	lines,
 	maxNote,
+	noteKey,
+	picksKey,
 	readNotes,
 	readPicks,
 	retakes,
 	report,
 	reviewKey,
+	storageKey,
 	takeNumbers,
 	variantNames,
 	type Picks
@@ -62,7 +65,7 @@ test('original and numbered takes can be flagged independently of a choice', () 
 	const notes = readNotes({
 		'zahak/rival': 'آهنگر',
 		'zahak/rival-2': 'زانو',
-		'zahak/rival-5': 'bad'
+		'zahak/rival-7': 'bad'
 	});
 	const picks = readPicks({ 'zahak/rival': 3 });
 	const entries = retakes(notes, picks);
@@ -88,8 +91,8 @@ test('only the six auditioned lines accept variant four without inventing missin
 		'ibn-sina/intro': 4,
 		'div-e-sepid/super': 4
 	});
-	expect(takeNumbers({ id: 'rostam', line: 'rival' })).toEqual([0, 1, 2, 4]);
-	expect(takeNumbers({ id: 'zahak', line: 'rival' })).toEqual([0, 1, 2, 3, 4]);
+	expect(takeNumbers({ id: 'rostam', line: 'rival' })).toEqual([0, 1, 2, 4, 5, 6, 7, 8]);
+	expect(takeNumbers({ id: 'zahak', line: 'rival' })).toEqual([0, 1, 2, 3, 4, 5, 6]);
 	expect(readPicks({ 'rostam/rival': 3, 'sudabeh/super': '4' })).toEqual({});
 });
 
@@ -120,7 +123,72 @@ test('saving the original is distinct from no preference and unrelated values ar
 		'kaveh/win': 1,
 		'../intro': 2
 	});
-	expect(picks).toEqual({ 'rostam/rival': 0 });
-	expect(retakes({}, picks)).toMatchObject([{ key: 'rostam/rival', variant: 0, chosen: true }]);
+	expect(picks).toEqual({ 'rostam/rival': 0, 'rostam/intro': 0 });
+	expect(retakes({}, picks)).toMatchObject([
+		{ key: 'rostam/intro', variant: 0, chosen: true },
+		{ key: 'rostam/rival', variant: 0, chosen: true }
+	]);
 	expect(retakes({})).toEqual([]);
+});
+
+test('all 32 lines preserve the original IDs and accept only their recorded performances', () => {
+	expect(picksKey).toBe('dava:voice-picks:1');
+	expect(storageKey).toBe('dava:voice-review:1');
+	expect(variantNames.slice(5)).toEqual(['اجرای ۱', 'اجرای ۲', 'اجرای ۳', 'اجرای ۴']);
+	const old: Record<string, number[]> = {
+		'rostam/rival': [1, 2, 4],
+		'zahak/intro': [1, 2],
+		'zahak/rival': [1, 2, 3, 4],
+		'zahak/win': [1, 2],
+		'ibn-sina/intro': [1, 2, 4],
+		'ibn-sina/rival': [1, 2],
+		'anahita/intro': [1, 2, 4],
+		'div-e-sepid/super': [1, 2, 3, 4],
+		'div-e-sepid/win': [1, 2],
+		'sudabeh/super': [1, 2, 3, 4],
+		'sudabeh/win': [1, 2, 3]
+	};
+	const notes: Record<string, string> = {};
+	const picks: Picks = {};
+	for (const id of ids) {
+		for (const line of lines) {
+			const take = { id, line };
+			const key = reviewKey(take);
+			const extra = key === 'rostam/rival' || key === 'anahita/intro';
+			const numbers = takeNumbers(take);
+			expect(numbers).toEqual([0, ...(old[key] ?? []), 5, 6, ...(extra ? [7, 8] : [])]);
+			for (const variant of numbers) {
+				const flag = noteKey(take, variant);
+				expect(flag).toBe(variant ? key + '-' + variant : key);
+				notes[flag] = '';
+				expect(readPicks({ [key]: variant })).toEqual({ [key]: variant });
+			}
+			picks[key] = extra ? 8 : 6;
+		}
+	}
+	expect(Object.keys(picks)).toHaveLength(32);
+	expect(readPicks(picks)).toEqual(picks);
+	expect(readNotes(notes)).toEqual(notes);
+	const entries = retakes(readNotes(notes), readPicks(picks));
+	expect(entries).toHaveLength(132);
+	expect(entries.filter((entry) => entry.chosen)).toHaveLength(32);
+	expect(entries.every((entry) => entry.note === '')).toBe(true);
+});
+
+test('new take flags and playback choices have independent Persian export labels', () => {
+	const notes = readNotes({
+		'kaveh/win-5': 'تکیه',
+		'kaveh/win-7': 'bad',
+		'rostam/rival-7': '',
+		'anahita/intro-8': 'نفس',
+		'anahita/intro-9': 'bad'
+	});
+	const picks = readPicks({ 'kaveh/win': 6, 'gordafarid/win': 8, 'sudabeh/super': '5' });
+	expect(picks).toEqual({ 'kaveh/win': 6 });
+	const text = report(notes, picks);
+	expect(text).toContain('نیاز به اصلاح · اجرای ۱');
+	expect(text).toContain('انتخاب برای بازی · اجرای ۲');
+	expect(text).toContain('نیاز به اصلاح · اجرای ۳');
+	expect(text).toContain('نیاز به اصلاح · اجرای ۴');
+	expect(text).not.toContain('bad');
 });

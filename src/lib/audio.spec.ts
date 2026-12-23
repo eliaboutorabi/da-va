@@ -1,29 +1,35 @@
 import { afterEach, expect, test, vi } from 'vitest';
 import { GameAudio, hasRecording, jawTrack, variants } from './audio';
-import { createMatch, FIRST_INTRO_FRAMES } from './game/combat';
+import { createMatch, FIRST_INTRO_FRAMES, FPS } from './game/combat';
 import { dialogue } from './game/dialogue';
-import { defaultVariant, takeNumbers } from './game/voice-review';
+import { ids } from './game/types';
+import { defaultVariant, lines, takeNumbers } from './game/voice-review';
 
 afterEach(() => {
 	vi.unstubAllGlobals();
 	vi.useRealTimers();
 });
 
-test('the six recorded fighters have a complete set of four takes', () => {
-	for (const id of ['rostam', 'zahak', 'ibn-sina', 'div-e-sepid', 'anahita', 'sudabeh'] as const) {
-		for (const line of ['intro', 'rival', 'super', 'win'] as const) {
-			expect(hasRecording(id, line), id + ' ' + line).toBe(true);
-			expect(variants(id, line)).toEqual(takeNumbers({ id, line }));
-			expect(variants(id, line)).toContain(defaultVariant({ id, line }));
-		}
+test.each(ids)('%s has the original and every published take for all four cues', (id) => {
+	for (const line of lines) {
+		const takes = variants(id, line);
+		expect(hasRecording(id, line), line).toBe(true);
+		expect(takes, line).toEqual(takeNumbers({ id, line }));
+		expect(takes, line).toContain(defaultVariant({ id, line }));
+		const extra = (id === 'rostam' && line === 'rival') || (id === 'anahita' && line === 'intro');
+		expect(
+			takes.filter((n) => n >= 5),
+			line
+		).toEqual(extra ? [5, 6, 7, 8] : [5, 6]);
 	}
 });
 
 // Carry the requested URL through decoding so assertions cover the recording
 // actually started by the mixer, even when several takes are already cached.
-function recordings(unavailable?: string) {
+function recordings(unavailable?: string, duration = 1) {
 	const requests: string[] = [];
 	const played: string[] = [];
+	const timing: { start: number; rate: number }[] = [];
 	const impulses: Float32Array[][] = [];
 	const effects: { start: number; stop?: number }[] = [];
 	const disconnect = vi.fn();
@@ -67,19 +73,20 @@ function recordings(unavailable?: string) {
 			createStereoPanner = () => ({ pan: {}, connect });
 			decodeAudioData = (url: string) => ({
 				url,
-				duration: 1,
+				duration,
 				sampleRate: 60,
-				getChannelData: () => new Float32Array(60)
+				getChannelData: () => new Float32Array(Math.ceil(duration * 60))
 			});
 			createBufferSource = () => ({
 				connect,
-				playbackRate: {},
+				playbackRate: { value: 1 },
 				buffer: { url: '' },
 				onended: () => {},
 				effect: undefined as (typeof effects)[number] | undefined,
 				start(when = 0) {
 					if (this.buffer.url.includes('/fa/')) {
 						played.push(this.buffer.url);
+						timing.push({ start: when, rate: this.playbackRate.value });
 						queueMicrotask(this.onended);
 					} else if (this.buffer.url.includes('effects.mp3')) {
 						this.effect = { start: when };
@@ -93,7 +100,7 @@ function recordings(unavailable?: string) {
 			close() {}
 		}
 	);
-	return { audio: new GameAudio(), requests, played, impulses, effects, disconnect };
+	return { audio: new GameAudio(), requests, played, timing, impulses, effects, disconnect };
 }
 
 test('changing auditions detaches the outgoing echo after a short fade', async () => {
@@ -197,6 +204,127 @@ test('a match warms one chosen take per cue and shares the preview cache', async
 	audio.dispose();
 });
 
+test('Kaveh and Gordafarid use the chosen files for entrances, supers and victories', async () => {
+	const { audio, requests, played } = recordings();
+	const synth = speech([{ lang: 'fa-IR', localService: true }]);
+	audio.setPicks({
+		'kaveh/intro': 6,
+		'gordafarid/intro': 5,
+		'kaveh/super': 5,
+		'gordafarid/win': 6
+	});
+	await audio.prepare('kaveh', 'gordafarid');
+	expect(requests).toHaveLength(6);
+	expect(requests.slice(0, 2)).toEqual([
+		'./audio/fa/kaveh/intro-6.mp3',
+		'./audio/fa/gordafarid/intro-5.mp3'
+	]);
+	audio.setScene('fight');
+	const match = createMatch('kaveh', 'gordafarid');
+	audio.motion(match);
+	await Promise.resolve();
+	match.phaseFrame = Math.ceil(FIRST_INTRO_FRAMES * 0.41);
+	audio.motion(match);
+	await Promise.resolve();
+	match.phase = 'fight';
+	audio.motion(match);
+	audio.play('super', 0, 'kaveh');
+	await Promise.resolve();
+	match.phase = 'ko';
+	match.winner = 1;
+	match.fighters[1].wins = 2;
+	audio.motion(match);
+	await Promise.resolve();
+	expect(played).toEqual([
+		'./audio/fa/kaveh/intro-6.mp3',
+		'./audio/fa/gordafarid/intro-5.mp3',
+		'./audio/fa/kaveh/super-5.mp3',
+		'./audio/fa/gordafarid/win-6.mp3'
+	]);
+	expect(synth.speak).not.toHaveBeenCalled();
+	audio.dispose();
+});
+
+test('the two extra performances play only on the lines that have them', async () => {
+	const { audio, requests, played } = recordings();
+	await audio.preview('rostam', 'rival', 8);
+	await audio.preview('anahita', 'intro', 7);
+	expect(await audio.preview('rostam', 'intro', 8)).toBe(false);
+	expect(await audio.preview('anahita', 'rival', 7)).toBe(false);
+	expect(requests).toEqual(['./audio/fa/rostam/rival-8.mp3', './audio/fa/anahita/intro-7.mp3']);
+	expect(played).toEqual(requests);
+	audio.dispose();
+});
+
+test('touring the gallery evicts old auditions but keeps the prepared match playable', async () => {
+	const { audio, requests, played } = recordings();
+	audio.setPicks({ 'kaveh/rival': 5 });
+	await audio.prepare('kaveh', 'zahak');
+	const opening = './audio/fa/kaveh/rival-5.mp3';
+	for (const id of ids) {
+		for (const line of lines) await audio.preview(id, line, 6);
+	}
+	const count = requests.length;
+	await audio.preview('sudabeh', 'win', 6);
+	expect(requests).toHaveLength(count);
+	await audio.preview('rostam', 'intro', 6);
+	expect(requests).toHaveLength(count + 1);
+	audio.setScene('fight');
+	audio.motion(createMatch('kaveh', 'zahak'));
+	await Promise.resolve();
+	expect(played.at(-1)).toBe(opening);
+	expect(requests.filter((url) => url === opening)).toHaveLength(1);
+	audio.dispose();
+});
+
+test('a late challenge fits the camera cut without changing the audition speed', async () => {
+	vi.useFakeTimers();
+	const duration = 2.12;
+	const { audio, timing } = recordings(undefined, duration);
+	await audio.preview('kaveh', 'rival', 5);
+	audio.setPicks({ 'kaveh/rival': 5 });
+	await audio.prepare('kaveh', 'zahak');
+	audio.setScene('fight');
+	audio.motion(createMatch('kaveh', 'zahak'));
+	vi.advanceTimersByTime(120);
+	await Promise.resolve();
+	expect(timing[0].rate).toBe(1);
+	expect(timing[1].rate).toBeLessThanOrEqual(1.09);
+	expect(0.12 + duration / timing[1].rate).toBeLessThan((FIRST_INTRO_FRAMES * 0.41) / FPS);
+	audio.dispose();
+});
+
+test('a long super and the delayed victory line get their last syllable before captions clear', async () => {
+	vi.useFakeTimers();
+	const { audio, timing } = recordings(undefined, 2.8);
+	const caption = vi.fn();
+	audio.onLine = caption;
+	await audio.prepare('kaveh', 'gordafarid');
+	audio.setScene('fight');
+	audio.play('super', 0, 'gordafarid');
+	await Promise.resolve();
+	vi.advanceTimersByTime(2800);
+	expect(caption).toHaveBeenLastCalledWith('gordafarid', 'super');
+	vi.advanceTimersByTime(200);
+	expect(caption).toHaveBeenLastCalledWith('gordafarid', null);
+
+	const match = createMatch('kaveh', 'gordafarid');
+	match.phase = 'ko';
+	match.winner = 0;
+	match.fighters[0].wins = 2;
+	audio.motion(match);
+	await Promise.resolve();
+	expect(timing).toEqual([
+		{ start: 0, rate: 1 },
+		{ start: 0.23, rate: 1 }
+	]);
+	vi.advanceTimersByTime(3030);
+	expect(caption).toHaveBeenLastCalledWith('kaveh', 'win');
+	vi.advanceTimersByTime(200);
+	expect(caption).toHaveBeenLastCalledWith('kaveh', null);
+	audio.dispose();
+});
+
 test('switching takes interrupts an in-flight audition before playback', async () => {
 	const { audio, played } = recordings();
 	const original = audio.preview('rostam', 'rival', 0);
@@ -282,14 +410,18 @@ function speech(voices: { lang: string; localService: boolean }[]) {
 	return synth;
 }
 
-test('an unrecorded fighter can use a local Persian voice from a later partial voice list', async () => {
+test('a failed opening download can use a local Persian voice from a later partial list', async () => {
+	vi.useFakeTimers();
 	const voices: { lang: string; localService: boolean }[] = [];
-	const { audio, requests, played } = recordings();
+	const missing = './audio/fa/kaveh/rival.mp3';
+	const { audio, requests, played } = recordings(missing);
 	const synth = speech(voices);
+	audio.setPicks({ 'kaveh/rival': 0 });
 	await audio.prepare('kaveh', 'zahak');
 	audio.setScene('fight');
 	const match = createMatch('kaveh', 'zahak');
 	audio.motion(match);
+	await vi.advanceTimersByTimeAsync(0);
 	voices.push({ lang: 'fa-IR', localService: false }, { lang: 'ar', localService: true });
 	synth.dispatchEvent(new Event('voiceschanged'));
 	expect(synth.speak).not.toHaveBeenCalled();
@@ -301,11 +433,11 @@ test('an unrecorded fighter can use a local Persian voice from a later partial v
 	expect(synth.speak).toHaveBeenCalledWith(
 		expect.objectContaining({ voice, text: dialogue.kaveh.rival })
 	);
-	expect(requests.some((path) => path.includes('/kaveh/'))).toBe(false);
+	expect(requests).toContain(missing);
+	expect(played).toEqual([]);
 	match.phaseFrame = Math.ceil(FIRST_INTRO_FRAMES * 0.41);
 	audio.motion(match);
-	// Kaveh has no opening file to await. Let the opponent's decode finish.
-	await new Promise((resolve) => setTimeout(resolve, 0));
+	await vi.advanceTimersByTimeAsync(0);
 	expect(synth.cancel).toHaveBeenCalledOnce();
 	expect(played[0]).toContain('/zahak/rival');
 	audio.dispose();

@@ -1,5 +1,7 @@
 import { expect, test, type Page } from '@playwright/test';
+import { dialogue } from '../lib/game/dialogue';
 import { roster } from '../lib/game/roster';
+import { lineNames } from '../lib/game/voice-review';
 
 async function openSelection(page: Page, { freeze = false } = {}) {
 	const start = new Date('2026-01-01T00:00:00Z');
@@ -255,13 +257,22 @@ test('rival dialogue follows the entrance and a down-special can be recognised o
 	}
 });
 
+function trackVoices(page: Page) {
+	const files: string[] = [];
+	page.on('request', (request) => {
+		const path = new URL(request.url()).pathname.split('/audio/fa/')[1];
+		if (path) files.push(path);
+	});
+	return files;
+}
+
 test('voice gallery plays local Persian recordings and interrupts a playlist on close', async ({
 	page
 }) => {
 	await page.goto('/?voices=all');
 	const gallery = page.getByRole('dialog', { name: 'صدای مبارزان' });
 	await expect(gallery).toBeVisible();
-	await expect(gallery.locator('.voice-row button')).toHaveCount(24);
+	await expect(gallery.locator('.voice-row button')).toHaveCount(32);
 	const clip = page.waitForResponse((r) => r.url().endsWith('/audio/fa/rostam/intro.mp3'));
 	await gallery.getByText('پخش همه').click();
 	expect((await clip).ok()).toBe(true);
@@ -274,8 +285,10 @@ test('voice gallery plays local Persian recordings and interrupts a playlist on 
 	await page.keyboard.press('Escape');
 	await expect(gallery).toBeHidden();
 	await page.locator('.hear').click();
-	await expect(gallery.locator('.voice-row button[aria-pressed=true]')).toHaveCount(0);
-	await expect(gallery.getByText('پخش همه')).toBeVisible();
+	await expect(gallery.locator('.ballot')).toHaveCount(1);
+	await expect(gallery.locator('.voice-row')).toHaveCount(0);
+	await expect(gallery.locator('.sample[aria-pressed=true]')).toHaveCount(0);
+	await expect(gallery.locator('.listen-all')).not.toContainText('توقف');
 });
 
 test('review flags survive a refresh and export the speaker, line and pronunciation', async ({
@@ -308,8 +321,12 @@ test('auditioning takes keeps flags separate and only the chosen take plays afte
 	await page.goto('/?voices=all');
 	const gallery = page.locator('dialog.gallery');
 	const next = gallery.getByRole('button', { name: 'جملهٔ بعدی' });
-	await expect(gallery.locator('.take-nav')).toContainText('۱ از ۱۱');
+	const zahak = gallery.getByRole('button', { name: 'ورود ' + roster.zahak.name, exact: true });
+	await expect(gallery.locator('.take-nav')).toContainText('۲ از ۳۲');
+	await expect(gallery.locator('.line-display')).toContainText(dialogue.rostam.rival);
 	await next.click();
+	await expect(gallery.locator('.line-display')).toContainText(dialogue.rostam.super);
+	await zahak.click();
 	await expect(gallery.locator('.line-display')).toContainText('ترس');
 	await gallery.getByRole('button', { name: 'پخش نسخهٔ قبلی' }).click();
 	await gallery.locator('.flag').click();
@@ -321,7 +338,7 @@ test('auditioning takes keeps flags separate and only the chosen take plays afte
 	await expect(gallery.locator('.take-actions span')).toContainText('برداشت ۲');
 	await page.reload();
 	const stream = page.waitForResponse((r) => r.url().endsWith('/audio/fa/zahak/intro-2.mp3'));
-	await next.click();
+	await zahak.click();
 	expect((await stream).ok()).toBe(true);
 	await expect(gallery.locator('.take-list .current')).toContainText('برداشت ۲');
 	const href = await gallery.locator('.report a').getAttribute('href');
@@ -332,17 +349,16 @@ test('auditioning takes keeps flags separate and only the chosen take plays afte
 	await expect(gallery.locator('.note')).toHaveValue('قبلی');
 });
 
-test('compare plays only new takes of the current line and stops at the end', async ({ page }) => {
-	const files: string[] = [];
-	page.on('request', (req) => {
-		if (req.url().includes('/audio/fa/')) files.push(req.url().split('/').pop()!);
-	});
+test('compare plays all seven non-original takes of the current line in order', async ({
+	page
+}) => {
+	const files = trackVoices(page);
 	await page.goto('/?voices=all');
 	await page.locator('.compare').click();
 	await expect(page.locator('.compare')).toContainText('توقف');
-	await expect(page.locator('.compare')).toContainText('مقایسه', { timeout: 10000 });
-	expect(files).toEqual(['rival-1.mp3', 'rival-2.mp3', 'rival-4.mp3']);
-	await expect(page.locator('.take-list .current')).toHaveText('الون‌لبز ۴');
+	await expect(page.locator('.compare')).toContainText('مقایسه', { timeout: 25000 });
+	expect(files).toEqual([1, 2, 4, 5, 6, 7, 8].map((id) => `rostam/rival-${id}.mp3`));
+	await expect(page.locator('.take-list .current')).toHaveText('اجرای ۴');
 	await expect(page.locator('.report a')).toHaveCount(0);
 });
 
@@ -373,35 +389,163 @@ test('echo replays the current take and remembers the setting independently', as
 	await expect(page.locator('.take-list .current')).toContainText('برداشت ۲');
 });
 
-test('the in-game voice button opens all six Eleven v4 ballots and keeps votes separate from game picks', async ({
+test('the voting gallery plays only the current line, starting with the released game take', async ({
+	page
+}) => {
+	const files = trackVoices(page);
+	await openSelection(page);
+	await page.locator('.hear').click();
+	const gallery = page.locator('dialog.gallery');
+	await expect(gallery.locator('.voice-cast button')).toHaveCount(8);
+	await expect(gallery.locator('.voice-lines button')).toHaveCount(4);
+	await expect(gallery).toContainText(dialogue.rostam.rival);
+	await expect(gallery.locator('.ballot .performance')).toHaveCount(6);
+	const listen = gallery.locator('.listen-all');
+	const idle = await listen.innerText();
+	await listen.click();
+	await expect(listen).toContainText('توقف');
+	await expect(listen).toHaveText(idle, { timeout: 25000 });
+	expect(files).toEqual([2, 4, 5, 6, 7, 8].map((id) => `rostam/rival-${id}.mp3`));
+	await expect(gallery.locator('.sample[aria-pressed=true]')).toHaveCount(0);
+	await expect(gallery.locator('.report a')).toHaveCount(0);
+});
+
+test('a single sample interrupts the comparison and rejecting all takes survives reload', async ({
+	page
+}) => {
+	const files = trackVoices(page);
+	await page.goto('/?voices=1');
+	const listen = page.locator('.listen-all');
+	const sample = page.locator('.ballot .performance').nth(4).locator('.sample');
+	await listen.click();
+	await expect(listen).toContainText('توقف');
+	await expect.poll(() => files).toEqual(['rostam/rival-2.mp3']);
+	await sample.click();
+	await expect(sample).toHaveAttribute('aria-pressed', 'true');
+	await expect(listen).not.toContainText('توقف');
+	await expect(sample).toHaveAttribute('aria-pressed', 'false', { timeout: 7000 });
+	expect(files).toEqual(['rostam/rival-2.mp3', 'rostam/rival-7.mp3']);
+	await page.locator('.reject').click();
+	await page.reload();
+	await expect(page.locator('.reject')).toHaveAttribute('aria-pressed', 'true');
+	await expect(page.locator('.performance .vote[aria-pressed=true]')).toHaveCount(0);
+	const href = await page.locator('.report a').getAttribute('href');
+	expect(decodeURIComponent(href ?? '')).toContain('رأی من · هیچ‌کدام');
+});
+
+test('old votes and notes stay attached to their lines when voting for a new performance', async ({
 	page
 }) => {
 	await openSelection(page);
-	await page.locator('.hear').click();
-	const row = page.getByRole('group', { name: 'رأی به صدای رستم' });
-	await expect(page.locator('.ballot')).toHaveCount(6);
-	const files: string[] = [];
-	page.on('request', (req) => {
-		if (req.url().includes('/audio/fa/')) files.push(req.url().split('/fa/')[1]);
+	await page.evaluate(() => {
+		localStorage.setItem(
+			'dava:voice-votes:1',
+			JSON.stringify({
+				'rostam/rival': { vote: 'eleven', note: 'خوان هفتم' },
+				'zahak/rival': { vote: 'game', note: 'آهنگر' }
+			})
+		);
 	});
-	await row.getByRole('button', { name: 'پخش هر دو صدای رستم' }).click();
-	const v4 = row.getByRole('button', { name: 'پخش الون‌لبز ۴ رستم' });
-	await expect(v4).toHaveAttribute('aria-pressed', 'true', { timeout: 7000 });
-	expect(files).toEqual(['rostam/rival-2.mp3', 'rostam/rival-4.mp3']);
-	const vote = row.getByRole('button', { name: 'رأی من برای رستم، الون‌لبز ۴' });
-	await vote.click();
-	await row.getByRole('button', { name: 'یادداشت برای رستم' }).click();
-	await row.getByRole('textbox').fill('خوان هفتم');
 	await page.goto('/?voices=1');
-	await expect(vote).toHaveAttribute('aria-pressed', 'true');
-	const href = await page.locator('.report a').getAttribute('href');
-	expect(decodeURIComponent(href ?? '')).toContain('رأی من · الون‌لبز');
-	expect(decodeURIComponent(href ?? '')).toContain('خوان هفتم');
-	await page.getByText('همهٔ صداها', { exact: true }).click();
+	const options = page.locator('.ballot .performance');
+	const originalVote = options.nth(1).locator('.vote');
+	const newVote = options.nth(5).locator('.vote');
+	await expect(originalVote).toHaveAttribute('aria-pressed', 'true');
+	await newVote.click();
+	await expect(originalVote).toHaveAttribute('aria-pressed', 'false');
+	await expect(newVote).toHaveAttribute('aria-pressed', 'true');
+	const tabs = page.locator('.voice-tabs');
+	await tabs.getByText('همهٔ صداها', { exact: true }).click();
 	await expect(page.locator('.take-actions span')).toContainText('برداشت ۲');
-	await page.getByRole('button', { name: 'پخش الون‌لبز ۴', exact: true }).click();
-	await page.locator('.pick').click();
+	await tabs.getByText('رأی‌گیری الون‌لبز ۴', { exact: true }).click();
 	await page.reload();
-	await page.getByText('همهٔ صداها', { exact: true }).click();
-	await expect(page.locator('.take-actions span')).toContainText('الون‌لبز ۴');
+	await expect(newVote).toHaveAttribute('aria-pressed', 'true');
+	await page
+		.locator('.voice-cast')
+		.getByRole('button', { name: roster.zahak.name, exact: true })
+		.click();
+	await page
+		.locator('.voice-lines')
+		.getByRole('button', { name: lineNames.rival, exact: true })
+		.click();
+	await expect(options.first().locator('.vote')).toHaveAttribute('aria-pressed', 'true');
+	const href = await page.locator('.report a').getAttribute('href');
+	const report = decodeURIComponent(href ?? '');
+	expect(report).toContain('رأی من · اجرای ۴');
+	expect(report).toContain('خوان هفتم');
+	expect(report).toContain('آهنگر');
+	expect(report).not.toContain('انتخاب برای بازی');
+});
+
+test('per-take notes, a vote and an explicit game pick remain independent after a refresh', async ({
+	page
+}) => {
+	await page.goto('/?voices=1');
+	const options = page.locator('.ballot .performance');
+	const first = options.nth(2);
+	const second = options.nth(3);
+	await first.locator('.annotate').click();
+	await first.getByRole('textbox').fill('تلفظ خوان');
+	await second.locator('.annotate').click();
+	await second.getByRole('textbox').fill('تکیهٔ هفتم');
+	await first.locator('.vote').click();
+	await second.locator('.apply').click();
+	await page.reload();
+	await expect(first.locator('.vote')).toHaveAttribute('aria-pressed', 'true');
+	await expect(second.locator('.apply')).toHaveAttribute('aria-pressed', 'true');
+	const href = await page.locator('.report a').getAttribute('href');
+	const report = decodeURIComponent(href ?? '');
+	expect(report).toContain('رأی من · اجرای ۱');
+	expect(report).toContain('تلفظ خوان');
+	expect(report).toContain('تکیهٔ هفتم');
+	await page.locator('.voice-tabs').getByText('همهٔ صداها', { exact: true }).click();
+	await expect(page.locator('.take-actions span')).toContainText('اجرای ۲');
+	await expect(page.locator('.note')).toHaveValue('تکیهٔ هفتم');
+	await page.getByRole('button', { name: 'پخش اجرای ۱', exact: true }).click();
+	await expect(page.locator('.note')).toHaveValue('تلفظ خوان');
+});
+
+test('Kaveh and Gordafarid have four voiced cues each and the selected cue survives tab changes', async ({
+	page
+}) => {
+	await page.goto('/?voices=1');
+	const gallery = page.locator('dialog.gallery');
+	const cast = gallery.locator('.voice-cast');
+	const lines = gallery.locator('.voice-lines');
+	const options = gallery.locator('.ballot .performance');
+	const tabs = gallery.locator('.voice-tabs');
+	for (const id of ['kaveh', 'gordafarid'] as const) {
+		await cast.getByRole('button', { name: roster[id].name, exact: true }).click();
+		await expect(gallery).toContainText(dialogue[id].intro);
+		for (const line of ['intro', 'rival', 'super', 'win'] as const) {
+			if (line !== 'intro')
+				await lines.getByRole('button', { name: lineNames[line], exact: true }).click();
+			await expect(gallery).toContainText(dialogue[id][line]);
+			await expect(options).toHaveCount(3);
+		}
+		const stream = page.waitForResponse((r) => r.url().endsWith('/audio/fa/' + id + '/win-6.mp3'));
+		await options.last().locator('.sample').click();
+		expect((await stream).ok()).toBe(true);
+		await tabs.getByText('همهٔ صداها', { exact: true }).click();
+		await expect(gallery.locator('.line-display')).toContainText(dialogue[id].win);
+		await tabs.getByText('رأی‌گیری الون‌لبز ۴', { exact: true }).click();
+		await expect(gallery).toContainText(dialogue[id].win);
+	}
+});
+
+test('a link to Anahita keeps the same speaker for two new readings and can skip rated lines', async ({
+	page
+}) => {
+	await page.goto('/?voices=anahita/intro');
+	await expect(page.locator('.ballot-quote')).toContainText(dialogue.anahita.intro);
+	const takes = page.locator('.performance');
+	await expect(takes).toHaveCount(6);
+	for (const i of [1, 2, 4]) await expect(takes.nth(i).locator('small')).toHaveText('سارا');
+	await page.locator('.voice-lines button').nth(1).click();
+	await page.locator('.reject').click();
+	await page.locator('.voice-lines button').first().click();
+	await takes.nth(4).locator('.vote').click();
+	await page.locator('.next-voice').click();
+	await expect(page.locator('.ballot-quote')).toContainText(dialogue.anahita.super);
+	await expect(page.locator('.ballot-end span')).toHaveText('۲ از ۳۲ رأی');
 });

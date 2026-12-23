@@ -36,7 +36,8 @@ async function saveNotes(req: IncomingMessage, res: ServerResponse) {
 		let length = 0;
 		for await (const part of req as AsyncIterable<Buffer>) {
 			length += part.length;
-			if (length > 131072) return res.writeHead(413).end();
+			// Allow a maximum-length escaped note on every take and every ballot.
+			if (length > 384 * 1024) return res.writeHead(413).end();
 			chunks.push(part);
 		}
 		const review: unknown = JSON.parse(Buffer.concat(chunks).toString());

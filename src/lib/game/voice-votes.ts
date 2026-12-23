@@ -1,46 +1,51 @@
 import { dialogue } from './dialogue.ts';
 import { roster } from './roster.ts';
-import { ids } from './types.ts';
 import {
+	allLines,
 	defaultVariant,
 	eleven,
 	lineNames,
-	lines,
 	maxNote,
+	noteKey,
+	report,
+	type Notes,
 	reviewKey,
 	takeNumbers,
-	variantNames
+	variantNames,
+	type PerformanceVariant,
+	type Take
 } from './voice-review.ts';
 
-export type Vote = 'game' | 'eleven' | 'neither';
+export type Vote = 'game' | 'eleven' | 'neither' | PerformanceVariant;
 export type Votes = Partial<Record<ReturnType<typeof reviewKey>, { vote?: Vote; note?: string }>>;
 export const votesKey = 'dava:voice-votes:1';
 
-const comparisons = ids
-	.flatMap((id) => lines.map((line) => ({ id, line })))
-	.filter((take) => takeNumbers(take).includes(eleven));
-const labels: Record<Vote, string> = {
+const labels = {
 	game: 'بازی',
 	eleven: variantNames[eleven],
 	neither: 'هیچ‌کدام'
 };
 
+// 'game' and 'eleven' are persisted choices from the original comparison.
+// Only the additional performances use their numeric file IDs as votes.
+function isVote(take: Take, vote: unknown): vote is Vote {
+	if (vote === 'game' || vote === 'neither') return true;
+	if (vote === 'eleven') return takeNumbers(take).includes(eleven);
+	return (vote === 5 || vote === 6 || vote === 7 || vote === 8) && takeNumbers(take).includes(vote);
+}
+
 // A listener can leave a pronunciation note before deciding how to vote.
 export function readVotes(raw: unknown): Votes {
 	const votes: Votes = {};
 	if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return votes;
-	for (const take of comparisons) {
+	for (const take of allLines) {
 		const key = reviewKey(take);
 		if (!Object.hasOwn(raw, key)) continue;
 		const entry = (raw as Record<string, unknown>)[key];
 		if (!entry || typeof entry !== 'object' || Array.isArray(entry)) continue;
 		const { vote, note } = entry as { vote?: unknown; note?: unknown };
 		const saved: { vote?: Vote; note?: string } = {};
-		if (
-			Object.hasOwn(entry, 'vote') &&
-			(vote === 'game' || vote === 'eleven' || vote === 'neither')
-		)
-			saved.vote = vote;
+		if (Object.hasOwn(entry, 'vote') && isVote(take, vote)) saved.vote = vote;
 		if (Object.hasOwn(entry, 'note') && typeof note === 'string') {
 			const text = note.slice(0, maxNote);
 			if (text.trim()) saved.note = text;
@@ -54,10 +59,11 @@ export function readVotes(raw: unknown): Votes {
 // choices and retake flags are stored independently.
 export function voteEntries(raw: unknown) {
 	const votes = readVotes(raw);
-	return comparisons.flatMap((take) => {
+	return allLines.flatMap((take) => {
 		const key = reviewKey(take);
 		const entry = votes[key];
 		if (!entry) return [];
+		const candidate = entry.vote === 'eleven' ? eleven : entry.vote;
 		return [
 			{
 				key,
@@ -65,7 +71,9 @@ export function voteEntries(raw: unknown) {
 				kind: lineNames[take.line],
 				text: dialogue[take.id][take.line],
 				baseVariant: defaultVariant(take),
-				candidateVariant: eleven,
+				...(typeof candidate === 'number'
+					? { candidateVariant: candidate }
+					: { candidateVariants: takeNumbers(take).filter((v) => v >= eleven) }),
 				...(entry.vote ? { vote: entry.vote } : {}),
 				...(entry.note ? { note: entry.note.trim() } : {})
 			}
@@ -79,12 +87,26 @@ export function voteReport(votes: Votes): string {
 			[
 				`${name} · ${kind} (${key})`,
 				`«${text}»`,
-				`نسخهٔ بازی · ${variantNames[baseVariant]} در برابر ${labels.eleven}`,
-				vote && `رأی من · ${labels[vote]}`,
+				`نسخهٔ بازی · ${baseVariant === 0 ? 'ضبط اصلی' : variantNames[baseVariant]}`,
+				vote && `رأی من · ${typeof vote === 'number' ? variantNames[vote] : labels[vote]}`,
 				note && `یادداشت · ${note}`
 			]
 				.filter(Boolean)
 				.join('\n')
 		)
 		.join('\n\n');
+}
+
+// Clipboard handoff from voting omits old retakes and personal playback
+// choices. The complete review is always available via download.
+export function ballotReport(votes: Votes, notes: Notes) {
+	const comments: Notes = {};
+	for (const take of allLines) {
+		for (const v of takeNumbers(take)) {
+			if (v !== defaultVariant(take) && v < eleven) continue;
+			const key = noteKey(take, v);
+			if (notes[key] !== undefined) comments[key] = notes[key];
+		}
+	}
+	return [voteReport(votes), report(comments)].filter(Boolean).join('\n\n');
 }

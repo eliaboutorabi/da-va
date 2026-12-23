@@ -1,11 +1,11 @@
 import { expect, test } from 'vitest';
 import { ids } from './types';
-import { lines, maxNote, retakes, reviewKey } from './voice-review';
-import { readVotes, voteEntries, voteReport, votesKey } from './voice-votes';
+import { defaultVariant, lines, maxNote, retakes, reviewKey, variantNames } from './voice-review';
+import { ballotReport, readVotes, voteEntries, voteReport, votesKey } from './voice-votes';
 
-test('only the six recorded comparisons accept a vote', () => {
+test('only the original six auditioned lines accept the legacy ElevenLabs vote', () => {
 	const all = Object.fromEntries(
-		ids.flatMap((id) => lines.map((line) => [reviewKey({ id, line }), { vote: 'game' }]))
+		ids.flatMap((id) => lines.map((line) => [reviewKey({ id, line }), { vote: 'eleven' }]))
 	);
 	expect(votesKey).toBe('dava:voice-votes:1');
 	expect(Object.keys(readVotes(all))).toEqual([
@@ -16,6 +16,65 @@ test('only the six recorded comparisons accept a vote', () => {
 		'div-e-sepid/super',
 		'sudabeh/super'
 	]);
+});
+
+test('all 32 ballots accept the released take, both new performances and neither', () => {
+	const takes = ids.flatMap((id) => lines.map((line) => ({ id, line })));
+	expect(takes).toHaveLength(32);
+	for (const vote of ['game', 'neither', 5, 6] as const) {
+		const input = Object.fromEntries(
+			takes.map((take) => [reviewKey(take), { vote, note: '  صدا  ' }])
+		);
+		const votes = readVotes(input);
+		expect(votes).toEqual(input);
+		const entries = voteEntries(votes);
+		expect(entries).toHaveLength(32);
+		for (const [i, take] of takes.entries()) {
+			const entry = entries[i];
+			expect(entry).toMatchObject({
+				key: reviewKey(take),
+				baseVariant: defaultVariant(take),
+				vote,
+				note: 'صدا'
+			});
+			expect(entry).not.toHaveProperty('chosen');
+			if (typeof vote === 'number') expect(entry).toMatchObject({ candidateVariant: vote });
+		}
+		const report = voteReport(votes);
+		expect(report.split('\n\n')).toHaveLength(32);
+		if (typeof vote === 'number') expect(report).toContain('رأی من · ' + variantNames[vote]);
+	}
+});
+
+test('the two extended ballots allow performances three and four without widening other ballots', () => {
+	for (const vote of [7, 8] as const) {
+		const input = Object.fromEntries(
+			ids.flatMap((id) => lines.map((line) => [reviewKey({ id, line }), { vote }]))
+		);
+		expect(readVotes(input)).toEqual({ 'rostam/rival': { vote }, 'anahita/intro': { vote } });
+		expect(voteEntries(input)).toMatchObject([
+			{ key: 'rostam/rival', baseVariant: 2, candidateVariant: vote, vote },
+			{ key: 'anahita/intro', baseVariant: 2, candidateVariant: vote, vote }
+		]);
+		expect(voteReport(readVotes(input))).toContain('رأی من · ' + variantNames[vote]);
+	}
+	for (const vote of ['5', '6', '7', '8', 0, 1, 2, 3, 4, 5.5, 9, null, false]) {
+		expect(readVotes({ 'rostam/rival': { vote } })).toEqual({});
+	}
+});
+
+test('invalid votes do not discard a line note or invent an unavailable fourth file', () => {
+	const votes = readVotes({
+		'kaveh/intro': { vote: 'eleven', note: 'لحن' },
+		'rostam/intro': { vote: 'game' }
+	});
+	expect(votes).toEqual({ 'kaveh/intro': { note: 'لحن' }, 'rostam/intro': { vote: 'game' } });
+	const entries = voteEntries(votes);
+	expect(entries).toMatchObject([
+		{ key: 'rostam/intro', baseVariant: 0, candidateVariants: [5, 6], vote: 'game' },
+		{ key: 'kaveh/intro', baseVariant: 0, candidateVariants: [5, 6], note: 'لحن' }
+	]);
+	expect(voteReport(votes)).not.toContain(variantNames[4]);
 });
 
 test('filters malformed persisted input, inherited fields and unknown decisions', () => {
@@ -76,4 +135,23 @@ test('the comparison export records both takes without changing game preferences
 	expect(text).toContain('یادداشت · طبیعی‌تر است');
 	expect(voteReport({ 'zahak/rival': { vote: 'neither' } })).toContain('هیچ‌کدام');
 	expect(voteReport({ 'anahita/intro': { vote: 'game' } })).toContain('رأی من · بازی');
+});
+
+test('copying ballot feedback includes candidate notes and leaves retired takes in the archive', () => {
+	const text = ballotReport(
+		{ 'anahita/intro': { vote: 7 } },
+		{
+			'anahita/intro': 'تلفظ قبلی',
+			'anahita/intro-2': 'صدای بازی',
+			'anahita/intro-4': 'نمونهٔ اول',
+			'anahita/intro-7': 'تلفظ بشنو',
+			'kaveh/win': 'لحن کاوه'
+		}
+	);
+	expect(text).toContain('رأی من · اجرای ۳');
+	expect(text).toContain('تلفظ بشنو');
+	expect(text).toContain('صدای بازی');
+	expect(text).toContain('لحن کاوه');
+	expect(text).toContain('نمونهٔ اول');
+	expect(text).not.toContain('تلفظ قبلی');
 });

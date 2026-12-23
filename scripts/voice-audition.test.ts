@@ -59,6 +59,13 @@ await test('preview lists all six prompts offline and only one valid render targ
 		['render'],
 		['render', '../other'],
 		['render', 'rostam', 'zahak'],
+		['render', '--catalog'],
+		['render', 'rostam', 'rival'],
+		['render', 'rostam', 'rival', '9'],
+		['render', 'rostam', 'rival', '05'],
+		['render', 'rostam', 'rival', '5', '6'],
+		['render', 'zahak', 'rival', '8'],
+		['render', 'kaveh', '../intro', '0'],
 		['--key', 'dummy']
 	])
 		await assert.rejects(audition(args, local), /Use preview/);
@@ -66,11 +73,73 @@ await test('preview lists all six prompts offline and only one valid render targ
 	assert.equal(existsSync(folder), false);
 });
 
+await test('all 76 stock performances are individually addressable offline by published ID', async (t) => {
+	const { local, folder, calls } = await fixture(t);
+	Object.defineProperty(local.env, 'ELEVENLABS_API_KEY', {
+		get: () => assert.fail('Unexpected credential lookup')
+	});
+	const rows = (await audition(['preview', '--catalog'], local)).split('\n').slice(1);
+	assert.equal(rows.length, 76);
+	const fighters = [
+		'rostam',
+		'zahak',
+		'gordafarid',
+		'ibn-sina',
+		'kaveh',
+		'anahita',
+		'div-e-sepid',
+		'sudabeh'
+	];
+	for (const fighter of fighters) {
+		for (const cue of ['intro', 'rival', 'super', 'win']) {
+			const variants = ['5', '6'];
+			if (fighter === 'kaveh' || fighter === 'gordafarid') variants.push('0');
+			if (fighter + '/' + cue === 'rostam/rival' || fighter + '/' + cue === 'anahita/intro')
+				variants.push('7', '8');
+			for (const variant of variants) {
+				const preview = await audition(['preview', fighter, cue, variant], local);
+				const row = rows.find((line) =>
+					line.startsWith(fighter + '/' + cue + '-' + variant + ' · ')
+				);
+				assert.ok(row);
+				assert.equal(preview.split('\n')[1], row);
+			}
+		}
+	}
+	assert.ok(rows.includes('ibn-sina/rival-5 · George · [calmly] هَر /ɢætˈɾe/، جَهانی‌ست.'));
+	assert.ok(rows.includes('gordafarid/super-0 · Alice · [shouts] پَرواز کُن!'));
+	assert.ok(rows.includes('anahita/intro-7 · Sarah · صِدایِ آب را /ˈbeʃno/.'));
+	assert.equal(calls.length, 0);
+	assert.equal(existsSync(folder), false);
+});
+
+await test('one targeted render uses the corrected prompt and reserves its own filename', async (t) => {
+	const { local, output, folder, calls, api } = await fixture(t);
+	api.voices = [{ ...premade, name: 'Brian - Example' }];
+	const target = ['render', 'rostam', 'rival', '5'];
+	await audition(target, local);
+	assert.equal(await readFile(join(folder, 'rostam-rival-5.mp3'), 'utf8'), 'fixture');
+	assert.equal(existsSync(output), false);
+	await assert.rejects(audition(target, local), /existing audition/);
+	assert.deepEqual(
+		calls.map(({ init }) => init.method),
+		['GET', 'GET', 'POST']
+	);
+	const body = calls[2].init.body;
+	assert.ok(typeof body === 'string');
+	assert.deepEqual(JSON.parse(body), {
+		text: '[deep voice] نوبتِ خوانِ هفتم است!',
+		language_code: 'fa',
+		model_id: 'eleven_v4'
+	});
+});
+
 await test('render sends one fixed Persian prompt with redirects disabled and refuses overwrite before any request', async (t) => {
 	const { local, output, calls } = await fixture(t);
 	await audition(actor, local);
 	assert.equal(await readFile(output, 'utf8'), 'fixture');
 	await assert.rejects(audition(actor, local), /existing audition/);
+	await assert.rejects(audition(['render', 'rostam', 'rival', '4'], local), /existing audition/);
 	assert.deepEqual(
 		calls.map(({ init }) => init.method),
 		['GET', 'GET', 'POST']

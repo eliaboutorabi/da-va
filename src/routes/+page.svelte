@@ -31,8 +31,17 @@
 		LayoutGrid,
 		BookOpen
 	} from '@lucide/svelte';
+	import { performances } from '../lib/game/performances';
+	import waves from '../lib/game/voice-waves.json';
 	import { GameAudio, hasRecording, variants } from '../lib/audio';
-	import { readVotes, votesKey, voteReport, type Vote, type Votes } from '../lib/game/voice-votes';
+	import {
+		ballotReport,
+		readVotes,
+		votesKey,
+		voteReport,
+		type Vote,
+		type Votes
+	} from '../lib/game/voice-votes';
 	import {
 		eleven,
 		defaultVariant,
@@ -137,26 +146,43 @@
 			.map((line) => ({ id, line, takes: variants(id, line) }))
 	);
 	const revised = playlist.flatMap((clip, i) => (clip.takes.length > 1 ? [i] : []));
-	const pairs = playlist.flatMap((clip, i) => (clip.takes.includes(eleven) ? [i] : []));
-	const options = [
-		['game', 'بازی'],
-		['eleven', 'الون‌لبز ۴'],
-		['neither', 'هیچ‌کدام']
-	] as const;
-	let voting = $state(pairs.length > 0);
+	const ballots = playlist.flatMap((clip, i) => (clip.takes.some((v) => v >= eleven) ? [i] : []));
+	const featured = playlist.findIndex(({ id, line }) => id === 'rostam' && line === 'rival');
+	const firstClip = featured >= 0 ? featured : (ballots[0] ?? 0);
+	function wavePath(id: string) {
+		const bars = (waves as Record<string, string>)[id] ?? '';
+		return Array.from(bars, (bar, i) => {
+			const height = parseInt(bar, 36);
+			return 'M' + (i * 4 + 2) + ' ' + (36 - height) + 'v' + 2 * height;
+		}).join('');
+	}
+	let voting = $state(ballots.length > 0);
 	let editing = $state<number | null>(null);
 	let votes = $state<Votes>({});
-	let voted = $derived(pairs.filter((i) => votes[reviewKey(playlist[i])]?.vote).length);
+	let voted = $derived(ballots.filter((i) => votes[reviewKey(playlist[i])]?.vote).length);
 	let voteSummary = $derived(voteReport(votes));
 	let hasVotes = $derived(voteSummary.length > 0);
 	function changeView(showVotes: boolean) {
-		stopPreview();
 		voting = showVotes;
 		dialog.scrollTop = 0;
+		focusLine(showVotes && !ballots.includes(selected) ? ballots[0] : selected);
+	}
+	function focusLine(index: number) {
+		stopPreview();
+		selected = index;
 		feedback = '';
 		editing = null;
 		audition = undefined;
-		selected = showVotes ? pairs[0] : (revised[0] ?? 0);
+	}
+	function browse(step: number, skipVoted = false) {
+		const start = ballots.indexOf(selected);
+		for (let n = 1; n <= ballots.length; n++) {
+			const target = ballots[(start + step * n + ballots.length) % ballots.length];
+			if (!skipVoted || !votes[reviewKey(playlist[target])]?.vote) {
+				focusLine(target);
+				return;
+			}
+		}
 	}
 	function voteFor(index: number, choice: Vote) {
 		hold();
@@ -170,14 +196,16 @@
 		persistReview(votesKey, votes);
 	}
 	function playAll() {
-		void listen(0, voting ? 'ballot' : 'all');
+		void listen(selected, voting ? 'ballot' : 'all');
 	}
 	let playing = $state<number | null>(null);
-	let selected = $state(revised[0] ?? 0);
+	let selected = $state(firstClip);
 	let selectedTake = $derived(playlist[selected]);
+	let candidates = $derived(performances(selectedTake));
 	let position = $derived(revised.indexOf(selected));
 	let voicePicks = $state<Picks>({});
 	let lineKey = $derived(reviewKey(selectedTake));
+	let currentVote = $derived(votes[lineKey]);
 	function gameTake(take: Take) {
 		return voicePicks[reviewKey(take)] ?? defaultVariant(take);
 	}
@@ -189,6 +217,7 @@
 	let count = $derived(Object.keys(notes).length);
 	let choices = $derived(Object.keys(voicePicks).length);
 	let summary = $derived([voteSummary, report(notes, voicePicks)].filter(Boolean).join('\n\n'));
+	let ballotText = $derived(voting ? ballotReport(votes, notes) : '');
 	let flagged = $derived(notes[key] !== undefined);
 	let feedback = $state('');
 	let persistent = $state(true);
@@ -218,15 +247,15 @@
 			persistent = false;
 		}
 	}
-	function updateReview(value?: string) {
-		if (value === undefined) delete notes[key];
-		else notes[key] = value;
+	function updateReview(value?: string, takeKey = key) {
+		if (value === undefined) delete notes[takeKey];
+		else notes[takeKey] = value;
 		persistReview(storageKey, notes);
 	}
-	function chooseTake() {
+	function chooseTake(take = variant) {
 		hold();
-		if (voicePicks[lineKey] === variant) delete voicePicks[lineKey];
-		else voicePicks[lineKey] = variant;
+		if (voicePicks[lineKey] === take) delete voicePicks[lineKey];
+		else voicePicks[lineKey] = take;
 		audio.setPicks(voicePicks);
 		persistReview(picksKey, voicePicks);
 	}
@@ -246,7 +275,7 @@
 					body: JSON.stringify({ notes, picks: voicePicks, votes })
 				});
 				if (response.status !== 201) throw new Error('Local save failed');
-			} else await navigator.clipboard.writeText(snapshot);
+			} else await navigator.clipboard.writeText(ballotText || snapshot);
 			if (snapshot === summary)
 				feedback = toProject
 					? 'در این رایانه ثبت شد. در گفتگو خبر بده تا بررسی کنم.'
@@ -257,7 +286,7 @@
 			saving = false;
 		}
 	}
-	type PlaylistMode = 'all' | 'compare' | 'pair' | 'ballot';
+	type PlaylistMode = 'all' | 'compare' | 'ballot';
 	let sequence = $state<PlaylistMode | null>(null);
 	let failed = $state(false);
 	let previewSession = 0;
@@ -275,26 +304,21 @@
 	}
 	async function listen(index: number, mode: Variant | PlaylistMode = gameTake(playlist[index])) {
 		const stop =
-			typeof mode === 'string'
-				? sequence === mode && (mode !== 'pair' || playing === index)
-				: index === playing && mode === variant;
+			typeof mode === 'string' ? sequence === mode : index === playing && mode === variant;
 		stopPreview();
 		if (stop) return;
 		if (muted) sound();
 		const session = previewSession;
 		sequence = typeof mode === 'string' ? mode : null;
-		const pair = (i: number) => [defaultVariant(playlist[i]), eleven].map((v) => ({ i, v }));
 		const queue =
-			mode === 'ballot'
-				? pairs.flatMap(pair)
-				: mode === 'pair'
-					? pair(index)
-					: mode === 'all'
-						? playlist.map((clip, i) => ({ i, v: gameTake(clip) }))
-						: (mode === 'compare' ? playlist[index].takes.slice(1) : [mode]).map((v) => ({
-								i: index,
-								v
-							}));
+			mode === 'all'
+				? playlist.map((clip, i) => ({ i, v: gameTake(clip) }))
+				: (mode === 'ballot'
+						? candidates.map(({ v }) => v)
+						: mode === 'compare'
+							? playlist[index].takes.slice(1)
+							: [mode]
+					).map((v) => ({ i: index, v }));
 		for (const { i, v } of queue) {
 			playing = i;
 			selected = i;
@@ -340,7 +364,10 @@
 		} catch {
 			feedback = 'تنظیم پژواک فقط تا پایان این نوبت می‌ماند.';
 		}
-		void listen(selected, voting && variant !== eleven ? defaultVariant(selectedTake) : variant);
+		void listen(
+			selected,
+			voting && !candidates.some(({ v }) => v === variant) ? defaultVariant(selectedTake) : variant
+		);
 	}
 	let backdrop = $derived("background-image:url('./art/" + place.art + ".webp')");
 	let subtitle = $state('');
@@ -505,7 +532,7 @@
 		dialog.showModal();
 	}
 	function voices(allTakes = false) {
-		changeView(!allTakes && pairs.length > 0);
+		changeView(!allTakes && ballots.length > 0);
 		moves = 3;
 		guide = true;
 		dialog.showModal();
@@ -669,7 +696,11 @@
 		}
 		audio.setEcho(echo, place.id);
 		const gallery = new URLSearchParams(location.search).get('voices');
-		if (gallery !== null) voices(gallery === 'all');
+		if (gallery !== null) {
+			const requested = playlist.findIndex((clip) => reviewKey(clip) === gallery);
+			if (requested >= 0) selected = requested;
+			voices(gallery === 'all');
+		}
 		let raf = 0;
 		function frame(now: number) {
 			raf = requestAnimationFrame(frame);
@@ -1092,89 +1123,162 @@
 				پژواک<span></span>
 			</button>
 			<button class="listen-all" onclick={playAll}>
-				{#if sequence === 'all' || sequence === 'ballot'}<Square />توقف{:else}<Play />پخش همه{/if}
+				{#if sequence === 'all' || sequence === 'ballot'}<Square />توقف{:else if voting}<Headphones
+					/>مقایسه{:else}<Play />پخش همه{/if}
 			</button>
 		</div>
-		{#if pairs.length}
+		{#if ballots.length}
 			<div class="voice-tabs">
 				<button aria-pressed={voting} onclick={() => changeView(true)}>رأی‌گیری الون‌لبز ۴</button>
 				<button aria-pressed={!voting} onclick={() => changeView(false)}>همهٔ صداها</button>
 			</div>
 		{/if}
 		{#if voting}
-			<div class="ballot-guide">
-				<span>کدام صدا طبیعی‌تر است؟ با «هر دو» اول صدای بازی، بعد الون‌لبز را بشنو.</span>
-				<strong>{fa(voted)} از {fa(pairs.length)} رأی</strong>
+			<div class="voice-cast" role="group" aria-label="انتخاب مبارز">
+				{#each cast as id (id)}
+					{const first = $derived(ballots.find((i) => playlist[i].id === id))}
+					{const complete = $derived(lines.every((line) => votes[reviewKey({ id, line })]?.vote))}
+					<button
+						aria-pressed={selectedTake.id === id}
+						aria-label={roster[id].name}
+						disabled={first === undefined}
+						onclick={() => first !== undefined && focusLine(first)}
+					>
+						<img src={'./art/thumb/' + id + '.webp'} alt="" />
+						<span>{roster[id].name}</span>
+						{#if complete}<Check />{/if}
+					</button>
+				{/each}
 			</div>
-			{#each pairs as i (i)}
-				{const clip = $derived(playlist[i])}
-				{const review = $derived(votes[reviewKey(clip)])}
-				{const name = $derived(roster[clip.id].name)}
-				<div class="ballot" role="group" aria-label={'رأی به صدای ' + name}>
-					<div class="sample-id">
-						<img src={'./art/thumb/' + clip.id + '.webp'} alt="" />
-						<div>
-							<strong>{name}</strong> <small>{lineNames[clip.line]}</small>
-							<p>«{dialogue[clip.id][clip.line]}»</p>
-						</div>
-					</div>
-					<div class="samples">
-						{#each [defaultVariant(clip), eleven] as v (v)}
-							{const label = $derived(v === eleven ? 'الون‌لبز ۴' : 'صدای بازی')}
-							<button
-								class={{ v4: v === eleven }}
-								aria-label={'پخش ' + label + ' ' + name}
-								aria-pressed={playing === i && variant === v}
-								onclick={() => void listen(i, v)}
-							>
-								{#if playing === i && variant === v}<AudioLines />{:else}<Play />{/if}{label}
-							</button>
-						{/each}
+			<div class="voice-lines" role="group" aria-label="موقعیت">
+				{#each lines as line (line)}
+					{const index = $derived(
+						ballots.find((i) => playlist[i].id === selectedTake.id && playlist[i].line === line)
+					)}
+					<button
+						aria-label={lineNames[line]}
+						aria-pressed={selectedTake.line === line}
+						disabled={index === undefined}
+						onclick={() => index !== undefined && focusLine(index)}
+					>
+						{lineNames[line]}
+						{#if votes[reviewKey({ id: selectedTake.id, line })]?.vote}<Check />{/if}
+					</button>
+				{/each}
+			</div>
+			<div class="ballot-quote">
+				<button aria-label="جملهٔ قبلی" onclick={() => browse(-1)}><ChevronRight /></button>
+				<p aria-live="polite">«{dialogue[selectedTake.id][selectedTake.line]}»</p>
+				<button aria-label="جملهٔ بعدی" onclick={() => browse(1)}><ChevronLeft /></button>
+			</div>
+			<div class="ballot" role="group" aria-label={'رأی به صدای ' + roster[selectedTake.id].name}>
+				{#each candidates as { v, vote, speaker } (v)}
+					{const label = $derived(
+						vote === 'game' ? 'نسخهٔ بازی' : v === eleven ? 'الون‌لبز قبلی' : variantNames[v]
+					)}
+					{const takeKey = $derived(noteKey(selectedTake, v))}
+					{const active = $derived(playing === selected && variant === v)}
+					{const votedFor = $derived(currentVote?.vote === vote)}
+					{const applied = $derived(preferred === v)}
+					<div class={{ performance: true, active, votedFor }}>
 						<button
-							aria-label={'پخش هر دو صدای ' + name}
-							aria-pressed={playing === i && sequence === 'pair'}
-							onclick={() => void listen(i, 'pair')}
+							class="sample"
+							aria-label={'پخش ' + label + (speaker ? '، ' + speaker : '')}
+							aria-pressed={active}
+							onclick={() => void listen(selected, v)}
 						>
-							{#if playing === i && sequence === 'pair'}<Square />توقف{:else}<Headphones />هر دو{/if}
+							<span class="play-icon">
+								{#if active}<Square />{:else}<Play />{/if}
+							</span>
+							<span class="take-label">{label}</span>
+							<small>{speaker ?? (v ? variantNames[v] : 'ضبط اصلی')}</small>
+							<svg class="wave" aria-hidden="true" preserveAspectRatio="none" viewBox="0 0 224 72">
+								<path d={wavePath(takeKey)} />
+							</svg>
 						</button>
-					</div>
-					<div class="ballot-actions">
-						<small>رأی من</small>
-						{#each options as [value, label] (value)}
-							<button
-								aria-label={'رأی من برای ' + name + '، ' + label}
-								aria-pressed={review?.vote === value}
-								onclick={() => voteFor(i, value)}
-							>
-								{label}
-							</button>
-						{/each}
 						<button
-							class={{ written: !!review?.note }}
-							aria-label={'یادداشت برای ' + name}
-							aria-expanded={editing === i}
+							class="vote"
+							aria-label={'رأی به ' + label}
+							aria-pressed={votedFor}
+							title={votedFor ? 'پس گرفتن رأی' : 'رأی به این اجرا'}
+							onclick={() => voteFor(selected, vote)}
+						>
+							{#if votedFor}<Check />رأی من{:else}رأی بده{/if}
+						</button>
+						<button
+							class="apply"
+							aria-label={'انتخاب برای بازی، ' + label}
+							aria-pressed={applied}
+							title={voicePicks[lineKey] === v ? 'بازگشت به پیش‌فرض' : 'انتخاب برای بازی'}
+							disabled={applied && voicePicks[lineKey] === undefined}
+							onclick={() => chooseTake(v)}
+						>
+							<Gamepad2 />{applied ? 'در بازی' : 'برای بازی'}
+						</button>
+						<button
+							class={{ annotate: true, written: notes[takeKey] !== undefined }}
+							aria-label={'یادداشت تلفظ برای ' + label}
+							aria-expanded={editing === v}
+							title="یادداشت تلفظ یا لحن"
 							onclick={() => {
 								hold();
-								editing = editing === i ? null : i;
+								editing = editing === v ? null : v;
 							}}
 						>
 							<Pencil />
 						</button>
+						{#if editing === v}
+							<input
+								class="note"
+								aria-label={'توضیح تلفظ ' + label}
+								placeholder="تلفظ یا لحن این اجرا چه ایرادی دارد؟"
+								maxlength={maxNote}
+								value={notes[takeKey] ?? ''}
+								onfocus={hold}
+								oninput={(e) => updateReview(e.currentTarget.value || undefined, takeKey)}
+							/>
+						{/if}
 					</div>
-					{#if editing === i}
-						<input
-							class="note"
-							aria-label={'توضیح تلفظ ' + name}
-							placeholder="توضیح تلفظ یا لحن (اختیاری)"
-							maxlength={maxNote}
-							value={review?.note ?? ''}
-							onfocus={hold}
-							oninput={(e) => saveVote(i, { ...review, note: e.currentTarget.value })}
-						/>
-					{/if}
-					{#if failed && selected === i}<small>صدا پخش نشد. اتصال اینترنت را بررسی کن.</small>{/if}
-				</div>
-			{/each}
+				{/each}
+			</div>
+			{#if failed}<small role="alert">صدا پخش نشد. اتصال اینترنت را بررسی کن.</small>{/if}
+			<div class="ballot-end">
+				<button
+					class="reject"
+					aria-pressed={currentVote?.vote === 'neither'}
+					onclick={() => voteFor(selected, 'neither')}
+				>
+					<X /> هیچ‌کدام
+				</button>
+				<button
+					class={{ written: !!currentVote?.note }}
+					aria-label="یادداشت برای جمله"
+					aria-expanded={editing === -1}
+					onclick={() => {
+						hold();
+						editing = editing === -1 ? null : -1;
+					}}
+				>
+					<Pencil /> یادداشت
+				</button>
+				<span>{fa(voted)} از {fa(ballots.length)} رأی</span>
+				{#if voted < ballots.length}
+					<button class="next-voice" onclick={() => browse(1, true)}>
+						بعدیِ بدون رأی<ChevronLeft />
+					</button>
+				{/if}
+			</div>
+			{#if editing === -1}
+				<input
+					class="note"
+					aria-label="یادداشت جمله"
+					placeholder="توضیح دربارهٔ این جمله"
+					maxlength={maxNote}
+					value={currentVote?.note ?? ''}
+					onfocus={hold}
+					oninput={(e) => saveVote(selected, { ...currentVote, note: e.currentTarget.value })}
+				/>
+			{/if}
 		{:else}
 			<div class="review">
 				{#if revised.length}
@@ -1232,7 +1336,7 @@
 						<button
 							class="pick"
 							aria-pressed={voicePicks[lineKey] === variant}
-							onclick={chooseTake}
+							onclick={() => chooseTake()}
 							title={voicePicks[lineKey] === variant ? 'بازگشت به پیش‌فرض' : variantNames[variant]}
 						>
 							<Check />{voicePicks[lineKey] === variant ? 'لغو انتخاب' : 'انتخاب برای بازی'}
@@ -1306,14 +1410,18 @@
 		<div class="report">
 			{#if count || choices || hasVotes}
 				<span>
-					{#if voting}{fa(voted)} رأی از {fa(pairs.length)}{:else}{fa(choices)} انتخاب · {fa(count)} علامت{/if}
+					{#if voting}{persistent
+							? 'رأی‌ها و انتخاب‌ها در این مرورگر ذخیره می‌شوند.'
+							: ''}{:else}{fa(choices)} انتخاب · {fa(count)} علامت{/if}
 				</span>
 				{#if localReview}
 					<button disabled={saving} onclick={() => void sendReview(true)}>
 						<Save /> ثبت در رایانه
 					</button>
 				{/if}
-				<button disabled={saving} onclick={() => void sendReview(false)}><Copy /> کپی فهرست</button>
+				<button disabled={saving} onclick={() => void sendReview(false)}>
+					<Copy />{ballotText ? 'کپی رأی‌ها' : 'کپی فهرست'}
+				</button>
 				<a
 					download="dava-retakes.txt"
 					aria-label="دانلود فهرست"
@@ -1325,7 +1433,7 @@
 			{:else}
 				<span>
 					{voting
-						? 'رأی‌ها در همین مرورگر می‌مانند. برای تغییر صدای بازی، به «همهٔ صداها» برو.'
+						? '«مقایسه» اجراهای این جمله را پشت سر هم پخش می‌کند. رأی دادن صدای بازی را تغییر نمی‌دهد.'
 						: 'با «مقایسه» برداشت‌های تازه را پشت سر هم بشنو و یکی را برای بازی انتخاب کن.'}
 				</span>
 			{/if}
@@ -1334,7 +1442,7 @@
 			{feedback ||
 				(!persistent
 					? 'انتخاب‌ها و یادداشت‌ها در این مرورگر ذخیره نمی‌شوند.'
-					: count || choices || hasVotes
+					: !voting && (count || choices || hasVotes)
 						? 'انتخاب‌ها و یادداشت‌ها در این مرورگر ذخیره می‌شوند.'
 						: '')}
 		</small>

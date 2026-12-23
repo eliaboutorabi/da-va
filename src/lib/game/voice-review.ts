@@ -9,24 +9,35 @@ export const lines = Object.keys(lineNames) as Line[];
 export const reviewKey = ({ id, line }: Take) => `${id}/${line}` as const;
 type Key = ReturnType<typeof reviewKey>;
 export const eleven = 4 as const;
-export type Variant = 0 | 1 | 2 | 3 | typeof eleven;
+export type PerformanceVariant = 5 | 6 | 7 | 8;
+export type Variant = 0 | 1 | 2 | 3 | typeof eleven | PerformanceVariant;
 export type Picks = Partial<Record<Key, Variant>>;
 export const picksKey = 'dava:voice-picks:1';
 export const storageKey = 'dava:voice-review:1';
 export const maxNote = 320;
-export const variantNames = ['قبلی', 'برداشت ۱', 'برداشت ۲', 'برداشت ۳', 'الون‌لبز ۴'] as const;
+export const variantNames = [
+	'قبلی',
+	'برداشت ۱',
+	'برداشت ۲',
+	'برداشت ۳',
+	'الون‌لبز ۴',
+	'اجرای ۱',
+	'اجرای ۲',
+	'اجرای ۳',
+	'اجرای ۴'
+] as const;
 
 // 0 always means the original file. Keep take numbers stable for saved
 // preferences and editorial notes, even if the release choice changes.
-type Edition = { count: 1 | 2 | 3; release: Variant; audition?: boolean };
+type Edition = { count: 1 | 2 | 3; release: Variant; audition?: boolean; extra?: boolean };
 const editions: Partial<Record<Key, Edition>> = {
-	'rostam/rival': { count: 2, release: 2, audition: true },
+	'rostam/rival': { count: 2, release: 2, audition: true, extra: true },
 	'zahak/intro': { count: 2, release: 1 },
 	'zahak/rival': { count: 3, release: 3, audition: true },
 	'zahak/win': { count: 2, release: 1 },
 	'ibn-sina/intro': { count: 2, release: 1, audition: true },
 	'ibn-sina/rival': { count: 2, release: 1 },
-	'anahita/intro': { count: 2, release: 2, audition: true },
+	'anahita/intro': { count: 2, release: 2, audition: true, extra: true },
 	'div-e-sepid/super': { count: 3, release: 2, audition: true },
 	'div-e-sepid/win': { count: 2, release: 1 },
 	'sudabeh/super': { count: 3, release: 1, audition: true },
@@ -38,6 +49,8 @@ export function takeNumbers(take: Take) {
 	const numbers: Variant[] = ([0, 1, 2, 3] as const).slice(0, 1 + (edition?.count ?? 0));
 	// The audition keeps the same number even when there is no third retake.
 	if (edition?.audition) numbers.push(eleven);
+	numbers.push(5, 6);
+	if (edition?.extra) numbers.push(7, 8);
 	return numbers;
 }
 
@@ -48,7 +61,7 @@ export function noteKey(take: Take, variant: Variant) {
 	return variant === 0 ? key : (`${key}-${variant}` as const);
 }
 export type Notes = Partial<Record<ReturnType<typeof noteKey>, string>>;
-const allLines = ids.flatMap((id) => lines.map((line) => ({ id, line })));
+export const allLines = ids.flatMap((id) => lines.map((line) => ({ id, line })));
 
 export function readPicks(value: unknown): Picks {
 	const picks: Picks = {};
@@ -57,8 +70,7 @@ export function readPicks(value: unknown): Picks {
 		const key = reviewKey(take);
 		const pick = (value as Picks)[key];
 		const valid = takeNumbers(take);
-		if (Object.hasOwn(value, key) && valid.length > 1 && pick !== undefined && valid.includes(pick))
-			picks[key] = pick;
+		if (Object.hasOwn(value, key) && pick !== undefined && valid.includes(pick)) picks[key] = pick;
 	}
 	return picks;
 }
@@ -104,7 +116,7 @@ export function retakes(notes: Notes, picks: Picks = {}) {
 export function report(notes: Notes, picks: Picks = {}) {
 	return retakes(notes, picks)
 		.map(({ key, name, kind, text, variant, chosen, note }) => {
-			const label = editions[key] ? ' · ' + variantNames[variant ?? 0] : '';
+			const label = ' · ' + variantNames[variant ?? 0];
 			const decision = [chosen && 'انتخاب برای بازی', note !== undefined && 'نیاز به اصلاح']
 				.filter(Boolean)
 				.join(' · ');

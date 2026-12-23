@@ -13,6 +13,10 @@ import {
 
 export type Line = keyof (typeof dialogue)[FighterId];
 type Recording = { buffer: AudioBuffer; jaw: Float32Array };
+// Keep two matches' worth of cues and four recent auditions. A tour through
+// the full gallery should not retain every uncompressed AudioBuffer.
+const voiceCacheSize = 16;
+const openingSeconds = (FIRST_INTRO_FRAMES * 0.41) / FPS;
 type VoiceSource = {
 	source?: AudioBufferSourceNode;
 	volume?: GainNode;
@@ -362,8 +366,22 @@ export class GameAudio {
 	private cachedVoice(id: FighterId, kind: Line, ctx: AudioContext, variant: Variant) {
 		if (this.abort.signal.aborted || !hasRecording(id, kind, variant)) return;
 		const path = pathFor(id, kind, variant);
-		const clip = this.voices.get(path) ?? this.voiceBuffer(path, ctx);
+		const cached = this.voices.get(path);
+		if (cached) {
+			this.voices.delete(path);
+			this.voices.set(path, cached);
+			return cached;
+		}
+		// Prepared match cues retain their own references, even after eviction.
+		if (this.voices.size >= voiceCacheSize) {
+			const oldest = this.voices.keys().next().value;
+			if (oldest) this.voices.delete(oldest);
+		}
+		const clip = this.voiceBuffer(path, ctx);
 		this.voices.set(path, clip);
+		void clip.then((recording) => {
+			if (!recording && this.voices.get(path) === clip) this.voices.delete(path);
+		});
 		return clip;
 	}
 
@@ -446,7 +464,6 @@ export class GameAudio {
 		} catch {
 			// A dropped request can fall back to a local Persian voice.
 		}
-		this.voices.delete(path);
 		return undefined;
 	}
 
@@ -499,13 +516,11 @@ export class GameAudio {
 	// missing recording. A late load can never start in the next fighter's shot.
 	private say(id: FighterId, kind: Line) {
 		this.clearLine();
+		const captionMs = kind === 'win' ? 2950 : kind === 'super' ? 1910 : 2500;
 		const current: ActiveLine = {
 			id,
 			kind,
-			timeout: setTimeout(
-				() => this.clearLine(),
-				kind === 'win' ? 2950 : kind === 'super' ? 1910 : 2500
-			)
+			timeout: setTimeout(() => this.clearLine(), captionMs)
 		};
 		this.line = current;
 		this.onLine?.(id, kind);
@@ -539,12 +554,20 @@ export class GameAudio {
 			current.source = source;
 			current.volume = volume;
 			source.buffer = buffer;
-			// Preserve the cast voice. Only shorten a late entrance that would overrun the cut.
-			if (kind === 'intro' || kind === 'rival')
-				source.playbackRate.value = Math.max(
-					1,
-					Math.min(1.09, buffer.duration / ((FIRST_INTRO_FRAMES * 0.41) / FPS - 0.05 - wait))
-				);
+			const lead = kind === 'win' ? 0.23 : 0;
+			if (kind === 'intro' || kind === 'rival') {
+				// Only shorten an entrance that would overrun the camera cut.
+				const available = openingSeconds - 0.05 - wait;
+				source.playbackRate.value = Math.max(1, Math.min(1.09, buffer.duration / available));
+			} else {
+				// A longer shout or a late decode needs room for its last syllable.
+				// Another event, a skip or a pause still interrupts immediately.
+				const throughEnd = Math.ceil((wait + lead + buffer.duration + 0.12) * 1000);
+				if (throughEnd > captionMs) {
+					clearTimeout(current.timeout);
+					current.timeout = setTimeout(() => this.clearLine(), throughEnd);
+				}
+			}
 			volume.gain.value = 0.96;
 			source.connect(volume).connect(this.master);
 			this.echo?.dialogue(volume, this.master, kind);
@@ -555,7 +578,7 @@ export class GameAudio {
 					this.underSpeech(false, kind);
 				}
 			};
-			const start = ctx.currentTime + (kind === 'win' ? 0.23 : 0);
+			const start = ctx.currentTime + lead;
 			current.mouth = { start, rate: source.playbackRate.value, jaw };
 			source.start(start);
 		});
