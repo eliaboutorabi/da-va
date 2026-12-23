@@ -444,6 +444,9 @@ footer {
 	pointer-events: auto;
 	font-size: 0.8em;
 }
+.pause:active {
+	transform: translate(-50%, -50%) scale(0.95);
+}
 .pause svg {
 	width: 1em;
 }
@@ -733,7 +736,7 @@ h3 {
 			inset 0 0 0 2px #110a0aaf,
 			inset 0 0 0 3px #ffefc12b,
 			0 2px 7px #0005;
-		font-size: calc(0.28 * var(--pad));
+		font-size: max(11px, 0.28 * var(--pad));
 		line-height: 1;
 		font-weight: 800;
 		text-shadow: 0 1px 3px #000;
@@ -803,11 +806,6 @@ h3 {
 		.arena {
 			height: 100%;
 		}
-		.skip {
-			right: 50%;
-			transform: translateX(50%);
-		}
-
 		.pause {
 			width: 30px;
 			top: 16%;
@@ -1619,23 +1617,35 @@ dialog h3 {
 	.follow .alternative {
 		display: none;
 	}
+	.arena .practice {
+		font-size: clamp(11px, 1.45vw, 14px);
+	}
+	.arena .practice button {
+		min-height: 34px;
+	}
+	.skip {
+		min-height: 36px;
+		padding-inline: 1em;
+		font-size: max(12px, 1em);
+	}
 }
 @media (pointer: coarse) and (orientation: landscape) {
 	.arena .practice {
-		top: 12%;
-		gap: 4em;
+		top: calc(16% - 17px);
+		gap: 42px;
 		padding: 0;
 		background: none;
 	}
 	.arena .practice button {
 		flex: 1;
-		min-width: 10.5em;
+		min-width: 10em;
+		padding: 0.2em 0.7em;
 		background: linear-gradient(90deg, transparent, #0a090cd9 15%, #0a090cd9 85%, transparent);
 	}
 	.skip {
 		right: auto;
 		left: 50%;
-		transform: translateX(-50%);
+		translate: -50% 0;
 		bottom: 7.5%;
 	}
 	.subtitle {

@@ -700,3 +700,31 @@ test('training prompts lead into a weapon strike and a single-key escape', async
 	await expect(prompt).toHaveCount(0);
 	await expect(page.locator('.side0 .health')).toHaveAttribute('aria-label', /۱۰۰$/);
 });
+
+test.describe('Touch controls', () => {
+	test.use({ hasTouch: true, viewport: { width: 640, height: 360 } });
+
+	test('a landscape tap skips the entrance and the weapon button lands a strike', async ({
+		page
+	}) => {
+		await openSelection(page, { freeze: true });
+		await page.getByRole('button', { name: 'تمرین' }).tap();
+		await page.locator('.fight').tap();
+		await page.locator('.skip').waitFor({ timeout: 15000 });
+		await advance(page, 100);
+		await page.locator('.skip').tap();
+		await advance(page, 500);
+		const reset = page.getByRole('button', { name: /بازنشانی/ });
+		await reset.tap();
+		await advance(page, 34);
+		await page.locator('.touch .weapon').tap();
+		await advance(page, 300);
+		await expect(page.locator('.side1 .health')).toHaveAttribute('aria-label', /۹۰$/);
+		await expect(page.locator('.touch .suggested')).toHaveText('ویژه');
+		await page.setViewportSize({ width: 320, height: 568 });
+		await advance(page, 40);
+		for (const button of await page.locator('.touch button, .practice button, .pause').all()) {
+			await button.tap({ trial: true, timeout: 3000 });
+		}
+	});
+});
