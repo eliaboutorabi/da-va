@@ -1424,7 +1424,7 @@ dialog h3 {
 	width: min(94vw, 750px);
 	--jade: #93e6ca;
 	padding: 1.15em 1.45em;
-	margin-block: max(2.5dvh, calc(50dvh - 21.5em)) auto;
+	margin-block: auto;
 }
 .cast-title,
 .voice-row > div {
@@ -2431,5 +2431,238 @@ h1:after,
 	.inscription small:before,
 	.inscription small:after {
 		width: 2em;
+	}
+}
+
+/* Side-by-side voice auditions */
+.gallery.voting {
+	width: min(96vw, 1010px);
+	margin-block: auto;
+}
+.voice-tabs,
+.voice-tabs button,
+.ballot-guide,
+.samples,
+.ballot-actions,
+.sample-id {
+	display: flex;
+	align-items: center;
+}
+.voice-tabs {
+	margin-top: 0.62em;
+	justify-content: center;
+	border-block: 1px solid #d4b86f48;
+	background: #070c164f;
+}
+.voice-tabs button {
+	padding: 0.67em 1.65em;
+	color: #cbbfa9;
+	line-height: 1.42;
+}
+.voice-tabs button[aria-pressed='true'] {
+	color: var(--gold);
+	background: linear-gradient(transparent, #eaab4421);
+	box-shadow: inset 0 -2px var(--gold);
+}
+.ballot-guide {
+	justify-content: space-between;
+	gap: 0.6em;
+	margin: 0.72em 0;
+	font-size: 0.9em;
+	text-align: right;
+	line-height: 1.62;
+	color: #e6dccd;
+}
+.ballot-guide strong {
+	color: var(--jade);
+	white-space: nowrap;
+}
+.ballot {
+	display: grid;
+	grid-template-columns: 1.06fr 1.21fr 1.18fr;
+	gap: 0.63em;
+	align-items: center;
+	padding: 0.39em 0;
+	border-top: 1px solid #d4b86f33;
+}
+.sample-id {
+	gap: 0.65em;
+	text-align: right;
+	line-height: 1.53;
+}
+.sample-id strong {
+	font: 700 1.28em/1.34 var(--display);
+	color: var(--gold);
+}
+.sample-id small {
+	color: #d5c8b8;
+	margin-right: 0.2em;
+}
+.sample-id p {
+	font-size: 0.89em;
+	color: #fff8ec;
+}
+.sample-id img {
+	height: 3.44em;
+	width: 3.44em;
+	object-fit: cover;
+	object-position: 50% 13%;
+	border-radius: 50%;
+	border: 1px solid #e2c07b;
+}
+.samples,
+.ballot-actions {
+	gap: 0.3em;
+	white-space: nowrap;
+}
+.samples button,
+.ballot-actions button {
+	font-size: 0.83em;
+	line-height: 1.5;
+	gap: 0.3em;
+	min-height: 2.95em;
+	border-radius: 0.35em;
+	background: #101521;
+	border: 1px solid #a28b6359;
+	flex: 1;
+	padding-inline: 0.47em;
+	color: #e9d8b7;
+}
+.samples button:first-child {
+	background: #30231a;
+	color: #ffdc92;
+	border-color: #efc07480;
+}
+.samples .v4 {
+	background: #0b2a28;
+	color: var(--jade);
+	border-color: #51bea180;
+}
+.samples button[aria-pressed='true'],
+.ballot-actions button[aria-pressed='true'] {
+	color: #161209;
+	background: var(--gold);
+	border-color: var(--paper);
+}
+.samples .v4[aria-pressed='true'],
+.ballot-actions button:nth-of-type(2)[aria-pressed='true'] {
+	background: var(--jade);
+	border-color: var(--jade);
+}
+.ballot-actions {
+	border-inline-start: 1px solid #d4b86f40;
+	padding-inline-start: 0.6em;
+}
+.ballot-actions small {
+	font-size: 0.74em;
+	color: #d7cab6;
+	margin-inline-end: 0.25em;
+}
+.ballot-actions button {
+	min-height: 2.65em;
+	flex: auto;
+}
+.ballot-actions button:last-child {
+	background: transparent;
+	border-color: transparent;
+	flex: 0;
+}
+.ballot-actions button:is(.written, [aria-expanded='true']) {
+	color: var(--jade);
+	border-color: #93e6ca88;
+}
+.ballot .note {
+	grid-column: 1/-1;
+	margin: 0;
+}
+@media (max-width: 985px) {
+	.gallery.voting {
+		margin-block: 2.5dvh auto;
+	}
+	.ballot {
+		grid-template-columns: minmax(14em, 1fr) minmax(19em, 1.35fr);
+		padding: 0.67em 0;
+		gap: 0.36em;
+	}
+	.sample-id {
+		grid-row: span 2;
+	}
+	.ballot-actions {
+		padding-inline-start: 0;
+		border: 0;
+	}
+	.samples button {
+		min-height: 2.65em;
+	}
+}
+@media (max-width: 640px) {
+	.gallery.voting {
+		width: 95vw;
+		padding-inline: 0.85em;
+	}
+	.ballot {
+		display: flex;
+		flex-direction: column;
+		align-items: stretch;
+		gap: 0.5em;
+		padding-block: 0.85em;
+	}
+	.sample-id img {
+		width: 3em;
+		height: 3em;
+	}
+	.voice-tabs button {
+		padding: 0.65em 0.7em;
+		flex: 1;
+		white-space: nowrap;
+		font-size: 0.91em;
+	}
+	.ballot-guide {
+		align-items: start;
+		font-size: 0.79em;
+	}
+	.samples button,
+	.ballot-actions button {
+		font-size: 0.89em;
+		min-height: 3em;
+		padding-inline: 0.28em;
+	}
+	.ballot-actions button:last-child {
+		min-width: 2.5em;
+	}
+	.ballot-actions small {
+		font-size: 0.83em;
+	}
+	.take-list:has(button:nth-child(5)) {
+		flex-wrap: wrap;
+	}
+	.take-list button:nth-child(5) {
+		flex-basis: 100%;
+		flex-direction: row;
+	}
+}
+
+@media (min-width: 986px) and (max-height: 800px) {
+	.gallery.voting {
+		padding-block: 0.7em;
+	}
+	.ballot-guide {
+		margin: 0.44em 0;
+	}
+	.ballot {
+		padding: 0.27em 0;
+	}
+	.sample-id img {
+		height: 3em;
+		width: 3em;
+	}
+	.sample-id strong {
+		font-size: 1.14em;
+	}
+	.voice-tabs button {
+		padding-block: 0.4em;
+	}
+	.voice-tabs {
+		margin-top: 0.4em;
 	}
 }

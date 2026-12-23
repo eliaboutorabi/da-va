@@ -8,31 +8,37 @@ export type Take = { id: FighterId; line: Line };
 export const lines = Object.keys(lineNames) as Line[];
 export const reviewKey = ({ id, line }: Take) => `${id}/${line}` as const;
 type Key = ReturnType<typeof reviewKey>;
-export type Variant = 0 | 1 | 2 | 3;
+export const eleven = 4 as const;
+export type Variant = 0 | 1 | 2 | 3 | typeof eleven;
 export type Picks = Partial<Record<Key, Variant>>;
 export const picksKey = 'dava:voice-picks:1';
 export const storageKey = 'dava:voice-review:1';
 export const maxNote = 320;
-export const variantNames = ['قبلی', 'برداشت ۱', 'برداشت ۲', 'برداشت ۳'] as const;
+export const variantNames = ['قبلی', 'برداشت ۱', 'برداشت ۲', 'برداشت ۳', 'الون‌لبز ۴'] as const;
 
 // 0 always means the original file. Keep take numbers stable for saved
 // preferences and editorial notes, even if the release choice changes.
-const editions: Partial<Record<Key, { count: Variant; release: Variant }>> = {
-	'rostam/rival': { count: 2, release: 2 },
+type Edition = { count: 1 | 2 | 3; release: Variant; audition?: boolean };
+const editions: Partial<Record<Key, Edition>> = {
+	'rostam/rival': { count: 2, release: 2, audition: true },
 	'zahak/intro': { count: 2, release: 1 },
-	'zahak/rival': { count: 3, release: 3 },
+	'zahak/rival': { count: 3, release: 3, audition: true },
 	'zahak/win': { count: 2, release: 1 },
-	'ibn-sina/intro': { count: 2, release: 1 },
+	'ibn-sina/intro': { count: 2, release: 1, audition: true },
 	'ibn-sina/rival': { count: 2, release: 1 },
-	'anahita/intro': { count: 2, release: 2 },
-	'div-e-sepid/super': { count: 3, release: 2 },
+	'anahita/intro': { count: 2, release: 2, audition: true },
+	'div-e-sepid/super': { count: 3, release: 2, audition: true },
 	'div-e-sepid/win': { count: 2, release: 1 },
-	'sudabeh/super': { count: 3, release: 1 },
+	'sudabeh/super': { count: 3, release: 1, audition: true },
 	'sudabeh/win': { count: 3, release: 3 }
 };
 export const defaultVariant = (take: Take): Variant => editions[reviewKey(take)]?.release ?? 0;
 export function takeNumbers(take: Take) {
-	return ([0, 1, 2, 3] as const).slice(0, 1 + (editions[reviewKey(take)]?.count ?? 0));
+	const edition = editions[reviewKey(take)];
+	const numbers: Variant[] = ([0, 1, 2, 3] as const).slice(0, 1 + (edition?.count ?? 0));
+	// The audition keeps the same number even when there is no third retake.
+	if (edition?.audition) numbers.push(eleven);
+	return numbers;
 }
 
 // Original notes keep the old key. A complaint about an earlier take should

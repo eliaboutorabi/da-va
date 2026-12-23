@@ -2,6 +2,7 @@ import { expect, test } from 'vitest';
 import { ids } from './types';
 import {
 	defaultVariant,
+	eleven,
 	lines,
 	maxNote,
 	readNotes,
@@ -9,6 +10,8 @@ import {
 	retakes,
 	report,
 	reviewKey,
+	takeNumbers,
+	variantNames,
 	type Picks
 } from './voice-review';
 
@@ -59,7 +62,7 @@ test('original and numbered takes can be flagged independently of a choice', () 
 	const notes = readNotes({
 		'zahak/rival': 'آهنگر',
 		'zahak/rival-2': 'زانو',
-		'zahak/rival-4': 'bad'
+		'zahak/rival-5': 'bad'
 	});
 	const picks = readPicks({ 'zahak/rival': 3 });
 	const entries = retakes(notes, picks);
@@ -70,6 +73,41 @@ test('original and numbered takes can be flagged independently of a choice', () 
 	expect(entries[2]).not.toHaveProperty('note');
 	expect(report(notes, picks)).toContain('انتخاب برای بازی · برداشت ۳');
 	expect(report(notes, picks)).toContain('نیاز به اصلاح · قبلی');
+});
+
+test('only the six auditioned lines accept variant four without inventing missing takes', () => {
+	const votes: Picks = {};
+	for (const id of ids) {
+		for (const line of lines) votes[reviewKey({ id, line })] = eleven;
+	}
+	expect(readPicks(votes)).toEqual({
+		'rostam/rival': 4,
+		'zahak/rival': 4,
+		'anahita/intro': 4,
+		'sudabeh/super': 4,
+		'ibn-sina/intro': 4,
+		'div-e-sepid/super': 4
+	});
+	expect(takeNumbers({ id: 'rostam', line: 'rival' })).toEqual([0, 1, 2, 4]);
+	expect(takeNumbers({ id: 'zahak', line: 'rival' })).toEqual([0, 1, 2, 3, 4]);
+	expect(readPicks({ 'rostam/rival': 3, 'sudabeh/super': '4' })).toEqual({});
+});
+
+test('ElevenLabs notes and choices retain their own label in Persian feedback', () => {
+	const notes = readNotes({
+		'rostam/rival-4': 'بازخوانی',
+		'rostam/rival-3': 'bad',
+		'zahak/intro-4': 'bad'
+	});
+	const picks = readPicks({ 'zahak/rival': eleven });
+	expect(notes).toEqual({ 'rostam/rival-4': 'بازخوانی' });
+	expect(retakes(notes, picks)).toMatchObject([
+		{ key: 'rostam/rival', variant: 4, note: 'بازخوانی' },
+		{ key: 'zahak/rival', variant: 4, chosen: true }
+	]);
+	expect(variantNames[eleven]).toBe('الون‌لبز ۴');
+	expect(report(notes, picks)).toContain('نیاز به اصلاح · الون‌لبز ۴');
+	expect(report(notes, picks)).toContain('انتخاب برای بازی · الون‌لبز ۴');
 });
 
 test('saving the original is distinct from no preference and unrelated values are ignored', () => {
