@@ -1,0 +1,748 @@
+<!doctype html>
+<html lang="en">
+	<meta charset="utf-8" />
+	<meta name="viewport" content="width=device-width, initial-scale=1" />
+	<title>Da’va • Fighter studies</title>
+	<style>
+		* {
+			box-sizing: border-box;
+		}
+		:root {
+			color-scheme: dark;
+			--gold: #f2c77b;
+			--line: #34405b;
+			--aqua: #78ebdf;
+		}
+		body {
+			margin: auto;
+			max-width: 1740px;
+			padding: 0 3vw 2rem;
+			background: radial-gradient(ellipse at 40% 15%, #182444, #070d1b 74%);
+			color: #fff4d8;
+			font:
+				15px/1.44 system-ui,
+				sans-serif;
+			min-height: 100vh;
+		}
+		header,
+		nav,
+		section,
+		footer {
+			display: flex;
+			align-items: center;
+			gap: 12px;
+		}
+		header {
+			height: 76px;
+			justify-content: space-between;
+		}
+		small,
+		footer,
+		nav span {
+			font: bold 11px/1.4 system-ui;
+			letter-spacing: 0.13em;
+			text-transform: uppercase;
+			color: var(--gold);
+		}
+		header strong {
+			font:
+				bold 28px Georgia,
+				serif;
+			letter-spacing: 0.07em;
+			margin-right: 20px;
+		}
+		button,
+		a {
+			cursor: pointer;
+			color: inherit;
+			font: inherit;
+			touch-action: manipulation;
+		}
+		button {
+			border: 1px solid var(--line);
+			background: #101932;
+			padding: 0;
+		}
+		button:focus-visible,
+		a:focus-visible {
+			outline: 2px solid white;
+			outline-offset: 2px;
+		}
+		button:hover {
+			border-color: var(--aqua);
+		}
+		nav button {
+			width: 39px;
+			height: 36px;
+			font: 22px Georgia;
+		}
+		nav span {
+			font-variant-numeric: tabular-nums;
+		}
+		section {
+			display: flex;
+			justify-content: center;
+			flex-wrap: wrap;
+			gap: 5px;
+		}
+		section button {
+			flex: 0 0 calc(10% - 5px);
+			overflow: hidden;
+			padding-bottom: 4px;
+			font-size: clamp(11px, 1vw, 14px);
+			color: #d1deef;
+		}
+		.face {
+			display: block;
+			position: relative;
+			aspect-ratio: 2.1;
+			overflow: hidden;
+			margin-bottom: 3px;
+		}
+		.face img {
+			position: absolute;
+			width: 310%;
+			left: -17%;
+			top: -18%;
+		}
+		.face img[src='ezhdeha.png'] {
+			left: 5%;
+		}
+		.face img[src='manticore.png'],
+		.face img[src='karkadann.png'] {
+			left: 0;
+			top: -46%;
+		}
+		.face img[src='akvan.png'] {
+			top: -1%;
+		}
+		.face img[src='barbad.png'] {
+			top: -16%;
+		}
+		button[aria-pressed='true'] {
+			border-color: var(--gold);
+			color: var(--gold);
+			background: #2a2740;
+			box-shadow: inset 0 -2px var(--gold);
+		}
+		main {
+			margin-top: 22px;
+			display: grid;
+			grid-template-columns: minmax(0, 2.3fr) minmax(338px, 1fr);
+			gap: clamp(24px, 2.5vw, 46px);
+			align-items: start;
+		}
+		#sheet {
+			display: block;
+			border: 1px solid var(--line);
+			cursor: zoom-in;
+		}
+		#sheet img {
+			width: 100%;
+			display: block;
+		}
+		article {
+			align-self: center;
+		}
+		h1,
+		h2 {
+			font: normal clamp(32px, 3.3vw, 56px)/1.1 Georgia;
+			margin: 6px 0 10px;
+		}
+		h2 {
+			font-size: 21px;
+			display: flex;
+			justify-content: space-between;
+			align-items: center;
+			gap: 8px;
+			margin: 0 0 4px;
+		}
+		h2 small {
+			color: var(--aqua);
+			font-size: 10px;
+		}
+		p {
+			margin: 0;
+			color: #c9d2e1;
+			max-width: 66ch;
+		}
+		article div {
+			border-top: 1px solid var(--line);
+			margin-top: 14px;
+			padding-top: 14px;
+		}
+		article div:last-child small {
+			display: block;
+			margin-bottom: 4px;
+		}
+		footer {
+			justify-content: space-between;
+			color: #a2b0c9;
+			margin-top: 18px;
+			font-size: 10px;
+		}
+		footer a {
+			color: var(--gold);
+			text-underline-offset: 4px;
+		}
+		@media (max-width: 1050px) {
+			section button {
+				flex-basis: calc(14.285% - 5px);
+			}
+			main {
+				display: block;
+			}
+			article {
+				margin: 20px auto;
+				max-width: 720px;
+			}
+		}
+		@media (max-width: 760px) {
+			header small {
+				display: none;
+			}
+			header {
+				height: 60px;
+			}
+			section {
+				display: grid;
+				grid-template-rows: repeat(2, auto);
+				grid-auto-flow: column;
+				grid-auto-columns: minmax(100px, 27%);
+				justify-content: start;
+				overflow-x: auto;
+				scrollbar-width: thin;
+				padding-bottom: 6px;
+			}
+			main {
+				margin-top: 12px;
+			}
+			footer {
+				font-size: 9px;
+			}
+			body {
+				font-size: 14px;
+			}
+		}
+	</style>
+	<header>
+		<div><strong>DA’VA</strong><small>Fighter studies &nbsp; / &nbsp; Volume 02</small></div>
+		<nav>
+			<button id="prev" aria-label="Previous fighter">←</button><span id="count"></span
+			><button id="next" aria-label="Next fighter">→</button>
+		</nav>
+	</header>
+	<section aria-label="Choose a fighter"></section>
+	<main>
+		<div>
+			<a id="sheet" target="_blank" rel="noopener"></a>
+			<footer>
+				<span>Concept art &nbsp; · &nbsp; 3 views &nbsp; / &nbsp; 3 moves</span
+				><a id="full" target="_blank" rel="noopener">Full size ↗</a>
+			</footer>
+		</div>
+		<article aria-live="polite"></article>
+	</main>
+	<script>
+		const fighters = [
+			{
+				name: 'Akvan',
+				group: 'Creatures',
+				source: 'Shahnameh',
+				role: 'Feints and reversals',
+				read: 'Akvan is a tusked div with a talent for misdirection. His smoky double can copy his stride, but only the real div’s bangles jingle.',
+				file: 'akvan.png',
+				moves: [
+					[
+						'False Step',
+						'Start a dash. Tap again on the jingle to stop while the double keeps running.'
+					],
+					[
+						'Backhand',
+						'Sweep a long arm across a pursuer’s path. Catch a dash to spin the rival past you.'
+					],
+					[
+						'Sky Thief',
+						'Tear up a disc of earth and toss anyone standing on it behind you in a violet whirlwind.'
+					]
+				],
+				counter: 'Watch for the golden sash. Crouch under Backhand and strike before he turns.'
+			},
+			{
+				name: 'Ezhdeha',
+				group: 'Creatures',
+				source: 'Persian mythology',
+				role: 'Ground control',
+				read: 'An ember travels from chest to jaws before a breath attack. The tail glows first for a sweep.',
+				file: 'ezhdeha.png',
+				moves: [
+					[
+						'Ember Breath',
+						'Breathe a short cone of fire. Release at the jaw flash to send the last ember a little farther.'
+					],
+					[
+						'Cinder Tail',
+						'Sweep the floor in a wide circle. The tip of the tail trips opponents at maximum range.'
+					],
+					[
+						'Furnace Rift',
+						'Split the floor into a line of eruptions. The cracks light up in order before the flames break through.'
+					]
+				],
+				counter: 'Hop the tail and attack the flank while the dragon turns.'
+			},
+			{
+				name: 'Sudabeh',
+				group: 'Women',
+				source: 'Shahnameh',
+				role: 'Temptress',
+				read: 'Sudabeh invites an attack with a curl of her finger. The red veil can catch a fist, but her green reflection only reacts to movement.',
+				file: 'sudabeh.png',
+				moves: [
+					[
+						'Velvet Lure',
+						'Catch a high strike in the veil and pull the attacker close. Time the last petal to turn the pull into a knee strike.'
+					],
+					[
+						'Mirror Kiss',
+						'Send a reflection drifting forward. If the rival dashes through it, Sudabeh trades places with the image.'
+					],
+					[
+						'Trial by Fire',
+						'Raise two walls of fire. They close after a heartbeat, leaving a narrow safe lane in the middle.'
+					]
+				],
+				counter:
+					'Walk through the reflection and sweep under the veil. Save the dash for the closing flames.'
+			},
+			{
+				name: 'Jamshid',
+				group: 'Men',
+				source: 'Shahnameh',
+				role: 'Royal foresight',
+				read: 'Jamshid uses his cup to read a rival’s next move. A star above its rim records where the rival last stood.',
+				file: 'jamshid.png',
+				moves: [
+					[
+						'Royal Sight',
+						'Raise the cup as a strike begins. A precise read blocks the blow and marks the attacker’s position.'
+					],
+					[
+						'Solar Lance',
+						'Fire a thin ray of sunlight. A star left by Royal Sight fires a second ray from the marked spot a beat later.'
+					],
+					[
+						'Nowruz',
+						'Ascend on a golden throne. The rising sun sends out a low wave, then a high one as the throne descends.'
+					]
+				],
+				counter:
+					'Move away from the marked spot and duck the second ray. Throw him if he raises the cup too early.'
+			},
+			{
+				name: 'Kaveh',
+				group: 'Men',
+				source: 'Shahnameh',
+				role: 'Blacksmith',
+				read: 'Kaveh turns a blocked strike into heat for his hammer. An orange edge and the ring of iron tell both players when it is ready.',
+				file: 'kaveh.png',
+				moves: [
+					[
+						'Anvil Guard',
+						'Brace the hammer against a hit. Catch the impact on the clang to heat the head for one swing.'
+					],
+					[
+						'Forge Swing',
+						'Swing upward in a broad arc. A heated hammer leaves a second arc of sparks that catches a quick counter.'
+					],
+					[
+						'Uprising',
+						'Plant the leather banner and send a shockwave along the floor. The hammer stays hot for the next two swings.'
+					]
+				],
+				counter: 'Throw him as he braces. Wait for the sparks to pass before stepping back in.'
+			},
+			{
+				name: 'Barbad',
+				group: 'Men',
+				source: 'History',
+				role: 'Rhythm and echoes',
+				read: 'Barbad plays a short phrase on his barbat. Each pluck sends out a visible ring so players can follow the beat with the sound off.',
+				file: 'barbad.png',
+				moves: [
+					[
+						'Echo String',
+						'Pluck a traveling note. Tap again when its ring closes for a quieter echo that hits one beat later.'
+					],
+					[
+						'Offbeat',
+						'Duck a high strike and slide forward. Catch the space between beats to strike with the neck of the lute.'
+					],
+					[
+						'Seven Modes',
+						'Send seven waves across the stage. The fourth hangs in the air for an extra beat before the last three rush forward.'
+					]
+				],
+				counter:
+					'Jump the first note and land close. If he slides, block low and punish the recovery.'
+			},
+			{
+				name: 'Fatemeh Khanum',
+				group: 'Women',
+				source: 'Qajar fiction',
+				role: 'Comic counters',
+				read: 'Fatemeh Khanum insists on finishing her tea. The daintier the clink of her saucer, the worse the news for her opponent.',
+				file: 'fatemeh-khanum.png',
+				moves: [
+					[
+						'Tea Break',
+						'Lean back and sip to evade a high strike. On a perfect dodge a curl of steam flicks the attacker away.'
+					],
+					[
+						'Slipper Toss',
+						'Hurl a slipper while keeping the glass level. Release on the saucer clink to make it skip once along the floor.'
+					],
+					[
+						'Royal Tantrum',
+						'Stamp in outrage. A giant samovar whistles behind her, then erupts in two blasts of pink steam.'
+					]
+				],
+				counter:
+					'Sweep while she sips. Jump the bouncing slipper and give the samovar room until its second whistle.'
+			},
+			{
+				name: 'Manticore',
+				group: 'Creatures',
+				source: 'Persian mythology',
+				role: 'Ambush hunter',
+				read: 'The Manticore hunts from just beyond claw range. A raised stinger signals a volley. Lowered shoulders signal a leap.',
+				file: 'manticore.png',
+				moves: [
+					[
+						'Barb Shot',
+						'Fire three barbs in a fan. A hit leaves a green mark until the next pounce.'
+					],
+					[
+						'Pounce',
+						'Spring forward with claws extended. Press as the paws land on a marked opponent to vault behind them.'
+					],
+					[
+						'Venom Rain',
+						'Spray venom high into the air. The darts land in a moving curtain, starting at the far edge of the stage.'
+					]
+				],
+				counter:
+					'Advance under the high barbs and block the leap. Turn to follow the vault if you are marked.'
+			},
+			{
+				name: 'Karkadann',
+				group: 'Creatures',
+				source: 'Persian mythology',
+				role: 'Armored charge',
+				read: 'Karkadann digs in before charging. The shoulder plates light up in sequence and the horn flashes just before launch.',
+				file: 'karkadann.png',
+				moves: [
+					[
+						'Stone Hide',
+						'Lock the shoulder plates to absorb one hit. Brace just before impact to resist knockback too.'
+					],
+					[
+						'Horn Drift',
+						'Drive horn first across the floor. Release on the flash to stop short and toss a nearby opponent upward.'
+					],
+					[
+						'Mountain Split',
+						'Slam the horn down. Two rows of crystals break through the floor with a jumpable gap between them.'
+					]
+				],
+				counter:
+					'Use a quick jab to break the armor, then jump the charge. Wait for the horn to dip before landing.'
+			},
+			{
+				name: 'Rostam',
+				group: 'Men',
+				source: 'Shahnameh',
+				role: 'Counter wrestler',
+				read: 'Let the other player swing first. The lion on Rostam’s bracer flashes as the blow arrives.',
+				file: 'rostam.png',
+				moves: [
+					[
+						'Sun Guard',
+						'Catch a strike on the bracer. A last-instant catch turns into a hip throw.'
+					],
+					[
+						'Lion Rush',
+						'Drive a shoulder through one light hit. Release as the lead foot plants to carry the opponent farther.'
+					],
+					['Seven Trials', 'Slam both fists down. Seven stone spikes burst outward in sequence.']
+				],
+				counter: 'Feint a punch, then throw him while the bracer is up.'
+			},
+			{
+				name: 'Zahak',
+				group: 'Men',
+				source: 'Shahnameh',
+				role: 'Long reach',
+				read: 'Each serpent moves independently. A hiss announces a straight bite, a hand on the ground signals the low trap.',
+				file: 'zahak.png',
+				moves: [
+					[
+						'Fang Strike',
+						'Send one serpent straight ahead. Strike just as its neck uncoils for maximum reach.'
+					],
+					[
+						'Coil Snare',
+						'Trace a low ring of venom. An opponent who steps into it is briefly held in place.'
+					],
+					[
+						'Twin Eclipse',
+						'The two snakes frame a dark sun. After a beat, it bursts and draws the opponent into a double bite.'
+					]
+				],
+				counter: 'Duck the straight bite and close in before the serpent pulls back.'
+			},
+			{
+				name: 'Sohrab',
+				group: 'Men',
+				source: 'Shahnameh',
+				role: 'Close pressure',
+				read: 'Force a choice between staying grounded and jumping. The token on Sohrab’s arm flashes at full extension.',
+				file: 'sohrab.png',
+				moves: [
+					[
+						'Rising Fist',
+						'Meet a jump with an uppercut. A hit at the apex pops the opponent high enough for a follow-up.'
+					],
+					[
+						'Ram Break',
+						'Shoot under a high strike and tackle a standing guard. Time the grab on contact to switch sides.'
+					],
+					[
+						'Blood Oath',
+						'Send a spectral fist down the line of a straight punch. The glowing extension catches a late retreat.'
+					]
+				],
+				counter: 'Back away from the tackle, then punish the long recovery.'
+			},
+			{
+				name: 'Ibn Sina',
+				group: 'Men',
+				source: 'History',
+				role: 'Defensive tactician',
+				read: 'Ibn Sina watches the rings of his astrolabe. They chime in unison just before the perfect reflect.',
+				file: 'ibn-sina.png',
+				moves: [
+					[
+						'Star Mirror',
+						'Raise a circular shield. Align the rings to return a projectile or push a close attacker away.'
+					],
+					[
+						'Violet Mist',
+						'Break a vial at midrange. The violet cloud stops a forward dash and disperses after one contact.'
+					],
+					[
+						'Vital Pulse',
+						'An expanding pulse clears projectiles and knocks back nearby fighters. A second wave follows a heartbeat later.'
+					]
+				],
+				counter: 'Wait for the rings to separate, then dash through the gap before the next shield.'
+			},
+			{
+				name: 'Gordafarid',
+				group: 'Women',
+				source: 'Shahnameh',
+				role: 'High and low kicks',
+				read: 'Both kicks start with a turn of the hips. Watch her shoulders to see where the heel will land.',
+				file: 'gordafarid.png',
+				moves: [
+					[
+						'Falcon Heel',
+						'Leap over a low strike. Time the kick at the top of the jump to bounce safely away on a hit.'
+					],
+					[
+						'Gate Sweep',
+						'Drop a hand to the floor and sweep under a standing guard. A hit takes the opponent off their feet.'
+					],
+					[
+						'Skybreaker',
+						'Drive a kick straight up. The fiery falcon catches anyone trying to jump over her.'
+					]
+				],
+				counter: 'Step out of kicking range, then rush in as she lands.'
+			},
+			{
+				name: 'Rudabeh',
+				group: 'Women',
+				source: 'Shahnameh',
+				role: 'Acrobatic grappler',
+				read: 'Her hair doubles as a tether. Watch the last gold band to tell when the loop will snap shut.',
+				file: 'rudabeh.png',
+				moves: [
+					[
+						'Silk Hook',
+						'Cast a loop at a standing rival. A well-timed catch pulls them all the way into elbow range.'
+					],
+					[
+						'Tower Vault',
+						'Anchor the braid and flip backward over a low attack. Time the release to vault to the far side instead.'
+					],
+					[
+						'Rosebind',
+						'A spiral of flowering vines binds a nearby fighter and flings them behind her.'
+					]
+				],
+				counter: 'Crouch under the loop or jump back when the braid hits the ground.'
+			},
+			{
+				name: 'Boran',
+				group: 'Women',
+				source: 'History',
+				role: 'Delayed traps',
+				read: 'The queen sets a silver coin in motion and chooses where it will return. Listen for the second coin chime.',
+				file: 'boran.png',
+				moves: [
+					[
+						'Mint Strike',
+						'Flick a coin straight ahead. Time the second chime to recall it along the same path.'
+					],
+					[
+						'Royal Seal',
+						'Stamp a seal on the ground. A returning coin that crosses the seal makes it erupt beneath the rival.'
+					],
+					[
+						'Crown Decree',
+						'Call down three waves of silver from far to near, pushing a retreating opponent toward the seal.'
+					]
+				],
+				counter: 'Jump across the seal on the return chime and land beside her.'
+			},
+			{
+				name: 'Anahita',
+				group: 'Women',
+				source: 'Persian mythology',
+				role: 'Movement and pulls',
+				read: 'Anahita decides the distance. The current runs toward her before a pull and away from her before a slide.',
+				file: 'anahita.png',
+				moves: [
+					[
+						'River Step',
+						'Ride a wave into a sliding strike. Time the crest to slide past the opponent and change sides.'
+					],
+					[
+						'Undertow',
+						'Draw grounded opponents closer. Catch a retreating step to pull them off balance.'
+					],
+					[
+						'Four Rivers',
+						'Four columns rise in succession, starting at the edges and closing toward the center.'
+					]
+				],
+				counter: 'Jump the pull and aim for the spot where the wave breaks.'
+			},
+			{
+				name: 'Simurgh',
+				group: 'Creatures',
+				source: 'Shahnameh',
+				role: 'Aerial pressure',
+				read: 'A single falling feather marks the dive point. Folded wings keep the talons easy to track.',
+				file: 'simurgh.png',
+				moves: [
+					[
+						'Quill Fan',
+						'Fling three quills at different heights. The lowest one skips off the floor.'
+					],
+					[
+						'Talon Dive',
+						'Swoop at the falling feather. Press as the talons meet it to rebound into the air.'
+					],
+					[
+						'Mount Qaf',
+						'Spread both wings and raise a feather cyclone that lifts nearby foes and throws them away.'
+					]
+				],
+				counter: 'Move past the feather and strike the landing before the wings reopen.'
+			},
+			{
+				name: 'Div-e Sepid',
+				group: 'Creatures',
+				source: 'Shahnameh',
+				role: 'Heavy throws',
+				read: 'A chain rattles before each grab. The giant can take space quickly but needs time to recover after a miss.',
+				file: 'div-e-sepid.png',
+				moves: [
+					[
+						'Cave Grip',
+						'Seize a close opponent through their guard. Time the chain snap to throw them against the nearest wall.'
+					],
+					[
+						'Blind Snow',
+						'Breathe frost in a short cone. A direct hit slows the next dash while leaving both fighters visible.'
+					],
+					[
+						'Peak Crusher',
+						'Lift a slab of ice and smash it overhead. Shards spread along the floor after the first impact.'
+					]
+				],
+				counter: 'Backstep on the chain rattle and attack the outstretched hand.'
+			}
+		];
+		const select = (s) => document.querySelector(s);
+		let current = 0;
+		const buttons = fighters.map((f, i) => {
+			const btn = document.createElement('button');
+			btn.innerHTML = '<span class="face"><img alt="" src="' + f.file + '"></span>' + f.name;
+			btn.onclick = () => show(i);
+			select('section').append(btn);
+			return btn;
+		});
+		function show(index) {
+			current = (index + fighters.length) % fighters.length;
+			const f = fighters[current];
+			buttons.forEach((b, i) => b.setAttribute('aria-pressed', String(i === current)));
+			const strip = select('section');
+			const btn = buttons[current];
+			if (strip.scrollWidth > strip.clientWidth)
+				strip.scrollLeft =
+					btn.offsetLeft - strip.offsetLeft - (strip.clientWidth - btn.offsetWidth) / 2;
+			select('#count').textContent = String(current + 1).padStart(2, '0') + ' / ' + fighters.length;
+			select('#sheet').href = select('#full').href = f.file;
+			select('#sheet').innerHTML =
+				'<img alt="' + f.name + ' turnaround and special moves" src="' + f.file + '">';
+			select('article').innerHTML =
+				'<small>' +
+				f.source +
+				' &nbsp; / &nbsp; ' +
+				f.role +
+				'</small><h1>' +
+				f.name +
+				'</h1><p>' +
+				f.read +
+				'</p>' +
+				f.moves
+					.map(
+						([name, detail], i) =>
+							'<div><h2>' +
+							name +
+							'<small>' +
+							['Special', 'Forward + Special', 'Super'][i] +
+							'</small></h2><p>' +
+							detail +
+							'</p></div>'
+					)
+					.join('') +
+				'<div><small>How to counter</small><p>' +
+				f.counter +
+				'</p></div>';
+		}
+		select('#prev').onclick = () => show(current - 1);
+		select('#next').onclick = () => show(current + 1);
+		document.addEventListener('keydown', (e) => {
+			if (e.altKey || e.metaKey || e.ctrlKey) return;
+			if (e.key === 'ArrowRight' || e.key === 'ArrowLeft') {
+				show(current + (e.key === 'ArrowRight' ? 1 : -1));
+				if (buttons.includes(document.activeElement)) buttons[current].focus();
+			}
+		});
+		show(0);
+	</script>
+</html>
