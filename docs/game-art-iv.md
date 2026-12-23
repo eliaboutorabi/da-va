@@ -25,3 +25,23 @@ Extract only the dark blue background with Persian floral corner ornaments on th
 ## `static/art/arena/slash.webp`
 
 Make a transparent game UI element by isolating the red paint brush stroke from under the highlighted action in this reference. Only ONE very wide, thin 6:1 rich cinnabar red slash, strictly horizontal. Brush is long, ragged and feathered at left, with tiny gold flecks, thick and opaque through center and at right, very deep carmine hues. Transparent alpha background. NO letters of any sort, no typography, no UI or diamond, no character. No other elements. Use wide canvas. Center on transparent background.
+
+# Costume materials
+
+The built-in image generator created the following fabric and surface maps. The rose texture used `docs/concepts/fighters/fatemeh-khanum.png` as its reference. The three grayscale maps use repeating texture coordinates attached to the geometry. They load once for each pair of fighters that needs them.
+
+## `static/art/fabric/rose.webp`
+
+Game garment texture for 3D character. Use only the embroidered hot pink skirt textile of this character sheet, arranged flat for UV mapping. Extract and reimagine ONE single repeat of that exact traditional Persian Qajar pink flowered gold embroidery textile in a square tile. The design from TOP edge to BOTTOM edge: upper half of tile is rich raspberry pink silk, with sparse tiny repeating gold embroidered dots and small gold rosebuds. Lower half features exactly one ornate scalloped Persian gilded arch full of gorgeous intricately embroidered large roses, pink and coral silk roses with bright gold leaves and a few emerald leaves, matching this princess's skirt. A narrow intricate horizontal gold embroidered braided border runs from left to right about 5% from the bottom edge. Tile must be seamlessly horizontally repeatable. Fine threads and premium velvet and brocade textures visible. Orthographic square photo of ONLY that textile, fills the entire canvas, no folds or directional lighting, flat diffuse albedo, micro shadow in embroidery. No illustration of the character, no words, no people, no UI or margins.
+
+## `static/art/fabric/brocade.webp`
+
+Square seamless tileable texture map for character cloth, physically based videogame asset. Extreme macro straight-down orthographic photo of a perfectly flat elegant Persian silk brocade jacquard. Neutral medium GRAYSCALE only. Field is 50 percent gray silk. Subtle relief of tiny elegant damask arabesque vines and small boteh paisley motifs, repeating symmetric, a few tiny bright threads. Very fine woven surface with deep thread detail. Broad-scale smooth sheen. Perfectly even diffuse lighting, no wrinkles, no directional light, seamless repeat left/right up/down, elegant and subtle. No borders or central emblem, no text, no folds, no background.
+
+## `static/art/fabric/pelt.webp`
+
+Square seamless tileable GRAYSCALE texture map scanned from a thick somewhat matted warm long fur pelt arranged flat. Natural animal fur. Macro photo straight down, full frame. A real leopard winter coat as a material, but no markings or color pattern, just neutral grey, individual grey and light grey fur hairs in wavy irregular clumps all combed predominantly toward bottom of image, slightly coarser darker strands, shadows showing hair depth. Mean grey around 50%. No text, no ornament. Perfectly even diffuse lighting. Edge-to-edge repeat for videogame materials.
+
+## `static/art/fabric/metal.webp`
+
+Square seamless tileable videogame texture of hand hammered and chased Persian steel, finely worn. Macro photograph of evenly illuminated flat smooth anthracite-gray metal, entirely grayscale with average tone 50% grey. Tiny bright organic hammered facets, subtle directional scratches and age patina with a restrained relief of almost imperceptible miniature chiseled interwoven geometric engraving. Dark pitted crevices. Sophisticated metal texture, no large-scale motif or border, contrast only in fine details and no large background gradient, edge-to-edge repeating, realistic. No people, no props, no text.

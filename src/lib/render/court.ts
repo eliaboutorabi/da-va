@@ -1,4 +1,5 @@
 import { Sculpt, alloys, gold, shine, bronze, ivory, jewel, band, sides, type V3 } from './sculpt';
+import { skirt as silkSkirt } from './skirt';
 import { curve } from './heads';
 import { courtPalettes, type CourtId } from './court-palette';
 import { maleHead } from './court-men';
@@ -129,12 +130,12 @@ function chest(b: Sculpt, id: CourtId) {
 		20
 	);
 	const at = robe(b, j ? p.trim : p.base, [
-		[-6, f ? 24 : 20, 15],
-		[3, f ? 22 : 18, 14],
-		[14, f ? 19 : r ? 15 : 16, f ? 14 : 11],
-		[25, f ? 21 : r ? 16 : 17, f ? 15 : 12],
-		[36, f ? 23 : r ? 19 : 21, f ? 18 : 15, 1],
-		[43, f ? 24 : 22, f ? 18 : 15.5, 1.6],
+		[-6, f ? 29 : 20, f ? 23 : 15],
+		[3, f ? 28.5 : 18, f ? 22 : 14],
+		[14, f ? 25.7 : r ? 15 : 16, f ? 20.8 : 11],
+		[25, f ? 27 : r ? 16 : 17, f ? 22.6 : 12, f ? 1 : 0],
+		[36, f ? 27.1 : r ? 19 : 21, f ? 23 : 15, 1],
+		[43, f ? 27.6 : 22, f ? 22 : 15.5, 1.6],
 		[50, f ? 24 : j ? 26 : 23, f ? 16 : 14.5, 0.3],
 		[55, j ? 25 : 22, 13],
 		[60, 16, 10],
@@ -252,8 +253,8 @@ function chest(b: Sculpt, id: CourtId) {
 	band(b, 60, 12.3, 10.8, 3, j ? gold : f ? ivory : p.trim);
 	band(b, 61, 11.8, 10.6, 0.9, shine);
 	// A rigid cincture with a lobed gem setting.
-	const w = f ? 21 : r ? 16.5 : 18,
-		d = f ? 15.4 : 12.75;
+	const w = f ? 27.1 : r ? 16.5 : 18,
+		d = f ? 22.6 : 12.75;
 	band(b, 15, w, d, 10, j ? bronze : m ? wine : r ? violet : p.base);
 	for (const edge of sides) band(b, 15 + edge * 3.2, w + 0.22, d + 0.3, 1.54, gold);
 	for (let i = -5; i <= 5; i++) {
@@ -271,42 +272,43 @@ export function torso(id: CourtId) {
 		j = id === 'jamshid',
 		r = id === 'rudabeh',
 		m = id === 'barbad';
-	const length = f ? 14 : r ? 13 : 17;
-	const hem = f ? 27.5 : r ? 24 : 26;
-	const skirt = robe(
-		b,
-		f || j ? p.trim : p.base,
-		[
-			[-length, hem, hem * 0.76, 0, f ? 1.4 : 0.64],
-			[-length + 3, hem - 0.3, hem * 0.76 - 0.3, 0, f ? 1.4 : 0.64],
-			[-length * 0.4, hem - 2, hem * 0.7, 0, 1],
-			[-2, f ? 24 : 22, f ? 17.5 : 16, 0, 0.68],
-			[10, f ? 20 : r ? 17 : 18.4, f ? 15 : 13, 0, 0.24]
-		],
-		f ? 20 : 14
-	);
-	for (const y of [-length + 1, -length + 3.4])
-		line(b, gold, y === -length + 1 ? 0.84 : 0.38, (t) => skirt(t * turn, y, 0.42), f ? 80 : 56);
 	if (f) {
 		// Peplum of the blue jacket sits over the pink pleats.
 		const coat = robe(
 			b,
 			p.base,
 			[
-				[-4, 27.85, 20.65],
-				[-1, 26.6, 19.95],
-				[6, 22.8, 16.7],
-				[12, 20.7, 15.3]
+				[-10, 39, 34],
+				[-5, 36.6, 31.8],
+				[5, 29.8, 23.7],
+				[12, 26.8, 21.5]
 			],
 			12,
 			0.36
 		);
-		for (const y of [-3.5, -1.8]) line(b, gold, 0.54, (t) => coat(t * turn, y, 0.42), 48);
+		for (const y of [-9.5, -7.8]) line(b, gold, 0.54, (t) => coat(t * turn, y, 0.42), 48);
 		for (const s of sides)
 			for (let i = 0; i < 4; i++) {
-				rosebud(b, coat(s * (0.36 + i * 0.49), 4, 0.65), 2.6, i % 2 ? rose : saffron);
+				rosebud(b, coat(s * (0.36 + i * 0.49), 1, 0.65), 3.6, i % 2 ? rose : saffron);
 			}
 	} else {
+		const length = r ? 13 : 17;
+		const hem = r ? 24 : 26;
+		const skirt = robe(
+			b,
+			j ? p.trim : p.base,
+			[
+				[-length, hem, hem * 0.76, 0, 0.64],
+				[-length + 3, hem - 0.3, hem * 0.76 - 0.3, 0, 0.64],
+				[-length * 0.4, hem - 2, hem * 0.7, 0, 1],
+				[-2, 22, 16, 0, 0.68],
+				[10, r ? 17 : 18.4, 13, 0, 0.24]
+			],
+			14
+		);
+		for (const y of [-length + 1, -length + 3.4])
+			line(b, gold, y === -length + 1 ? 0.84 : 0.38, (t) => skirt(t * turn, y, 0.42), 56);
+
 		for (const s of sides) {
 			const edge: Surface = (u, t) =>
 				skirt(s * (0.55 - 0.39 * t) + 0.22 * u, -length + 1 + (length + 9) * t, 0.87);
@@ -338,19 +340,19 @@ export function torso(id: CourtId) {
 }
 
 export function sash(id: CourtId) {
+	if (id === 'fatemeh-khanum') return silkSkirt();
 	const b = new Sculpt(),
 		p = courtPalettes[id];
 	const j = id === 'jamshid',
-		f = id === 'fatemeh-khanum',
 		r = id === 'rudabeh';
-	const w = j ? 7.5 : f ? 5.8 : r ? 5.4 : 4,
-		length = j ? 47 : f ? 29 : r ? 43 : 36;
+	const w = j ? 7.5 : r ? 5.4 : 4,
+		length = j ? 47 : r ? 43 : 36;
 	const tab: Surface = (u, t) => [
-		u * w * (1 - 0.42 * t) + (f ? -2 : r ? 4 : -2) * sin(t * PI),
+		u * w * (1 - 0.42 * t) + (r ? 4 : -2) * sin(t * PI),
 		6 - (length - (j ? 5 : 2) * Math.abs(u)) * (1 - t),
-		2 + (1 - t) * (f ? 7 : 9) + 1.45 * sin(PI * t) + 0.65 * cos(PI * u * 2)
+		2 + (1 - t) * 9 + 1.45 * sin(PI * t) + 0.65 * cos(PI * u * 2)
 	];
-	panel(b, j ? p.base : f || r ? p.trim : violet, tab, 12);
+	panel(b, j ? p.base : r ? p.trim : violet, tab, 12);
 	for (const s of sides) line(b, gold, 0.55, (t) => tab(s, t));
 	line(b, shine, 0.73, (t) => tab(2 * t - 1, 0));
 	for (const s of sides)
@@ -359,7 +361,6 @@ export function sash(id: CourtId) {
 			b.oval(i % 2 ? gold : shine, [x, y, z + 0.85], 0.67, 2.45, 0.43, s * 0.65, 6);
 		}
 	if (r) fruit(b, tab(0, 0.28), 3.45);
-	else if (f) rosebud(b, tab(0, 0.28), 2.8, rose);
 	else jewel(b, tab(0, 0.28), j ? 3.55 : 2.8, p.gem);
 	if (!r) {
 		const [x, y, z] = tab(0, 0);
@@ -382,7 +383,7 @@ export function upperArm(id: CourtId) {
 		j = id === 'jamshid',
 		m = id === 'barbad',
 		f = id === 'fatemeh-khanum';
-	const wide = f ? 11.6 : j ? 9.4 : m ? 8.55 : 7.36;
+	const wide = f ? 13.4 : j ? 9.4 : m ? 8.55 : 7.36;
 	const tone = j || m ? silk : p.base;
 	robe(
 		b,
@@ -596,7 +597,7 @@ export function thigh(id: CourtId) {
 		m = id === 'barbad',
 		j = id === 'jamshid',
 		f = id === 'fatemeh-khanum';
-	const w = f ? 12.26 : j ? 10.48 : m ? 11.75 : 10.72;
+	const w = f ? 14.3 : j ? 10.48 : m ? 11.75 : 10.72;
 	robe(
 		b,
 		p.pants,
@@ -614,44 +615,7 @@ export function thigh(id: CourtId) {
 		10,
 		0.85
 	);
-	// The split tails ride with the swinging leg so the knee can rise freely.
-	if (f) {
-		const length = 38;
-		const skirt = robe(
-			b,
-			p.trim,
-			[
-				[-length, 17.36, 18.64, 0, 1.12],
-				[-length + 4, 17, 18.3, 0, 1.1],
-				[-24, 15.62, 16.8, 0, 0.89],
-				[-10, 12.92, 13.89, 0, 0.6],
-				[-2, 10.94, 11.6, 0, 0.14],
-				[5, 8.9, 9.74, 0, 0.15],
-				[9, 6, 7, 0, 0.14]
-			],
-			12
-		);
-		for (const y of [-length + 1, -length + 3.4])
-			line(b, gold, y === -length + 1 ? 0.84 : 0.38, (t) => skirt(t * turn, y, 0.42), 48);
-		for (let i = 0; i < 6; i++) {
-			const a = (turn * i) / 6;
-			for (const s of sides) {
-				line(
-					b,
-					gold,
-					0.51,
-					(t) => skirt(a + s * 0.46 * (1 - t * t * t), -length + 4 + 16 * t, 0.38),
-					10
-				);
-				for (const j of [0, 1]) {
-					const k = a + s * (0.34 - 0.16 * j);
-					b.oval(shine, skirt(k, -length + 7 + j * 7, 0.36), 1.14, 2.19, 0.91, -0.76 * s, 6);
-				}
-			}
-			rosebud(b, skirt(a, -length + 10, 1.3), 3.83, i % 2 ? rose : saffron);
-			b.oval(shine, skirt(a, -length + 22, 0.66), 1, 1.75, 1, 0, 6);
-		}
-	} else {
+	if (!f) {
 		const hem = j ? -38 : m ? -32 : -34;
 		const coat = robe(
 			b,

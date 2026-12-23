@@ -21,7 +21,7 @@ export const courtPalettes = {
 		trim: '#da3267',
 		pants: '#4c2137',
 		gem: '#ff6996',
-		build: 1.12
+		build: 1.19
 	},
 	rudabeh: {
 		skin: '#ce865d',

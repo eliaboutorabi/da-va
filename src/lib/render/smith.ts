@@ -958,7 +958,9 @@ const physique: Carving = (a, y) =>
 	1.4 * both(a, y, 2.55, 42, 0.34, 7) -
 	1.5 * bump(a, y, Math.PI, 34, 0.14, 22) +
 	0.9 * both(a, y, 2.88, 17, 0.17, 12) +
-	0.65 * Math.sin(y * 0.85 + Math.abs(Math.sin(a)) * 4) * both(a, y, 1.6, 19, 0.7, 10);
+	0.65 * Math.sin(y * 0.85 + Math.abs(Math.sin(a)) * 4) * both(a, y, 1.6, 19, 0.7, 10) +
+	// The shirt blouses above the sash, away from the flat of the bib.
+	0.7 * Math.sin(y * 0.7 + 3 * a) * Math.exp(-(((y - 19) / 6) ** 2)) * ((1 - Math.cos(a)) / 2);
 
 const trunk = (a: number, y: number, lift = 0) => around(TRUNK, a, y, lift + physique(a, y));
 const bearing = (x: number, y: number) => Math.asin(clamp(x / section(TRUNK, y)[0], -0.97, 0.97));
@@ -993,9 +995,9 @@ function neckAndChest(b: Sculpt) {
 		b.sweep(
 			SHIRT,
 			[
-				[s * 6, 64.5, -4.5, 3.4],
-				[s * 13, 59.5, -3.6, 5.6],
-				[s * 23, 52, -2.5, 4.4]
+				[s * 6, 64.5, -4.5, 3.8],
+				[s * 13.5, 59.8, -3.6, 6.4],
+				[s * 23.5, 52.5, -2.5, 5.2]
 			],
 			8
 		);
@@ -1144,13 +1146,75 @@ function harness(b: Sculpt) {
 		ribbon(b, LEATHER, path, () => 4.2, 1.2, normal);
 		for (const [x, y] of [
 			[s * 8, 49.5],
-			[-s * 5, 28]
+			[s * 4, 43],
+			[-s * 5, 28],
+			[-s * 10, 17]
 		])
 			stud(b, spine(x, y, 3.2), 1.1);
 	}
+	// The great riveted lozenge where the straps cross.
 	const [x, y, z] = spine(0, 36, 3);
-	b.oval(BRASS, [x, y, z], 3.6, 4.6, 1.1, 0, 4);
-	b.oval(BRASS_LIT, [x, y, z - 0.9], 1.8, 2.4, 0.8, 0, 6);
+	b.oval(BRASS, [x, y, z], 4.8, 6, 1.2, 0, 4);
+	b.oval(BRASS_LIT, [x, y, z - 1], 2.2, 2.8, 0.9, 0, 6);
+	const corners: V3[] = [
+		[x, y + 6, z - 0.8],
+		[x + 4.8, y, z - 0.8],
+		[x, y - 6, z - 0.8],
+		[x - 4.8, y, z - 0.8]
+	];
+	cord(b, BRASS_LIT, [...corners, corners[0]], 0.55, 4);
+	for (const p of corners) stud(b, p, 0.9);
+}
+
+/** Back yoke and the pull of the shirt from shoulder and armpit to waist. */
+function shirtFolds(b: Sculpt) {
+	const yoke = [-20, -14, -7, 0, 7, 14, 20];
+	cord(
+		b,
+		SHIRT_DEEP,
+		yoke.map((x) => spine(x, 54 - Math.abs(x) * 0.08, 0.3)),
+		0.6,
+		4
+	);
+	for (const s of sides) {
+		for (const [from, mid, to] of [
+			[
+				[22, 43],
+				[15, 37],
+				[7, 33]
+			],
+			[
+				[20, 31],
+				[14, 24],
+				[9, 17]
+			]
+		]) {
+			const fold = (color: string, drop: number, r: number) =>
+				b.sweep(
+					color,
+					[from, mid, to].map(([x, y], i): Knot => [
+						...spine(s * x, y - drop, 0.2),
+						i === 1 ? r : 0.1
+					]),
+					5
+				);
+			fold(SHIRT_LIT, 0, 1.2);
+			fold(SHIRT_DEEP, 2.1, 0.8);
+		}
+		for (const [a, high, low] of [
+			[1.25, 36, 17],
+			[1.75, 31, 15]
+		])
+			b.sweep(
+				SHIRT_LIT,
+				[
+					[...trunk(s * (a + 0.25), high, 0.1), 0.1],
+					[...trunk(s * a, (high + low) / 2, 0.3), 1.2],
+					[...trunk(s * (a - 0.2), low, 0.1), 0.1]
+				],
+				5
+			);
+	}
 }
 
 function belt(b: Sculpt) {
@@ -1187,70 +1251,131 @@ function belt(b: Sculpt) {
 	);
 }
 
-/** Saffron and violet cloth wound beneath the belt and knotted at the left hip. */
-function waistCloth(b: Sculpt) {
-	coil(b, SAFFRON, 4.8, 17.4, 12.9, 1.8, 24, 6, 0.3, 0.6);
-	coil(b, '#a96c17', 2.5, 18, 13.3, 1.2, 24, 5, 0.2, -0.7);
-	coil(b, VIOLET, 0.6, 17.8, 13.1, 1.4, 24, 5, 0.1, 0.8);
-	b.oval(SAFFRON, [16.6, 3.6, 8.8], 3.6, 3.1, 3.1, -0.5, 9);
-	const facing = (): V3 => [0.45, 0.1, 0.9];
-	const tails: [string, V3[], number][] = [
-		[
-			SAFFRON,
-			[
-				[16.6, 3, 10.2],
-				[19.6, -9, 11.8],
-				[20.4, -20, 11],
-				[23.6, -34, 11]
-			],
-			6.6
-		],
-		[
-			VIOLET,
-			[
-				[17.8, 3, 7.6],
-				[23.6, -7, 7.4],
-				[25.4, -19, 8.6],
-				[29.6, -29, 6.8]
-			],
-			5.6
-		]
-	];
-	for (const [color, knots, w] of tails) {
-		const path = smooth(knots, 4);
-		ribbon(b, color, path, (t) => w * (0.6 + 0.5 * t), 0.9, facing);
-		cord(
-			b,
-			BRASS_LIT,
-			path.map(([x, y, z]): V3 => [x, y, z + 0.8]),
-			0.32,
-			3
-		);
-		const [x, y, z] = path[path.length - 1];
-		tassel(b, [x, y - 0.5, z], 7, color);
-	}
+/** A hanging length of dyed cloth with gilt selvedges, a soft fold and a
+ * tassel. (fx, fz) is the direction its broad face looks. */
+function streamer(
+	b: Sculpt,
+	color: string,
+	crease: string,
+	knots: V3[],
+	w: number,
+	[fx, fz]: [number, number]
+) {
+	const path = smooth(knots, 4),
+		last = path.length - 1;
+	const width = (t: number) => w * (0.62 + 0.55 * t);
+	ribbon(b, color, path, width, 0.9, () => [fx, 0.1, fz]);
+	const line = (k: number) =>
+		path.map(([x, y, z], i): V3 => {
+			const across = k * width(i / last);
+			return [x - fz * across + fx * 0.65, y, z + fx * across + fz * 0.65];
+		});
+	for (const k of [-0.38, 0.38]) cord(b, BRASS_LIT, line(k), 0.34, 3);
+	cord(b, crease, line(0.07), 0.55, 3);
+	const [x, y, z] = path[last];
+	tassel(b, [x, y - 0.5, z], 7, color);
 }
 
-/** Embroidered red skirts of the shirt at hips and seat. */
+/** Saffron and violet cloth bunched about the waist and knotted at the left hip. */
+function waistCloth(b: Sculpt) {
+	// A thick wrap riding above the belt, and two more slung beneath it.
+	coil(b, SAFFRON, 15, 17.3, 14.2, 1.8, 28, 6, 0.5, 0.7);
+	coil(b, '#a96c17', 17, 16.5, 13.2, 0.9, 28, 4, 0.5, -0.9);
+	coil(b, SAFFRON, 4.8, 17.6, 12.8, 2.1, 24, 6, 0.3, 0.8);
+	coil(b, '#a96c17', 2.3, 18.3, 13.6, 1.3, 24, 5, 0.2, -1);
+	coil(b, VIOLET, 0.2, 18, 13.4, 1.5, 24, 5, 0.1, 1);
+	b.oval(SAFFRON, [17.8, 4.6, 9.4], 4.5, 3.7, 3.8, -0.5, 10);
+	b.oval(VIOLET, [19.2, 1.3, 8], 3.1, 2.7, 2.9, 0.4, 8);
+	b.sweep(
+		SAFFRON,
+		[
+			[17, 5.5, 11, 1],
+			[21.5, 9, 10.6, 1.8],
+			[23.6, 5.6, 10.4, 1.6],
+			[20, 2.6, 11.6, 0.7]
+		],
+		6,
+		0.14
+	);
+	streamer(
+		b,
+		SAFFRON,
+		'#a96c17',
+		[
+			[16.6, 3, 11],
+			[20.6, -9, 13.8],
+			[22, -23, 14],
+			[26, -39, 13]
+		],
+		7.6,
+		[0.45, 0.9]
+	);
+	streamer(
+		b,
+		VIOLET,
+		'#3a1a4e',
+		[
+			[18.6, 2, 9],
+			[25.4, -8, 11],
+			[29, -21, 12.2],
+			[33, -34, 10]
+		],
+		6.6,
+		[0.45, 0.9]
+	);
+	// A third length falls behind the hip, as seen from the back.
+	streamer(
+		b,
+		SAFFRON,
+		'#a96c17',
+		[
+			[14.5, 4, -12.6],
+			[19, -9, -15.6],
+			[20.6, -22, -16.4],
+			[23, -34, -15.6]
+		],
+		6,
+		[0.36, -0.93]
+	);
+}
+
+/** A short knotted fringe hanging from a point on a hem. */
+function fringe(b: Sculpt, color: string, [x, y, z]: V3, lean: number) {
+	b.sweep(
+		color,
+		[
+			[x, y + 0.3, z, 0.55],
+			[x + lean * 0.4, y - 2.4, z, 0.75],
+			[x + lean * 0.6, y - 5, z, 0.06]
+		],
+		3
+	);
+}
+
+/** Embroidered red skirts of the shirt at the hips and the smith's hide behind. */
 function skirts(b: Sculpt) {
 	for (const s of sides) {
 		const place: Place = (u, v) => [
-			s * mix(26.5, 17.7, v) + s * 0.8 * Math.sin(u * 9) * (1 - v),
-			mix(-25, 7, v) - 2.5 * (1 - v) * Math.sin(u * Math.PI),
-			1 - s * (u - 0.5) * mix(18, 12.5, v)
+			s * mix(29.2, 17.7, v) + s * 1.2 * Math.sin(u * 9) * (1 - v),
+			mix(-27, 7, v) - 2.5 * (1 - v) * Math.sin(u * Math.PI),
+			1 - s * (u - 0.5) * mix(19, 12.5, v)
 		];
 		sheet(b, CRIMSON, 8, 9, place, [s, 0, 0]);
 		const outer: Place = (u, v) => {
 			const [x, y, z] = place(u, v);
-			return [x + s * 0.8, y, z];
+			return [x + s * 1, y, z];
 		};
-		for (const v of [0.05, 0.17])
+		for (const [v, r] of [
+			[0.05, 0.65],
+			[0.17, 0.35]
+		])
 			draw(
 				b,
 				outer,
 				BRASS_LIT,
-				[0, 0.2, 0.4, 0.5, 0.6, 0.8, 1].map((u): Mark => [u, v, 0.4])
+				[0, 0.2, 0.4, 0.5, 0.6, 0.8, 1].map((u): Mark => [u, v, r])
 			);
+		for (let i = 0; i < 8; i++) fringe(b, i % 2 ? CRIMSON : SHIRT_LIT, place((i + 0.5) / 8, 0), s);
 		for (const u of [0.08, 0.92])
 			draw(
 				b,
@@ -1259,34 +1384,64 @@ function skirts(b: Sculpt) {
 				[0.17, 0.45, 0.72, 0.96].map((v): Mark => [u, v, 0.35])
 			);
 		const panel: Place = (u, v) => {
-			const t = clamp((v + 25) / 32);
-			return outer(0.5 + (s * u) / -mix(18, 12.5, t), t);
+			const t = clamp((v + 27) / 34);
+			return outer(0.5 + (s * u) / -mix(19, 12.5, t), t);
 		};
-		palmette(b, (u, v) => panel(u, v - 9.5), 6);
+		palmette(b, (u, v) => panel(u, v - 7.5), 6);
+		blossom(b, (u, v) => panel(u, v - 19), 3, BRASS_LIT, SAFFRON);
+		for (const k of sides) for (const y of [-2, -13.5]) stud(b, panel(k * 4.6, y), 0.6, BRASS_LIT);
 	}
+	// A leather flap over the seat, with the red shirt tail showing beneath.
 	const rear: Place = (u, v) => [
-		(0.5 - u) * mix(25, 20, v),
-		mix(-26, 6, v),
+		(0.5 - u) * mix(26, 21, v),
+		mix(-25, 6, v),
 		mix(-17.6, -13.2, v) - 0.8 * Math.sin(u * 12) * (1 - v)
 	];
-	sheet(b, CRIMSON, 7, 9, rear, [0, 0, -1]);
-	const t = (v: number) => clamp((v + 26) / 32);
+	const tail: Place = (u, v) => {
+		const [x, y, z] = rear(u, v);
+		return [x * 1.08, y - 5 * (1 - v), z + 1.2];
+	};
+	sheet(b, CRIMSON, 7, 9, tail, [0, 0, -0.8]);
+	for (let i = 0; i < 9; i++) fringe(b, i % 2 ? CRIMSON : SHIRT_LIT, tail((i + 0.5) / 9, 0), 0);
+	sheet(
+		b,
+		APRON,
+		7,
+		9,
+		rear,
+		[0, 0, -1],
+		(u, v) => 0.98 + 0.2 * Math.sin(u * 10 + v * 6) * Math.sin(u * 4 - v * 13)
+	);
+	const t = (v: number) => clamp((v + 25) / 31);
 	const stitched: Place = (u, v) => {
-		const [x, y, z] = rear(0.5 - u / mix(25, 20, t(v)), t(v));
+		const [x, y, z] = rear(0.5 - u / mix(26, 21, t(v)), t(v));
 		return [x, y, z - 0.9];
 	};
-	draw(b, stitched, BRASS_LIT, [
-		[-11, -23, 0.5],
-		[0, -23, 0.5],
-		[11, -23, 0.5]
+	draw(b, stitched, APRON_EDGE, [
+		[-10.4, 3, 0.7],
+		[-11.5, -10, 0.8],
+		[-12.4, -23, 0.8],
+		[0, -23.6, 0.8],
+		[12.4, -23, 0.8],
+		[11.5, -10, 0.8],
+		[10.4, 3, 0.7]
 	]);
-	palmette(b, (u, v) => stitched(u, v - 12), 6);
+	for (const s of sides)
+		for (const [x, y] of [
+			[8.8, -2],
+			[9.6, -11.5],
+			[10.3, -21],
+			[5, -21.5]
+		])
+			stud(b, stitched(s * x, y), 0.8);
+	palmette(b, (u, v) => stitched(u, v - 11), 6);
 }
 
 export function torso(): Sculpt {
 	const b = new Sculpt();
 	carve(b, SHIRT, TRUNK, 28, 36, physique, 0.085);
 	neckAndChest(b);
+	shirtFolds(b);
 	bib(b);
 	harness(b);
 	belt(b);
@@ -1301,8 +1456,8 @@ export function torso(): Sculpt {
 export function sash(): Sculpt {
 	const b = new Sculpt();
 	const half = (v: number) =>
-		v > 0.85 ? mix(11.2, 9, (v - 0.85) / 0.15) : mix(13.4, 11.2, v / 0.85);
-	const hem = (u: number) => -30 - 7.5 * (1 - Math.abs(2 * u - 1));
+		v > 0.85 ? mix(11.4, 9, (v - 0.85) / 0.15) : mix(14.6, 11.4, v / 0.85);
+	const hem = (u: number) => -33 - 7 * (1 - Math.abs(2 * u - 1));
 	// Tucked under the belt, then flaring clear of the thighs.
 	const depth = (u: number, v: number) =>
 		(v > 0.86 ? mix(1.5, -0.9, (v - 0.86) / 0.14) : mix(5.6, 1.5, v / 0.86)) -
@@ -1358,24 +1513,53 @@ export function sash(): Sculpt {
 				[1 - u, 0.97]
 			].map(([p, q]): Mark => [p, q, r])
 		);
-	rim(0.7, APRON_EDGE, 0, 0, 0.85);
-	rim(0.9, BRASS_LIT, 0.085, 0.07, 0.42);
+	rim(0.7, APRON_EDGE, 0, 0, 1.1);
+	rim(0.9, BRASS_LIT, 0.085, 0.07, 0.48);
 	rim(0.8, BRASS, 0.155, 0.135, 0.22);
 	for (const s of sides) {
-		for (const y of [-2, -9, -16, -23]) stud(b, on(1.1)(s * (half((y + 33) / 36) - 0.9), y), 0.7);
-		blossom(b, (u, v) => on(1.1)(s * 5.6 + u, -2.4 + v), 2);
+		for (const y of [-2, -9, -16, -23, -30])
+			stud(b, on(1.3)(s * (half((y + 33) / 36) - 0.9), y), 0.9);
+		for (const u of [0.16, 0.32]) stud(b, raised(1.3)(0.5 + s * u, 0.035), 0.9);
+		blossom(b, (u, v) => on(1.1)(s * 5.6 + u, -2 + v), 2);
 	}
-	stud(b, on(1.3)(0, -34.6), 1.1, RUBY);
-	// Pocket flap and its seam.
-	draw(b, on(1.1), LEATHER_LIT, [
-		[-8.6, -5.8, 0.6],
-		[-4.3, -7.2, 0.85],
-		[0, -8, 0.95],
-		[4.3, -7.2, 0.85],
-		[8.6, -5.8, 0.6]
-	]);
-	emblem(b, (u, v) => on(1)(u, v - 19), 7.8);
-	palmette(b, (u, v) => on(0.9)(u, v - 29.8), 2.4, BRASS);
+	stud(b, on(1.3)(0, -37.4), 1.2, RUBY);
+	// A broad patch pocket with a turned lip, stitching and corner rivets.
+	sheet(
+		b,
+		LEATHER,
+		4,
+		9,
+		(u, v) => on(1.1)(mix(-10, 10, u), mix(-11.5, -5, v) - 1.2 * Math.sin(u * Math.PI) * (1 - v)),
+		[0, 0, 0.9]
+	);
+	const lip = [-10, -5, 0, 5, 10];
+	cord(
+		b,
+		LEATHER_LIT,
+		lip.map((x) => on(1.9)(x, -5)),
+		0.75
+	);
+	cord(
+		b,
+		STITCH,
+		lip.map((x) => on(1.9)(x * 0.9, -6.7)),
+		0.22,
+		3
+	);
+	cord(b, APRON_EDGE, [on(1.8)(0, -5), on(1.8)(0, -12.4)], 0.45, 4);
+	for (const s of sides) stud(b, on(2)(s * 8.8, -6.4), 0.75);
+	// One bold gilt palmette, large enough to read across the arena.
+	const tree: Place = (u, v) => on(1.2)(u, v - 24);
+	palmette(b, tree, 8.6);
+	for (const k of sides) {
+		draw(b, tree, BRASS, [
+			[k * 1, -5.5, 0.4],
+			[k * 4.5, -7.6, 0.9],
+			[k * 7.8, -5.4, 0.2]
+		]);
+		stud(b, tree(k * 5.2, 9), 0.85);
+	}
+	stud(b, tree(0, -3), 1.3, RUBY);
 	return b;
 }
 
@@ -1536,54 +1720,52 @@ export function back(): Sculpt {
 export function upperArm(): Sculpt {
 	const b = new Sculpt();
 	// Biceps, three-headed triceps and the grooves that part them.
-	carve(
-		b,
-		SKIN,
-		[
-			[-39.5, 3.6, 3.8, 0, 0.8],
-			[-36, 6.9, 7.1, 0, 0.88],
-			[-31, 7.3, 7.7],
-			[-24, 8.5, 9.2],
-			[-16, 9, 9.6],
-			[-8, 9.2, 9.6, 0, 0.88],
-			[1, 8, 8, 0, 0.8]
-		],
-		18,
-		20,
-		(a, y) =>
-			2.4 * bump(a, y, 0, -23, 0.9, 7) +
-			1.9 * bump(a, y, Math.PI, -18, 0.7, 9) +
-			1.2 * both(a, y, 2.25, -22, 0.45, 6) -
-			0.9 * both(a, y, 1.4, -24, 0.3, 9) +
-			0.9 * both(a, y, 1.57, -13, 0.6, 4) -
-			0.5 * bump(a, y, 0, -33, 0.3, 4),
-		0.085
-	);
+	const muscle: Station[] = [
+		[-39.5, 3.8, 4, 0, 0.8],
+		[-36, 7.3, 7.5, 0, 0.88],
+		[-31, 7.9, 8.3],
+		[-24, 9.4, 10.2],
+		[-16, 9.8, 10.4],
+		[-8, 10, 10.4, 0, 0.88],
+		[1, 8.6, 8.6, 0, 0.8]
+	];
+	const swell: Carving = (a, y) =>
+		2.8 * bump(a, y, 0, -23, 0.85, 6.5) +
+		2.1 * bump(a, y, Math.PI, -19, 0.7, 8) +
+		1.4 * both(a, y, 2.25, -22, 0.42, 6) -
+		1.2 * both(a, y, 1.4, -24, 0.28, 9) +
+		1 * both(a, y, 1.57, -13, 0.6, 4) -
+		0.8 * bump(a, y, 0, -32.5, 0.3, 4);
+	carve(b, SKIN, muscle, 20, 24, swell, 0.09);
+	const skin = (a: number, y: number, lift = 0) => around(muscle, a, y, swell(a, y) + lift);
 	b.sweep(
 		'#8f4230',
-		[
-			[1.5, -36, 6.8, 0.12],
-			[3, -30, 8.1, 0.36],
-			[1.6, -25, 11.2, 0.34],
-			[3.4, -20, 10.9, 0.3],
-			[2.6, -17, 10.5, 0.12]
-		],
+		(
+			[
+				[0.22, -36, 0.12],
+				[0.36, -30, 0.36],
+				[0.14, -25, 0.34],
+				[0.31, -20, 0.3],
+				[0.24, -17, 0.12]
+			] as const
+		).map(([a, y, r]): Knot => [...skin(a, y, -0.05), r]),
 		4
 	);
 	// Spark burns.
-	for (const [x, y, z] of [
-		[-6, -24, 7.8],
-		[5.4, -28, 7.2],
-		[-4.5, -30, 6.6]
+	for (const [a, y] of [
+		[-0.65, -24],
+		[0.64, -28],
+		[-0.6, -30]
 	])
-		b.oval(SKIN_DEEP, [x, y, z], 0.65, 0.5, 0.45, 0, 5);
+		b.oval(SKIN_DEEP, skin(a, y, -0.15), 0.65, 0.5, 0.45, 0, 5);
+	// Shirt sleeve over a heavy shoulder, shoved up into a thick double roll.
 	const sleeve: Station[] = [
-		[-15.5, 10, 10.6, 0, 0.7],
-		[-11, 10.6, 11.5, 0, 0.95],
-		[-6, 10.6, 11.3, 0, 0.9],
-		[0, 11.5, 11.8, 0, 1.08],
-		[5, 10, 10.2],
-		[9.5, 3, 3]
+		[-15.5, 10.6, 11.3, 0, 0.7],
+		[-11, 11.3, 12.2, 0, 0.95],
+		[-6, 11.2, 11.9, 0, 0.9],
+		[0, 12.5, 12.7, 0, 1.08],
+		[5, 11, 11.1],
+		[9.5, 3.2, 3.2]
 	];
 	carve(
 		b,
@@ -1592,71 +1774,70 @@ export function upperArm(): Sculpt {
 		14,
 		24,
 		(a, y) =>
-			0.85 * Math.sin(a * 4 + y * 0.5) * Math.exp(-(((y + 7) / 7) ** 2)) +
-			0.8 * both(a, y, 1.57, -1, 0.8, 6),
-		0.14
+			1.15 * Math.sin(a * 4 + y * 0.5) * Math.exp(-(((y + 7) / 7) ** 2)) +
+			0.9 * both(a, y, 1.57, -1, 0.8, 6),
+		0.15
 	);
-	coil(b, SHIRT_LIT, -13.8, 10, 10.8, 1.8, 18, 7, 0, 0.7);
-	coil(b, SHIRT_DEEP, -16.4, 9.4, 10.5, 1.3, 18, 6, 0, -0.8);
-	coil(b, BRASS, -10.8, 10.5, 11.1, 0.35, 18, 3);
+	coil(b, SHIRT_LIT, -13.1, 10.6, 11.6, 2.3, 18, 7, 0, 1);
+	coil(b, SHIRT_DEEP, -16.6, 10, 11.1, 1.8, 18, 6, 0, -1.1);
+	coil(b, SHIRT, -9.6, 10.8, 11.7, 1.2, 18, 5, 0, 0.9);
 	return b;
 }
 
 export function forearm(): Sculpt {
 	const b = new Sculpt();
 	// Swelling below the elbow, then drawn in hard to a sinewy wrist.
-	carve(
-		b,
-		SKIN,
-		[
-			[-37, 4.8, 4.2, 0, 0.85],
-			[-30, 5.4, 4.9],
-			[-22, 6.8, 6.4],
-			[-14, 8.3, 8.1],
-			[-7, 8.9, 8.9, 0, 1.04],
-			[0, 7.6, 7.9, 0, 0.9],
-			[5, 3.6, 3.8, 0, 0.75]
-		],
-		18,
-		20,
-		(a, y) =>
-			1.9 * both(a, y, 1.15, -7, 0.65, 7.5) +
-			1.3 * bump(a, y, Math.PI, -11, 0.7, 8) -
-			0.8 * bump(a, y, 0, -13, 0.25, 10) -
-			0.7 * both(a, y, 2.25, -14, 0.25, 9) +
-			0.9 * bump(a, y, Math.PI, 1, 0.35, 3),
-		0.09
-	);
+	const muscle: Station[] = [
+		[-37, 5, 4.4, 0, 0.85],
+		[-30, 5.7, 5.2],
+		[-22, 7.4, 7],
+		[-14, 9.2, 8.9],
+		[-7, 9.8, 9.7, 0, 1.04],
+		[0, 8.2, 8.5, 0, 0.9],
+		[5, 3.8, 4, 0, 0.75]
+	];
+	const swell: Carving = (a, y) =>
+		2.2 * both(a, y, 1.15, -7, 0.62, 7.5) +
+		1.5 * bump(a, y, Math.PI, -11, 0.7, 8) -
+		1.1 * bump(a, y, 0, -13, 0.25, 10) -
+		0.9 * both(a, y, 2.25, -14, 0.25, 9) +
+		0.9 * bump(a, y, Math.PI, 1, 0.35, 3);
+	carve(b, SKIN, muscle, 20, 24, swell, 0.095);
+	const skin = (a: number, y: number, lift = 0) => around(muscle, a, y, swell(a, y) + lift);
 	b.sweep(
 		'#8f4230',
-		[
-			[-4.5, -20, 6.4, 0.06],
-			[-3.6, -11, 8.6, 0.17],
-			[-6, -6, 8.4, 0.16],
-			[-5.4, -1, 6.6, 0.1]
-		],
+		(
+			[
+				[-0.61, -20, 0.06],
+				[-0.4, -11, 0.18],
+				[-0.62, -6, 0.17],
+				[-0.69, -1, 0.1]
+			] as const
+		).map(([a, y, r]): Knot => [...skin(a, y), r]),
 		4
 	);
 	// A healed burn across the outer forearm.
 	b.sweep(
 		SCAR,
-		[
-			[4.9, -15, 6.5, 0.1],
-			[7.2, -10.5, 7.2, 0.55],
-			[8.4, -7, 6.4, 0.1]
-		],
+		(
+			[
+				[0.65, -15, 0.1],
+				[0.79, -10.5, 0.55],
+				[0.92, -7, 0.1]
+			] as const
+		).map(([a, y, r]): Knot => [...skin(a, y, -0.1), r]),
 		4
 	);
-	// Gauntlet cuff, snug at the wrist with a modest flare.
+	// Deep gauntlet, snug at the wrist and flaring into a heavy turned rim.
 	const cuff: Station[] = [
-		[-37, 6.6, 6, 0, 0.7],
-		[-32, 6.8, 6.3],
-		[-27, 7.8, 7.4],
-		[-20.5, 9.4, 9.1, 0, 1.1]
+		[-37, 6.9, 6.3, 0, 0.7],
+		[-32, 7.1, 6.6],
+		[-27, 8.3, 7.9],
+		[-20.5, 10.7, 10.4, 0, 1.1]
 	];
 	form(b, LEATHER, cuff, 18);
-	coil(b, LEATHER_LIT, -20.5, 9.3, 9, 0.9, 18, 6);
-	coil(b, STITCH, -22.6, 8.9, 8.6, 0.2, 18, 3);
+	coil(b, LEATHER_LIT, -20.5, 10.6, 10.3, 1.4, 18, 6);
+	coil(b, STITCH, -23, 9.8, 9.5, 0.25, 18, 3);
 	const [w, d] = section(cuff, -32.5);
 	hoop(b, -32.5, w + 0.8, d + 0.8, 2.4, LEATHER_DEEP, 0, 18);
 	frame(b, (u, v) => around(cuff, -1.05 + u / 8, -32.5 + v, 1.4), 1.3, 1.4, 0.4);
@@ -1828,29 +2009,34 @@ export function hand(): Sculpt {
 
 // ---------------------------------------------------------------- legs
 
+/** A gathered fold: a full round ridge parted from the next by a tight crease. */
+const pleat = (x: number) => 1.6 * Math.abs(Math.sin(x / 2)) - 1;
+
 export function thigh(): Sculpt {
 	const b = new Sculpt();
-	// Full Persian trousers: spiralling drape, gathered into tight pleats above
-	// the knee. The folds are part of the cloth, so nothing can cut through it.
+	// Full Persian shalvar: close at the hip, billowing low over the knee, with
+	// spiralling drape, sagging swags and tight gathers. The folds are part of
+	// the cloth, so nothing can cut through it.
 	carve(
 		b,
 		PANTS,
 		[
-			[-50, 4.5, 4.5, 0, 0.6],
-			[-46, 8.4, 8.8, 0, 0.72],
-			[-41, 11.6, 12.1, 0, 1.05],
-			[-34, 11.5, 12, 0, 1],
-			[-24, 10.9, 11.6],
-			[-14, 11.8, 12.4],
-			[-5, 11.9, 12.2],
-			[2, 10.4, 10.8, 0, 0.9],
+			[-51, 6, 6.2, 0, 0.6],
+			[-47, 11, 11.6, 0, 0.72],
+			[-42, 13.8, 14.7, -0.3, 1.04],
+			[-35, 14.4, 15.1, -0.4, 1.08],
+			[-26, 12.5, 13.3, 0, 0.9],
+			[-16, 12.4, 13, 0, 1],
+			[-5, 12.2, 12.5],
+			[2, 10.6, 11, 0, 0.9],
 			[8, 6, 6, 0, 0.75]
 		],
-		20,
-		30,
+		24,
+		36,
 		(a, y) =>
-			1.15 * Math.sin(a * 7 + 1.6 * Math.sin(y * 0.14)) * Math.exp(-(((y + 40) / 8.5) ** 2)) +
-			0.95 * Math.sin(a * 3 + y * 0.22) * Math.exp(-(((y + 19) / 15) ** 2)),
+			1.5 * pleat(a * 7 + 1.6 * Math.sin(y * 0.14)) * Math.exp(-(((y + 42) / 7.5) ** 2)) +
+			1.3 * pleat(a * 3 + y * 0.22) * Math.exp(-(((y + 21) / 14) ** 2)) +
+			0.9 * Math.sin(y * 0.62 + 1.7 * Math.sin(a * 2)) * Math.exp(-(((y + 31) / 9) ** 2)),
 		0.2
 	);
 	return b;
@@ -1862,26 +2048,30 @@ export function shin(): Sculpt {
 		b,
 		PANTS,
 		[
-			[-17, 7.6, 8, -0.5, 0.65],
-			[-12.5, 10.2, 10.8, -0.5, 0.95],
-			[-7, 11, 11.5, 0, 1.08],
-			[-1, 9.6, 10, 0, 0.9],
-			[5, 6.4, 6.4, 0, 0.7]
+			[-16.5, 7.6, 8, -0.5, 0.6],
+			[-13.2, 9.6, 10.2, -0.6, 0.62],
+			// The cloth blouses out and hangs over the turned boot top.
+			[-10.8, 12.9, 13.6, -0.6, 0.85],
+			[-6.5, 14, 14.7, -0.4, 1.12],
+			[-1, 12.4, 13, 0, 0.96],
+			[5, 8.5, 9, 0, 0.72]
 		],
-		10,
-		28,
-		(a, y) => 0.9 * Math.sin(a * 7 + y * 0.22) * Math.exp(-(((y + 8) / 8) ** 2)),
+		14,
+		36,
+		(a, y) =>
+			1.3 * pleat(a * 7 + y * 0.22) * Math.exp(-(((y + 9) / 7) ** 2)) +
+			0.7 * Math.sin(a * 3 - y * 0.55) * Math.exp(-(((y + 3) / 5) ** 2)),
 		0.2
 	);
-	// Tall riding boots shaped to the calf.
+	// Heavy riding boots shaped to the calf.
 	const shaft: Station[] = [
-		[-49, 5.7, 6.3, 0, 0.65],
-		[-44, 5.8, 6.4],
-		[-39, 6.2, 7, 0, 0.82],
-		[-32, 7.4, 8.3, -0.5],
-		[-24, 8.8, 9.9, -1.2, 1.12],
-		[-18, 8.8, 9.7, -1],
-		[-13, 8.6, 9.2, -0.6, 0.75]
+		[-49, 6.6, 7.2, 0, 0.65],
+		[-44, 6.5, 7.2],
+		[-39, 6.9, 7.8, 0, 0.82],
+		[-32, 8, 9, -0.5],
+		[-24, 9.3, 10.4, -1.1, 1.12],
+		[-18, 9.2, 10.1, -0.9],
+		[-13, 8.8, 9.4, -0.6, 0.75]
 	];
 	form(b, LEATHER, shaft, 18);
 	const cuff: Station[] = [

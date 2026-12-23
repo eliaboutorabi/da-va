@@ -1,4 +1,5 @@
 import { weapon } from './armory';
+import { drapeSkirt } from './skirt';
 import { stature } from './stature';
 import { mythicRig } from './mythic';
 import { expression } from './expression';
@@ -167,11 +168,14 @@ function grip(weapon: Mesh) {
 	const rotation = new Quaternion();
 	const lastTangent = new Vector3(),
 		lastArm = new Vector3();
-	return (hand: Mesh, angle: number, dt: number) => {
+	return (hand: Mesh, angle: number, dt: number, swing = 0) => {
 		shaft.set(-Math.sin(angle), Math.cos(angle), 0);
 		forearm.set(0, -1, 0).applyQuaternion(hand.quaternion);
+		// A diagonal grip lets the haft run across the palm while keeping
+		// the wrist within its original limit.
 		const cosine = shaft.dot(forearm);
-		const tilt = Math.max(-0.48, Math.min(0.48, cosine));
+		const limit = 0.48 + 0.19 * swing;
+		const tilt = Math.max(-limit, Math.min(limit, cosine));
 		tangent.copy(shaft).addScaledVector(forearm, -cosine);
 		if (tangent.lengthSq() < 0.001) tangent.set(0, 0, 1);
 		tangent.normalize();
@@ -188,10 +192,13 @@ function grip(weapon: Mesh) {
 		}
 		lastArm.copy(forearm);
 		lastTangent.copy(tangent);
+		const wristTilt = Math.max(-0.48, Math.min(0.48, tilt));
+		x.copy(tangent)
+			.multiplyScalar(-Math.sqrt(1 - wristTilt * wristTilt))
+			.addScaledVector(forearm, -wristTilt);
 		tangent.multiplyScalar(Math.sqrt(1 - tilt * tilt)).addScaledVector(forearm, tilt);
 		weapon.rotation.set(0, 0, angle);
 		weapon.quaternion.premultiply(rotation.setFromUnitVectors(shaft, tangent));
-		x.copy(tangent).negate();
 		z.crossVectors(forearm, x).normalize();
 		y.crossVectors(z, x);
 		hand.quaternion.setFromRotationMatrix(basis.makeBasis(x, y, z));
@@ -356,7 +363,7 @@ export function createFighter(id: FighterId) {
 	const stance = stances[id];
 	const scale = stature(id);
 	const root = new Group();
-	const material = fighterMaterial();
+	const material = fighterMaterial(id);
 	const expressionRig = expression(id);
 	const body = new Group();
 	root.add(body);
@@ -393,6 +400,7 @@ export function createFighter(id: FighterId) {
 	const torso = part(art.torso(id), 'torso'),
 		head = part(art.head(id), 'head'),
 		sash = part(art.sash(id), 'sash');
+	const gown = princess ? drapeSkirt(sash) : null;
 	const plumage = mythicRig(id, part, torso);
 	const torsoWidth = warrior || king || hero || scholar ? 1.077 : 1;
 	torso.scale.set(build * torsoWidth, 1, build * torsoWidth);
@@ -444,6 +452,11 @@ export function createFighter(id: FighterId) {
 	body.add(blade);
 	parts.push(blade);
 	const hold = grip(blade);
+	const [edge, length] = blade.userData.tip as number[];
+	const tipAngle = Math.atan2(length, edge);
+	const tipRadius = Math.hypot(edge, length);
+	const club = hero || div || smith;
+	const thrust = warrior || scholar || sovereign;
 	const restingWrist = new Quaternion();
 	const hair = gear.hair ? part(gear.hair, 'hair') : null;
 	const train =
@@ -552,7 +565,11 @@ export function createFighter(id: FighterId) {
 				: 0);
 		const draw = armed ? envelope(p, 0, beat * 0.54, lastImpact + 0.19, 1) : 0;
 		const cut = armed ? strike : 0;
-		const arcCut = armed ? ease((p - beat + 0.125) / 0.34) : 0;
+		// Sweep the contact point from shoulder to ribs during the active
+		// ticks. The handle reaches the strike plane a little before the tip.
+		const swing = armed ? envelope(p, beat * 0.16, beat, lastImpact + 0.025, 0.88) : 0;
+		const withdraw = armed ? ease(((p - lastImpact) * duration + 1) / 8) : 0;
+		const arcCut = armed ? ease(((p - beat) * duration + 2) / (weapons[id].active + 3)) : 0;
 		blade.visible = smith || draw > 0.02;
 		if (prop) prop.visible = !blade.visible;
 		if (bard && back) back.visible = !blade.visible;
@@ -838,7 +855,7 @@ export function createFighter(id: FighterId) {
 		body.visible = !(mirage && p * duration >= 7 && p * duration < 9);
 		body.position.set(
 			(hipY - 14) * fall + reachStep,
-			(king ? 26 : scholar ? 23 : warrior ? 21 : div ? 32 : 24) * fall +
+			(king ? 26 : scholar ? 23 : warrior ? 21 : div ? 32 : princess ? 31 : 24) * fall +
 				(airborne || recovering ? 10 : 29) * Math.sin(fall * Math.PI),
 			0
 		);
@@ -920,16 +937,18 @@ export function createFighter(id: FighterId) {
 				hair.rotateX((0.05 * breathCycle + 0.24 * dash + 0.15 * strike) * (1 - fall));
 			}
 		}
-		sash.position
-			.set(0, 4, 15 * build)
-			.applyQuaternion(torso.quaternion)
-			.add(torso.position);
-		sash.rotation.set(
-			0.05 + 0.36 * Math.abs(step) + 0.12 * lead + 0.12 * Math.sin(t * 3),
-			0.73 - 0.48 * kick,
-			-0.12 - 0.45 * kick,
-			'YXZ'
-		);
+		if (!gown) {
+			sash.position
+				.set(0, 4, 15 * build)
+				.applyQuaternion(torso.quaternion)
+				.add(torso.position);
+			sash.rotation.set(
+				0.05 + 0.36 * Math.abs(step) + 0.12 * lead + 0.12 * Math.sin(t * 3),
+				0.73 - 0.48 * kick,
+				-0.12 - 0.45 * kick,
+				'YXZ'
+			);
+		}
 		if (veil) {
 			veil.position
 				.set(0, warrior ? 9 : 13, -13)
@@ -1324,18 +1343,25 @@ export function createFighter(id: FighterId) {
 			if (armed) {
 				// The elbow leads a descending club stroke. Short blades
 				// cut across the body. Polearms extend from a lower guard.
-				const club = hero || div || smith;
-				const thrust = warrior || scholar || sovereign;
 				if (near) {
-					arm.aim(draw, club ? 17 : 28, hipY + (club ? 89 : thrust ? 28 : 60), 49);
 					arm.aim(
-						cut,
-						(thrust ? 75 : 86) - 15 * inside,
+						draw,
+						mix(club ? 17 : 28, 43, withdraw),
+						hipY + mix(club ? 89 : thrust ? 28 : 60, 30, withdraw),
+						mix(49, 31, withdraw)
+					);
+					// Reserve the opponent’s near-side hurt radius. A longer
+					// blade needs less elbow extension to reach the same target.
+					const reach = (weapons[id].reach * 100 - 28) / scale - reachStep - tipRadius;
+					const wrist = Math.max(66, Math.min(96, reach));
+					arm.aim(
+						swing,
+						wrist + (thrust ? 5 : 3) * arcCut - 13 * inside,
 						hipY +
-							(club ? 64 - 45 * arcCut : thrust ? 29 : 51 - 24 * arcCut) +
+							(club ? 48 - 23 * arcCut : thrust ? 29 : 36 - 14 * arcCut) +
 							targetRise * 0.74 -
 							lowTarget * 14,
-						thrust ? 12 : 49 - 51 * arcCut
+						thrust ? 10 : 16 - 8 * arcCut
 					);
 				} else {
 					arm.aim(draw, 54, hipY + 63, -28);
@@ -1398,6 +1424,7 @@ export function createFighter(id: FighterId) {
 			const extension = near ? Math.max(punch, upper, cast, riposte, forge, cut) : cross;
 			arm.pole.y = overhead + (smith && near ? 0.86 * forge * (1 - arcUp) : 0);
 			arm.pole.z = 0.38 + 0.24 * guard + 0.23 * extension + (queen ? 0.6 : 0.38) * fall;
+			if (armed && near) arm.pole.z = mix(arm.pole.z, 0.93, swing);
 			const sideReach = clamp((arm.start.x - centerX) / 29);
 			const sideBehind = clamp((centerX - arm.start.x) / 22);
 			const sideClearance =
@@ -1458,17 +1485,26 @@ export function createFighter(id: FighterId) {
 				if (grasp && prop?.visible) grasp(hand, haft, armStep);
 			}
 			if (blade.visible && near) {
-				const club = hero || div || smith;
-				const drawAngle = club ? 0.78 : warrior || sovereign || scholar ? -0.58 : 0.29;
-				const contact = (club ? -0.71 : -0.91) - (club ? 1.27 : 0.83) * arcCut;
-				const angle = mix(haft, mix(drawAngle, contact, cut), draw);
+				const drawAngle = mix(club ? 0.78 : thrust ? -0.58 : 0.29, -0.52, withdraw);
+				const height = thrust ? 142 - 18 * arcCut : club ? 153 - 53 * arcCut : 149 - 39 * arcCut;
+				// Kaveh's shorter hammer needs a shallower finish on a crouching opponent.
+				const drop = smith ? 27 - 12 * arcCut : 27;
+				const aim = (height * targetScale) / scale - drop * lowTarget;
+				const contact =
+					Math.asin(Math.max(-0.63, Math.min(0.63, (aim - hand.position.y) / tipRadius))) -
+					tipAngle;
+				const angle = mix(haft, mix(drawAngle, contact, swing), draw);
 				restingWrist.copy(hand.quaternion);
-				hold(hand, angle, armStep);
+				hold(hand, angle, armStep, swing);
 				if (!smith) {
 					hand.quaternion.slerp(restingWrist, 1 - draw);
-					blade.scale.setScalar(0.52 + 0.48 * draw);
+					blade.scale.setScalar(draw);
 				}
 			}
+		}
+		if (gown) {
+			sash.position.copy(torso.position);
+			gown(limbs[0].shin, limbs[1].shin, fall, drag + 0.3 * step);
 		}
 	}
 	pose({

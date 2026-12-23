@@ -22,13 +22,15 @@ type Place = (u: number, v: number) => V3;
 type Sheet = (x: number, v: number) => V3;
 
 // Fur tones sit close together, so the coat reads as one soft mass, not scales.
-const pelage = ['#ded6c8', '#d6cec1', '#e6dfd2', '#cfc7bb', '#e1d8c7'],
+const pelage = ['#e5dbc9', '#dfd4c1', '#e9e0d0', '#dbd0bd', '#e4d9c5'],
 	mane = ['#ece6da', '#e4ddcf', '#dcd5c9', '#efe7d6'],
 	under = '#bbb1a4',
+	// Warmer, paler underfur for the body, so gaps in the coat do not read as holes.
+	fleece = '#d2c7b4',
 	slate = '#484b66',
 	slateDeep = '#181829',
 	slateLit = '#747994',
-	hide = '#b1a7a3',
+	hide = '#c2b2a3',
 	hideDeep = '#6a626a',
 	keratin = '#d6c6a0',
 	umber = '#4b3b31',
@@ -224,6 +226,47 @@ function lock(b: Sculpt, color: string, root: V3, flow: V3, normal: V3, w: numbe
 	);
 }
 
+// The body wears fatter clumps than the face, pinched at the root and curled.
+const bulk = [0.45, 1.08, 1, 0.68, 0.05];
+
+/** Little root-to-tip contrast, so neighbouring clumps melt into one fleece. */
+const wool = (rows: number) => (row: number, a: number) =>
+	0.83 + (0.27 * row) / (rows - 1) + 0.08 * Math.cos(a);
+
+/** A heavy S-curled clump from a root along a flow vector. */
+function tuft(b: Sculpt, color: string, root: V3, flow: V3, normal: V3, w: number, puff: number) {
+	const seed = noise(root[0] * 3.7 + root[1] * 1.9 + root[2] * 5.3),
+		side = new Vector3(...flow).cross(new Vector3(...normal)).normalize(),
+		reach = Math.hypot(...flow);
+	ribbon(
+		b,
+		color,
+		sheaf.map((t, j): Knot => {
+			const out = -0.2 * w * (1 - t) + puff * t * (1.6 - 0.75 * t),
+				sway = reach * (0.17 * (seed < 0.5 ? -1 : 1) * Math.sin(t * 4.7) + 0.3 * (seed - 0.5) * t);
+			return [
+				root[0] + flow[0] * t + normal[0] * out + side.x * sway,
+				root[1] + flow[1] * t + normal[1] * out + side.y * sway,
+				root[2] + flow[2] * t + normal[2] * out + side.z * sway,
+				w * bulk[j]
+			];
+		}),
+		normal,
+		0.7,
+		4,
+		wool(sheaf.length)
+	);
+}
+
+/** A long, thick hank of body fur through a few control points. */
+function hank(b: Sculpt, color: string, knots: Knot[], facing: V3) {
+	const path = curve(
+		knots.map(([x, y, z, r]): Knot => [x, y, z, r * 1.3]),
+		2
+	);
+	ribbon(b, color, path, facing, 0.68, 5, wool(path.length));
+}
+
 interface Comb {
 	/** First and last root height. */
 	from: number;
@@ -260,36 +303,33 @@ function pelt(b: Sculpt, s: Surface, comb: Comb) {
 				girth = Math.max(7, s(Math.PI / 2, y)[0]),
 				swirl = 0.55 * Math.sin(a * 2.3 + y * 0.12 + seed) + 0.5 * (g - 0.5),
 				flick = k > 0.66 ? 0.9 * puff : 0,
-				r = w * (0.8 + 0.45 * g);
+				// Whole hanks wave the same way.
+				wave = swirl < 0 ? -0.17 : 0.17,
+				r = w * (0.82 + 0.4 * g);
 			ribbon(
 				b,
 				pick(tones, id + 0.25),
 				sheaf.map((t, j) => {
-					const sway = (drop / girth) * t * (0.62 * swirl * t + 0.13 * Math.sin(t * 5.5 + h * 6));
+					const sway = (drop / girth) * (0.5 * swirl * t * t + wave * Math.sin(t * 4.7));
 					return knot(
 						s(
 							a + sway,
 							y - drop * t,
-							-0.25 * w * (1 - t) + puff * t * (1.5 - 0.75 * t) + flick * t ** 3
+							-0.2 * w * (1 - t) + puff * t * (1.5 - 0.75 * t) + flick * t ** 3
 						),
-						r * fullness[j]
+						r * bulk[j]
 					);
 				}),
 				[Math.sin(a), 0.15, Math.cos(a)],
-				0.55,
-				3,
-				silk(sheaf.length)
+				0.7,
+				4,
+				wool(sheaf.length)
 			);
 		}
 }
 
 // Ornament -------------------------------------------------------------------
 
-/** A flat patch of a curved surface, for embroidery. */
-const patch = (s: Surface, a: number, y: number, lift: number): Place => {
-	const girth = Math.max(4, s(Math.PI / 2, y)[0]);
-	return (u, v) => s(a + u / girth, y + v, lift);
-};
 function draw(b: Sculpt, color: string, place: Place, path: Mark[], n = 4) {
 	b.sweep(
 		color,
@@ -433,15 +473,15 @@ function tassel(b: Sculpt, [x, y, z]: V3, len: number, i: number, r = 0.75) {
 }
 
 /** One forged chain link; neighbours alternate edge and face. */
-function link(b: Sculpt, [x, y, z]: V3, dir: V3, edge: boolean) {
+function link(b: Sculpt, [x, y, z]: V3, dir: V3, edge: boolean, size = 1.25) {
 	const e = new Vector3(...dir).normalize(),
 		f = new Vector3(0, 0, 1).cross(e).normalize();
 	if (edge) f.cross(e).normalize();
 	const path: Knot[] = [];
 	for (let i = 0; i <= 7; i++) {
-		const c = 2.6 * Math.cos((i * 2 * Math.PI) / 7),
-			q = 1.55 * Math.sin((i * 2 * Math.PI) / 7);
-		path.push([x + e.x * c + f.x * q, y + e.y * c + f.y * q, z + e.z * c + f.z * q, 0.66]);
+		const c = 2.6 * size * Math.cos((i * 2 * Math.PI) / 7),
+			q = 1.55 * size * Math.sin((i * 2 * Math.PI) / 7);
+		path.push([x + e.x * c + f.x * q, y + e.y * c + f.y * q, z + e.z * c + f.z * q, 0.66 * size]);
 	}
 	b.sweep(edge ? iron : ironLit, path, 5);
 }
@@ -1104,21 +1144,36 @@ function brawn(a: number, y: number) {
 		ripple = 0.5 + 0.5 * Math.cos(((y - 24) * 2 * Math.PI) / 6.4);
 	return (
 		// Pectoral slabs with a crisp lower edge.
-		4.6 * hump(m, 0.5, 0.4) * hump(y, 44, 7) -
-		1.7 * hump(y, 34.6, 2.4) * hump(m, 0.48, 0.42) -
-		1.3 * hump(m, 0, 0.11) * hump(y, 33, 17) +
+		5.4 * hump(m, 0.5, 0.4) * hump(y, 44, 7) -
+		2.3 * hump(y, 34.6, 2.4) * hump(m, 0.48, 0.42) -
+		1.7 * hump(m, 0, 0.11) * hump(y, 33, 17) +
 		// Eight-part abdomen, serratus and flaring lats.
-		2 * belly * hump(m, 0.23, 0.14) * (ripple - 0.25) +
+		2.5 * belly * hump(m, 0.23, 0.14) * (ripple - 0.25) +
 		1.5 * hump(m, 0.92, 0.22) * hump(y, 29, 8) * Math.cos((y - 9 * m) * 1.05) +
 		3.6 * hump(m, 1.72, 0.34) * hump(y, 38, 11) +
 		2.5 * hump(m, 2.1, 0.8) * hump(y, 60, 7)
 	);
 }
 
+/** Baked cavity shade, so the muscle still reads from the fighting camera. */
+function sinew(a: number, y: number) {
+	const m = Math.abs(Math.atan2(Math.sin(a), Math.cos(a)));
+	const belly = clamp((y - 17) / 3, 0, 1) * clamp((34 - y) / 3, 0, 1),
+		furrow = (0.5 - 0.5 * Math.cos(((y - 24) * 2 * Math.PI) / 6.4)) ** 3;
+	return (
+		0.09 * hump(m, 0.45, 0.25) * hump(y, 45, 4) -
+		// Shadow under each pectoral, down the midline and between the abdominals.
+		0.22 * hump(y, 35.2 + 4 * (m - 0.45) ** 2, 1.9) * hump(m, 0.5, 0.45) -
+		0.15 * hump(m, 0, 0.075) * hump(y, 36, 15) -
+		belly * (0.17 * furrow * hump(m, 0.22, 0.2) + 0.12 * hump(m, 0.47, 0.085))
+	);
+}
+
+// Widened to drape outside the breeches; depth stays clear of the rear panel.
 const hips: Station[] = [
-	[-14, 22.6, 18.2],
-	[-6, 20.8, 16.2],
-	[4, 17.4, 13.6]
+	[-14, 24.6, 18.2],
+	[-6, 22.8, 16.2],
+	[4, 18, 13.6]
 ];
 
 /** Sunburst belt boss: a shamseh ringed by beads. */
@@ -1146,9 +1201,9 @@ function shamseh(b: Sculpt, [x, y, z]: V3, r: number) {
 	b.oval(turquoise, place(0, 0), r * 0.27, r * 0.27, r * 0.2, 0, 10);
 }
 
-/** The bare, sculpted chest, its old wounds and a king's chain. */
+/** The bare, sculpted chest and its old wounds. */
 function anatomy(b: Sculpt, t: Surface) {
-	const rows = 40;
+	const rows = 46;
 	b.strip(hide, rows, 48, (row, a, p) => {
 		const y = -10 + (83 * row) / (rows - 1),
 			// Crowd the columns towards the front, where the muscle is.
@@ -1157,7 +1212,7 @@ function anatomy(b: Sculpt, t: Surface) {
 		while (i < trunk.length - 1 && trunk[i][0] < y) i++;
 		const light = mix(trunk[i - 1][4] ?? 1, trunk[i][4] ?? 1, station(trunk, y)[3]);
 		p.set(...t(q, y));
-		return light * clamp(0.94 + 0.065 * brawn(q, y), 0.68, 1.14);
+		return light * clamp(0.94 + 0.05 * brawn(q, y) + sinew(q, y), 0.6, 1.16);
 	});
 	// Three raked cuts over the ribs.
 	for (let i = 0; i < 3; i++)
@@ -1170,18 +1225,6 @@ function anatomy(b: Sculpt, t: Surface) {
 			],
 			4
 		);
-	// Beaded gold chain slung across the breast, below the beard.
-	const chain: Knot[] = [];
-	for (let i = 0; i <= 18; i++) {
-		const u = i / 9 - 1;
-		chain.push(knot(t(u * 1.2, 34.5 + 19 * u * u, 1), i % 2 ? 1.15 : 0.55));
-	}
-	b.sweep(gilt, chain, 6);
-	const [x, y, z] = t(0, 32, 2);
-	const place: Place = (u, v) => [x + u, y + v, z + 1.1];
-	b.oval(gilt, [x, y, z], 5, 5, 1.5, 0, 14);
-	rosette(b, place, 4.2, 8, giltLit, turquoise);
-	b.oval(turquoise, [x, y - 6.8, z - 0.2], 1.5, 2.4, 1.1, 0, 8);
 }
 
 export function torso(): Sculpt {
@@ -1192,47 +1235,47 @@ export function torso(): Sculpt {
 	// Shoulder mantle: heavy traps, then long hanks pouring over the deltoids.
 	for (const s of sides) {
 		b.sweep(
-			under,
+			fleece,
 			[
-				[s * 3, 72, -5, 6],
-				[s * 13, 66, -4, 8.6],
-				[s * 23, 58.5, -3, 9],
-				[s * 31, 51.5, -2.5, 5]
+				[s * 3, 72, -5, 6.4],
+				[s * 13, 66.5, -4, 10],
+				[s * 23.5, 59, -3, 10.8],
+				[s * 32.5, 51.5, -2.5, 6]
 			],
 			10
 		);
 		for (let i = 0; i < 4; i++)
-			for (let j = 0; j < 9; j++) {
+			for (let j = 0; j < 8; j++) {
 				const id = 700 + i * 20 + j + (s > 0 ? 200 : 0),
 					h = noise(id),
 					g = noise(id + 0.4),
 					u = (i + 0.8 * h) / 3.8,
-					q = -2.1 + 0.52 * (j + 0.6 * (i % 2) + 0.5 * (g - 0.5)),
-					r = 7 + 2 * Math.sin(Math.PI * Math.min(1, u)),
-					len = 10 + 9 * g * g + 3 * h,
+					q = -2.1 + 0.6 * (j + 0.5 * (i % 2) + 0.5 * (g - 0.5)),
+					r = 8 + 2.6 * Math.sin(Math.PI * Math.min(1, u)),
+					len = 11 + 7 * g * g + 3 * h,
 					fall = 0.12 + 0.55 * Math.abs(Math.sin(q));
 				const c = Math.cos(q),
 					f = Math.sin(q);
 				const normal: V3 = [s * 0.57 * c, 0.82 * c, f];
-				lock(
+				tuft(
 					b,
 					pick(i % 2 ? pelage : mane, id + 0.3),
 					[
-						s * (5 + 24 * u) + normal[0] * r,
+						s * (5 + 25 * u) + normal[0] * r,
 						70.5 - 17 * u + normal[1] * r,
 						-4 + 2 * u + normal[2] * r
 					],
 					[s * 0.62 * len, -(0.4 + fall) * len, 0.16 * f * len],
 					normal,
-					2.8,
-					2.6
+					3.8,
+					2.8
 				);
 			}
 		// Epaulette of the longest guard hairs, lifting at the tips.
 		for (let i = 0; i < 8; i++) {
 			const h = noise(i + 960 + s),
 				z = -13 + i * 3.1;
-			tress(
+			hank(
 				b,
 				pick(mane, i + 980),
 				[
@@ -1244,17 +1287,46 @@ export function torso(): Sculpt {
 				[s * 0.6, 0.8, 0.1]
 			);
 		}
+		// Flanks and lats.
 		pelt(b, t, {
-			from: 47,
-			to: 22,
+			from: 48,
+			to: 24,
 			rows: 4,
-			count: 5,
-			len: 13,
-			w: 2.5,
-			puff: 2,
-			arc: 0.62,
-			centre: s * 1.75,
+			count: 4,
+			len: 14,
+			w: 3.5,
+			puff: 2.4,
+			arc: 0.56,
+			centre: s * 1.68,
+			floor: 17,
 			seed: 1000 + s * 100
+		});
+		// Shorter fur creeps in over the outer pectoral and the side of the waist,
+		// so the bare chest reads as hide in a pelt rather than a fitted shirt.
+		pelt(b, t, {
+			from: 52,
+			to: 39,
+			rows: 3,
+			count: 3,
+			len: 11,
+			w: 2.7,
+			puff: 1.5,
+			arc: 0.25,
+			centre: s * 0.98,
+			seed: 1150 + s * 20
+		});
+		pelt(b, t, {
+			from: 29,
+			to: 24,
+			rows: 2,
+			count: 3,
+			len: 9,
+			w: 2.3,
+			puff: 1.3,
+			arc: 0.27,
+			centre: s * 0.98,
+			floor: 17,
+			seed: 1220 + s * 20
 		});
 	}
 	// Collar mane, leaving the pectorals bare beneath the beard.
@@ -1262,10 +1334,10 @@ export function torso(): Sculpt {
 		from: 66,
 		to: 55,
 		rows: 3,
-		count: 10,
-		len: 11,
-		w: 2.4,
-		puff: 2.6,
+		count: 9,
+		len: 13,
+		w: 3.3,
+		puff: 2.8,
 		arc: 1.15,
 		tones: mane,
 		seed: 1300
@@ -1354,24 +1426,24 @@ export function torso(): Sculpt {
 export function back(): Sculpt {
 	const b = new Sculpt();
 	const mound: Station[] = [
-		[16, 16, 10, -4, 0.65],
-		[30, 25, 15, -6.5, 0.82],
-		[42, 31, 17.6, -7.5, 0.95],
-		[52, 31, 17.8, -8.2],
-		[60, 25.5, 16, -8.6],
-		[68, 17, 13, -8.6],
-		[76, 9, 8, -8.6, 0.85]
+		[16, 16.5, 10.4, -4, 0.65],
+		[30, 26.5, 15.6, -6.5, 0.82],
+		[42, 33, 18.4, -7.5, 0.95],
+		[52, 33.5, 18.8, -8.2],
+		[60, 28, 17, -8.6],
+		[68, 18.5, 13.6, -8.6],
+		[76, 9.5, 8.4, -8.6, 0.85]
 	];
 	const s = surface(mound);
-	body(b, under, mound, s, 18);
+	body(b, fleece, mound, s, 18);
 	pelt(b, s, {
 		from: 77,
 		to: 34,
 		rows: 6,
-		count: 13,
-		len: 20,
-		w: 3.3,
-		puff: 3.2,
+		count: 12,
+		len: 21,
+		w: 4.4,
+		puff: 3.6,
 		arc: 1.95,
 		centre: Math.PI,
 		tones: [...mane, pelage[1]],
@@ -1385,7 +1457,7 @@ export function back(): Sculpt {
 			y = 42 - 8 * h,
 			end = 8 + 17 * u * u + 8 * noise(i + 1620),
 			wave = 0.14 * Math.sin(i * 1.9);
-		tress(
+		hank(
 			b,
 			pick(mane, i + 1640),
 			[
@@ -1477,24 +1549,17 @@ export function sash(): Sculpt {
 // Arms -----------------------------------------------------------------------
 
 // Upper arm and forearm share one girth at the elbow, so the limb reads whole.
-const armlet: Station[] = [
-	[-28.4, 12, 12.4],
-	[-27, 13, 13.4],
-	[-21.6, 14, 14.6],
-	[-20.2, 13.4, 14]
-];
-
 export function upperArm(): Sculpt {
 	const b = new Sculpt();
 	const arm: Station[] = [
 		[-45, 4, 4, 0, 0.7],
 		[-39, 9.6, 9.8, 0, 0.85],
 		[-32, 9.3, 9.8, 0, 0.9],
-		[-27, 9.6, 10.2, 0, 0.9],
-		[-19, 10.6, 11.4],
-		[-10, 11, 11.4, 0, 0.92],
-		[-1, 13.6, 13.4, 0, 1.05],
-		[6, 12.2, 12],
+		[-27, 10.2, 10.8, 0, 0.9],
+		[-19, 11.8, 12.6],
+		[-10, 12.2, 12.6, 0, 0.92],
+		[-1, 15, 14.8, 0, 1.05],
+		[6, 13, 12.8],
 		[12, 5, 5, 0, 0.9]
 	];
 	// Biceps, triceps and a domed deltoid stay legible beneath the coat.
@@ -1505,17 +1570,18 @@ export function upperArm(): Sculpt {
 			1.8 * hump(y, -15, 9) * Math.max(0, Math.cos(a + 1.5)) +
 			1.8 * hump(y, -1, 7) * Math.max(0, Math.cos(a))
 	);
-	body(b, under, arm, s, 16);
+	body(b, fleece, arm, s, 16);
+	// One unbroken shaggy coat from the shoulder down to the elbow.
 	pelt(b, s, {
 		from: 11,
-		to: -12,
-		rows: 4,
-		count: 12,
-		len: 12,
-		w: 2.6,
+		to: -33,
+		rows: 7,
+		count: 10,
+		len: 13,
+		w: 3.5,
 		puff: 2.3,
 		arc: Math.PI,
-		floor: -20.5,
+		floor: -46,
 		seed: 1700
 	});
 	// Overgrown shoulder hanks widen the silhouette.
@@ -1525,55 +1591,21 @@ export function upperArm(): Sculpt {
 		rows: 2,
 		count: 8,
 		len: 17,
-		w: 2.9,
-		puff: 4.2,
+		w: 3.9,
+		puff: 4.4,
 		arc: 2.4,
 		tones: mane,
 		floor: -20,
 		seed: 1850
 	});
-	pelt(b, s, {
-		from: -30,
-		to: -36,
-		rows: 2,
-		count: 10,
-		len: 10,
-		w: 2.4,
-		puff: 1.8,
-		arc: Math.PI,
-		seed: 1880
-	});
-
-	// Bazuband: the jewelled armlet of a Persian champion.
-	const c = surface(armlet);
-	shell(
-		b,
-		gilt,
-		c,
-		[
-			[-28.4, -1.6, 0.4],
-			[-28.4, 0, 0.7],
-			[-27, 0, 0.9],
-			[-21.6, 0, 1.15],
-			[-20.2, 0, 0.8],
-			[-20.2, -1.6, 0.4]
-		],
-		24
-	);
-	trim(b, giltLit, c, -27, 1.2, 24, 0.55);
-	trim(b, giltLit, c, -21.6, 1.2, 24, 0.55);
-	trim(b, lapis, c, -24.3, 3.2, 24, 0.25);
-	rosette(b, patch(c, 0.15, -24.3, 1.2), 4.4, 8, giltLit, turquoise);
-	for (const a of [-1.5, -0.75, 1.05, 1.8])
-		b.oval(turquoise, c(a, -24.3, 0.6), 1.1, 1.5, 1.1, 0, 6);
 	return b;
 }
 
 const cuff: Station[] = [
-	[-28.6, 11.4, 11.2],
-	[-27, 12.6, 12.4],
-	[-17.4, 13.5, 13.3],
-	[-15.8, 12.4, 12.2]
+	[-30, 12.4, 12.2],
+	[-28, 14, 13.8],
+	[-16.6, 15.2, 15],
+	[-14.6, 13.8, 13.6]
 ];
 
 export function forearm(): Sculpt {
@@ -1583,8 +1615,8 @@ export function forearm(): Sculpt {
 		[-37, 7.2, 6.8, 0, 0.8],
 		[-32, 7.6, 7.4, 0, 0.85],
 		[-26, 8.8, 8.6, 0, 0.7],
-		[-17, 10.6, 10.6, 0, 0.8],
-		[-9, 11.8, 12],
+		[-17, 11.6, 11.6, 0, 0.8],
+		[-9, 13, 13.2],
 		[-1, 9.8, 10.2],
 		[3, 9.2, 9.6, 0, 0.9],
 		[9, 4, 4, 0, 0.8]
@@ -1593,24 +1625,24 @@ export function forearm(): Sculpt {
 		arm,
 		(a, y) => 1.8 * hump(y, -8, 6) * Math.max(0, Math.cos(a - 0.9)) + 0.6 * hump(y, -7, 7)
 	);
-	body(b, under, arm, s, 14);
+	body(b, fleece, arm, s, 14);
 	pelt(b, s, {
 		from: 7,
 		to: -7,
 		rows: 3,
-		count: 12,
-		len: 11,
-		w: 2.5,
-		puff: 2.3,
+		count: 11,
+		len: 12,
+		w: 3.5,
+		puff: 2.6,
 		arc: Math.PI,
-		floor: -16,
+		floor: -14,
 		seed: 1900
 	});
 	// Elbow plume, streaming from the back and outer side of the joint.
 	for (let i = 0; i < 6; i++) {
 		const a = 1.7 + i * 0.55,
 			h = noise(i + 2000);
-		tress(
+		hank(
 			b,
 			pick(mane, i + 2010),
 			[
@@ -1623,58 +1655,62 @@ export function forearm(): Sculpt {
 		);
 	}
 	pelt(b, s, {
-		from: -29,
-		to: -31,
+		from: -30,
+		to: -32,
 		rows: 2,
-		count: 11,
+		count: 10,
 		len: 9.5,
-		w: 2,
+		w: 2.7,
 		puff: 2,
 		arc: Math.PI,
 		floor: -43,
 		seed: 2060
 	});
 
-	// The shackle he tore from the rock, rimmed in bronze and sealed with gold.
+	// The massive shackle he tore from the rock: rolled bronze lips, a riveted hide
+	// liner strap, and the broken chain still swinging from it.
 	const c = surface(cuff);
 	shell(
 		b,
 		iron,
 		c,
 		[
-			[-28.6, -2, 0.4],
-			[-28.6, 0, 0.7],
-			[-27, 0, 1],
-			[-17.4, 0, 1.15],
-			[-15.8, 0, 0.8],
-			[-15.8, -2, 0.4]
+			[-30, -2.4, 0.4],
+			[-30, 0, 0.7],
+			[-28, 0, 1],
+			[-16.6, 0, 1.15],
+			[-14.6, 0, 0.8],
+			[-14.6, -2.4, 0.4]
 		],
 		24
 	);
-	trim(b, bronze, c, -26.6, 2.2, 24, 0.8);
-	trim(b, bronze, c, -18, 2.2, 24, 0.8);
-	for (let i = -2; i <= 2; i++) {
-		b.oval(ironLit, c(i * 0.66, -26.6, 0.9), 0.95, 0.95, 0.95, 0, 5);
-		b.oval(ironLit, c(i * 0.66 + 0.2, -18, 0.9), 0.95, 0.95, 0.95, 0, 5);
+	trim(b, bronze, c, -27.9, 3, 24, 1.3);
+	trim(b, bronze, c, -16.7, 3, 24, 1.3);
+	trim(b, leather, c, -22.3, 5.4, 24, 0.8);
+	// Domed rivets on bronze washers, bold enough to count from across the arena.
+	for (let i = 0; i < 8; i++) {
+		const a = (i * Math.PI) / 4 + 0.15;
+		b.oval(bronze, c(a, -22.3, 0.8), 1.9, 1.9, 1.3, 0, 6);
+		b.oval(ironLit, c(a, -22.3, 1.9), 1.1, 1.1, 1.1, 0, 6);
+		b.oval(giltLit, c(a + Math.PI / 8, -27.9, 1.3), 0.75, 0.75, 0.75, 0, 5);
+		b.oval(giltLit, c(a + Math.PI / 8, -16.7, 1.3), 0.75, 0.75, 0.75, 0, 5);
 	}
-	rosette(b, patch(c, 0.45, -22.3, 0.35), 3.3, 8, gilt, turquoise);
-	for (const a of [-0.45, 1.35]) boteh(b, patch(c, a, -22.5, 0.25), 2.2, a < 0 ? 1 : -1, ironLit);
 	// Broken chain. With the arm thrust forward, -X hangs towards the ground.
 	const swag = (t: number) =>
-		c(mix(0.25, -1.3, t), -22 - 4.5 * Math.sin(Math.PI * t), 1.2 + 2.6 * Math.sin(Math.PI * t));
-	b.oval(ironLit, c(0.25, -21.8, 0.5), 1.7, 1.7, 1.7, 0, 6);
-	b.oval(ironLit, c(-1.3, -21.8, 0.5), 1.7, 1.7, 1.7, 0, 6);
+		c(mix(0.25, -1.3, t), -22 - 6 * Math.sin(Math.PI * t), 2 + 3 * Math.sin(Math.PI * t));
+	b.oval(ironLit, c(0.25, -21.8, 1.4), 2.1, 2.1, 2.1, 0, 7);
+	b.oval(ironLit, c(-1.3, -21.8, 1.4), 2.1, 2.1, 2.1, 0, 7);
 	for (let i = 0; i < 5; i++) {
 		const t = (i + 0.5) / 5,
 			p = swag(t - 0.06),
 			q = swag(t + 0.06);
 		link(b, swag(t), [q[0] - p[0], q[1] - p[1], q[2] - p[2]], i % 2 === 1);
 	}
-	const [x, y, z] = c(-1.3, -22, 2);
-	for (let i = 0; i < 4; i++)
+	const [x, y, z] = c(-1.3, -22, 2.8);
+	for (let i = 0; i < 3; i++)
 		link(
 			b,
-			[x - 2.8 * (i + 0.5), y - 2.8 * (i + 0.5) - 0.1 * i * i, z + 0.7 * i],
+			[x - 3.4 * (i + 0.5), y - 3.4 * (i + 0.5) - 0.12 * i * i, z + 0.7 * i],
 			[-0.7, -0.7 - 0.06 * i, 0.2],
 			i % 2 === 0
 		);
@@ -1686,19 +1722,19 @@ export function forearm(): Sculpt {
 
 /** Soft ruff closing the joint between wrist and hand. `dir` points to the fingers. */
 function ruff(b: Sculpt, dir: number, y: number, seed: number) {
-	for (let i = 0; i < 12; i++) {
-		const a = (i * Math.PI) / 6,
+	for (let i = 0; i < 10; i++) {
+		const a = (i * Math.PI) / 5,
 			x = Math.sin(a),
 			z = Math.cos(a),
 			h = noise(i + seed);
-		lock(
+		tuft(
 			b,
 			pick(pelage, i + seed + 30),
 			[6 * x, y, 5.4 * z],
 			[2.4 * x, dir * (6 + 4.5 * h), 2 * z],
 			[x, 0, z],
-			2,
-			1.3
+			2.8,
+			1.5
 		);
 	}
 }
@@ -1716,15 +1752,15 @@ export function thigh(): Sculpt {
 		[4, 10, 10, 0, 0.6]
 	];
 	const s = surface(leg);
-	body(b, under, leg, s, 14);
+	body(b, fleece, leg, s, 14);
 	pelt(b, s, {
-		from: -32,
-		to: -43,
+		from: -33,
+		to: -44,
 		rows: 3,
-		count: 12,
-		len: 10,
-		w: 2.3,
-		puff: 2,
+		count: 11,
+		len: 11,
+		w: 3.2,
+		puff: 2.2,
 		arc: Math.PI,
 		seed: 2300
 	});
@@ -1741,18 +1777,30 @@ export function thigh(): Sculpt {
 		[-33.5, -1.4, 0.35],
 		[-34.5, 0, 0.75],
 		[-28, 0, 1],
-		[-18, 0, 0.85],
+		[-23, 0, 0.92],
+		[-19, 0, 0.88],
+		[-14, 0, 0.82],
+		[-8, 0, 0.76],
 		[3, 0, 0.7]
 	];
 	b.strip(leather, cut.length, 32, (row, a, p) => {
 		const [y, lift, shade] = cut[row];
 		const torn = row < 2 ? 2.6 * Math.abs(Math.sin(3.5 * a)) * (0.5 + 0.5 * Math.cos(2 * a)) : 0;
-		p.set(...breech(a, y + torn, lift));
-		return shade * (1 + 0.12 * Math.sin(5 * a + row));
+		// Slanting creases where the hide bunches round the leg.
+		const crease = row > 2 && row < cut.length - 1 ? Math.sin(3 * a + y * 0.62) : 0;
+		p.set(...breech(a, y + torn, lift + 0.55 * crease));
+		return shade * (1 + 0.2 * crease);
 	});
-	trim(b, leatherLit, breech, -28.6, 3.6, 20, 0.9);
-	trim(b, bronze, breech, -30.6, 0.8, 20, 1.2);
-	for (let i = -3; i <= 3; i++) b.oval(gilt, breech(i * 0.5, -28.4, 1), 0.8, 0.8, 0.7, 0, 5);
+	// Two studded straps cinch the breeches above the knee.
+	trim(b, leatherLit, breech, -28.6, 4.4, 24, 1.3);
+	trim(b, bronze, breech, -31.2, 1.2, 24, 1.6);
+	trim(b, bronze, breech, -26, 1.2, 24, 1.6);
+	trim(b, leatherLit, breech, -21, 2.4, 24, 1);
+	for (let i = 0; i < 12; i++) {
+		const a = (i * Math.PI) / 6;
+		b.oval(gilt, breech(a, -28.6, 1.5), 1.1, 1.1, 0.9, 0, 5);
+		b.oval(bronze, breech(a + Math.PI / 12, -21, 1.2), 0.75, 0.75, 0.7, 0, 5);
+	}
 
 	// A pointed brocade lappet lies on the thigh and swings with it.
 	const flap: Sheet = (x, v) =>
@@ -1781,10 +1829,10 @@ export function shin(): Sculpt {
 	const leg: Station[] = [
 		[-54, 6, 6.6, 0, 0.6],
 		[-45, 7.6, 8.6, 0, 0.8],
-		[-36, 8.2, 9.2, 0, 0.9],
-		[-26, 9.6, 10.6],
-		[-15, 11.2, 12, 0, 0.95],
-		[-5, 10, 10.6],
+		[-36, 8.8, 9.8, 0, 0.9],
+		[-26, 10.4, 11.4],
+		[-15, 12, 12.8, 0, 0.95],
+		[-5, 10.6, 11.2],
 		[3, 9, 9.4, 0, 0.85],
 		[9, 4, 4, 0, 0.75]
 	];
@@ -1794,15 +1842,15 @@ export function shin(): Sculpt {
 			1.7 * hump(y, -15, 7) * Math.abs(Math.sin(a)) +
 			1.2 * hump(y, -1, 4) * Math.max(0, Math.cos(a))
 	);
-	body(b, under, leg, s, 14);
+	body(b, fleece, leg, s, 14);
 	pelt(b, s, {
 		from: 5,
 		to: -28,
-		rows: 5,
-		count: 11,
-		len: 12.5,
-		w: 2.4,
-		puff: 2,
+		rows: 4,
+		count: 10,
+		len: 15,
+		w: 3.5,
+		puff: 2.2,
 		arc: Math.PI,
 		floor: -52,
 		seed: 2500
@@ -1812,10 +1860,10 @@ export function shin(): Sculpt {
 		from: -31,
 		to: -39,
 		rows: 3,
-		count: 11,
+		count: 10,
 		len: 14,
-		w: 2.6,
-		puff: 4.6,
+		w: 3.6,
+		puff: 4.4,
 		arc: Math.PI,
 		tones: mane,
 		floor: -56,
@@ -1825,7 +1873,7 @@ export function shin(): Sculpt {
 	for (let i = 0; i < 6; i++) {
 		const a = Math.PI - 1.2 + i * 0.48,
 			h = noise(i + 2800);
-		tress(
+		hank(
 			b,
 			pick(mane, i + 2810),
 			[
@@ -1914,14 +1962,14 @@ export function foot(): Sculpt {
 			x = Math.sin(a),
 			z = Math.cos(a),
 			h = noise(i + 2900);
-		lock(
+		tuft(
 			b,
 			pick(mane, i + 2920),
 			[6.6 * x, 10.4, 7.2 * z],
 			[3.4 * x, -7 - 5 * h, 3.8 * z],
 			[x, 0.1, z],
-			2.4,
-			1.8
+			3.1,
+			1.9
 		);
 	}
 	return b;

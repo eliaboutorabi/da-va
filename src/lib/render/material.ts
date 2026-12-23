@@ -1,10 +1,14 @@
 import {
 	DataTexture,
+	TextureLoader,
+	type Texture,
+	Vector3,
 	LinearFilter,
 	LinearMipmapLinearFilter,
 	MeshPhongMaterial,
 	RepeatWrapping
 } from 'three';
+import type { FighterId } from '../game/types';
 
 // Fine tooling and a larger mottled grain. Sampling in the part's own space
 // keeps both scales anchored through a kick and avoids allocating a UV atlas.
@@ -25,10 +29,48 @@ function grainMap() {
 	return texture;
 }
 
-export function fighterMaterial() {
+// The two character rigs can share a textile or the same metal map.
+// Keep a neutral surface while images decode, including context restores.
+type Finish = 'brocade' | 'pelt' | 'metal';
+const samples = new Map<Finish, { map: Texture; users: number; ready: { value: number } }>();
+
+function sample(name: Finish, material: MeshPhongMaterial) {
+	const old = samples.get(name);
+	const ready = old?.ready ?? { value: 0 };
+	const map =
+		old?.map ??
+		new TextureLoader().load('./art/fabric/' + name + '.webp', () => {
+			ready.value = 1;
+		});
+	map.wrapS = map.wrapT = RepeatWrapping;
+	const state = old ?? { map, users: 0, ready };
+	samples.set(name, state);
+	state.users++;
+	material.addEventListener('dispose', () => {
+		if (--state.users === 0) {
+			samples.delete(name);
+			map.dispose();
+		}
+	});
+	return state;
+}
+
+function textiles(id: FighterId, material: MeshPhongMaterial) {
+	const hide = id === 'rostam' || id === 'div-e-sepid' || id === 'manticore';
+	const cloth = sample(hide ? 'pelt' : 'brocade', material);
+	const steel = sample('metal', material);
+	return { steel, cloth, hide };
+}
+
+export function fighterMaterial(id?: FighterId) {
 	const grain = grainMap();
 	const material = new MeshPhongMaterial({ vertexColors: true, specular: 0x1d191b, shininess: 18 });
 	material.addEventListener('dispose', () => grain.dispose());
+	const maps =
+		id && typeof document !== 'undefined' && typeof document.createElementNS === 'function'
+			? textiles(id, material)
+			: null;
+	material.customProgramCacheKey = () => (maps ? 'costume' : 'grain');
 	material.onBeforeCompile = (shader) => {
 		shader.uniforms.grain = { value: grain };
 		shader.vertexShader =
@@ -98,6 +140,33 @@ export function fighterMaterial() {
 				#include <opaque_fragment>
 			`
 				);
+		if (maps) {
+			shader.uniforms.weave = { value: maps.cloth.map };
+			shader.uniforms.steelMap = { value: maps.steel.map };
+			shader.uniforms.clothScale = {
+				value: maps.hide ? new Vector3(0.042, 0.028, 0.482) : new Vector3(0.018, 0.016, 0.502)
+			};
+			shader.uniforms.clothReady = maps.cloth.ready;
+			shader.uniforms.steelReady = maps.steel.ready;
+			shader.fragmentShader =
+				'uniform sampler2D weave, steelMap; uniform float clothReady, steelReady; uniform vec3 clothScale;\n' +
+				shader.fragmentShader.replace(
+					'#include <lights_phong_fragment>',
+					`
+    // Sample at centimetre scale, in the unposed part's frame.
+                // Using the original coordinates keeps jacquard aligned during a kick.
+                vec2 st = vec2(localPoint.x + .68*localPoint.z,localPoint.y);
+                float yarn = (texture2D(weave,st * clothScale.xy).r - clothScale.z)*clothReady;
+                float pits = (texture2D(steelMap,uv*.035).r - .396)*steelReady;
+                float woven = 1.-step(.5,finishId);
+                float detail = yarn * woven + pits * metal;
+                diffuseColor.rgb*=clamp(1. + 2.35*detail,.52,1.52);
+                vec3 bevel = vec3(-dFdx(detail),-dFdy(detail),0.);
+                normal = normalize(normal + bevel*min(1., abs(normal.z)*1.6));
+    #include <lights_phong_fragment>
+    `
+				);
+		}
 	};
 	return material;
 }

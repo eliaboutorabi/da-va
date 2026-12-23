@@ -48,6 +48,7 @@ const leather = '#3f1f19',
 	crimson = '#8e0e27',
 	wine = '#5b0c20',
 	copper = alloys.copper,
+	brass = alloys.brass,
 	russet = '#83391f',
 	teal = '#056b6b',
 	tealDeep = '#034349',
@@ -248,10 +249,10 @@ function scale(
 	const thick = r * (pointed ? 0.32 : 0.2);
 	// Height, width, lift, light.
 	const rows: Knot[] = [
-		pointed ? [-1.12, 0.06, 0.6, 1.2] : [-0.88, 0.8, 0.6, 1.16],
-		[-0.5, pointed ? 0.8 : 1, 0.55, 1.08],
-		[0.35, 1, 0.2, 0.92],
-		[1, 0.6, -0.4, 0.62]
+		pointed ? [-1.12, 0.06, 0.72, 1.36] : [-0.88, 0.84, 0.72, 1.3],
+		[-0.5, pointed ? 0.8 : 1, 0.62, 1.1],
+		[0.35, 1, 0.2, 0.86],
+		[1, 0.6, -0.4, 0.5]
 	];
 	b.strip(color, 4, 4, (i, q, p) => {
 		const [v, w, out, shade] = rows[i];
@@ -271,9 +272,18 @@ function fleck(seed: number) {
 
 // ---------------------------------------------------------------- cloth
 
-/** Uneven, soft pleats that still close perfectly around the body. */
+/** Profile of heavy cloth: a broad, rounded crest between two tight valleys. */
+const crest = (q: number) => Math.cos(q - 0.42 * Math.sin(q));
+
+/** Uneven pleats that still close perfectly around the body. */
 const pleats = (a: number, waves: number) =>
-	0.72 * Math.cos(waves * a + 0.7 * Math.sin(a)) + 0.28 * Math.cos((2 * waves + 1) * a + 1.1);
+	crest(waves * a + 0.7 * Math.sin(a) + 0.3 * Math.sin(2 * a + 0.6)) *
+		(0.72 + 0.16 * Math.cos(3 * a + 1.1)) +
+	0.12 * Math.cos((2 * waves + 1) * a + 1.1);
+
+/** A soft window centred on y, for folds that gather and then die away. */
+const swell = (y: number, center: number, spread: number) =>
+	Math.exp(-(((y - center) / spread) ** 2));
 
 /** Tulip hem: k * 2 rounded points, parted by narrow clefts. */
 const petals =
@@ -295,7 +305,22 @@ function cloth(table: Station[], hem: (a: number) => number, waves: number, dept
 }
 
 const clothLight = (c: Cloth, a: number, t: number) =>
-	(0.85 + 0.2 * t) * (1 + 0.2 * c.pleat(a) * (1 - 0.8 * t));
+	(0.85 + 0.2 * t) * (1 + 0.27 * c.pleat(a) * (1 - 0.8 * t));
+
+/** A fitted sleeve whose cloth drags in shallow spirals across the limb. */
+function wrung(b: Sculpt, color: string, table: Station[], center: number, depth: number) {
+	const low = table[0][0],
+		high = table[table.length - 1][0],
+		rows = 16;
+	b.strip(color, rows + 1, 24, (i, a, p) => {
+		const y = low + ((high - low) * i) / rows;
+		const [w, d, z, shade] = at(table, y);
+		const drag = swell(y, center, 9) * crest(2 * a + 0.55 * y + 0.5 * Math.sin(a));
+		const r = depth * drag;
+		p.set((w + r) * Math.sin(a), y, z + (d + r) * Math.cos(a));
+		return shade * (1 + 0.2 * drag);
+	});
+}
 
 /** A complete skirt or sleeve, turned in and lined at the hem. */
 function drape(b: Sculpt, color: string, c: Cloth, n = 48, rows = 6) {
@@ -553,6 +578,44 @@ function fringe(b: Coat, place: Place, cells: number, start: number, seed: numbe
 
 // ---------------------------------------------------------------- ornament
 
+/** A climbing vine: one sinuous stem with a curl springing from every turn. */
+function tendril(
+	b: Sculpt,
+	place: Skin,
+	color: string,
+	y0: number,
+	y1: number,
+	sway: number,
+	turns: number,
+	thick = 0.4
+) {
+	const stem: Knot[] = [],
+		steps = turns * 4;
+	for (let i = 0; i <= steps; i++) {
+		const t = i / steps;
+		stem.push(
+			knot(
+				place(sway * Math.sin(Math.PI * turns * t), y0 + (y1 - y0) * t, 0.2),
+				thick * (0.5 + 0.5 * Math.sin(Math.PI * t))
+			)
+		);
+	}
+	b.sweep(color, stem, 4);
+	for (let i = 0; i < turns; i++) {
+		const s = i % 2 ? -1 : 1,
+			y = y0 + ((y1 - y0) * (i + 0.5)) / turns;
+		scroll(
+			b,
+			(u, v) => place(s * sway * 0.2 + u, y + v, 0.2),
+			color,
+			sway * 0.8,
+			s,
+			thick * 0.85,
+			s > 0 ? 0 : Math.PI
+		);
+	}
+}
+
 /** Hand-chased arabesque curl. */
 function scroll(
 	b: Sculpt,
@@ -764,8 +827,9 @@ const trunks: Record<FighterId, Station[]> = {
 };
 
 /** The trunk under the costume: chest, flank and back carry the light, while
- * the breastbone and spine fall into shade. */
-function physique(b: Sculpt, color: string, table: Station[], power = 1) {
+ * the breastbone and spine fall into shade. Cloth can also be drawn in long
+ * diagonals from the shoulder to the belt, which die out at the centre line. */
+function physique(b: Sculpt, color: string, table: Station[], power = 1, drawn = 0) {
 	const low = table[0][0],
 		high = table[table.length - 1][0],
 		rows = 20;
@@ -781,8 +845,11 @@ function physique(b: Sculpt, color: string, table: Station[], power = 1) {
 				0.8 * (lobe(45, 8, Math.PI - 0.55, 6) + lobe(45, 8, Math.PI + 0.55, 6)) -
 				0.8 * lobe(34, 22, 0, 26) -
 				1.1 * lobe(28, 26, Math.PI, 22));
-		p.set((w + mass) * Math.sin(a), y, z + (d + mass) * Math.cos(a));
-		return light * (1 + 0.13 * mass);
+		const side = Math.min(a, 2 * Math.PI - a);
+		const pull = drawn * Math.sin(side) * swell(y, 28, 14) * crest(0.42 * y - 3.2 * side);
+		const r = mass + pull;
+		p.set((w + r) * Math.sin(a), y, z + (d + r) * Math.cos(a));
+		return light * (1 + 0.13 * mass + 0.2 * pull);
 	});
 }
 
@@ -1090,6 +1157,35 @@ function heroTorso(b: Coat, t: Station[]) {
 		},
 		(u, v) => leopard(Math.PI + u, v * 4 + 5, 12)
 	);
+	// The lapis sash is knotted behind him, and falls clear of the fur.
+	const length = rear.rise(Math.PI);
+	const silk: Weave = (u, t, lift) =>
+		rear.skin(Math.PI + u * (0.27 - 0.08 * t), -6 + (length + 4) * t, 2.3 + lift);
+	sheet(
+		b,
+		sapphire,
+		7,
+		8,
+		silk,
+		(u, t) => (0.84 + 0.2 * t) * (1 + 0.18 * Math.sin(5 * u + 1.4 * t))
+	);
+	for (const s of sides) {
+		const selvedge: Knot[] = [];
+		for (let i = 0; i <= 7; i++) selvedge.push(knot(silk(s * 0.94, i / 7, 0.3), 0.5));
+		b.sweep(gold, selvedge, 4);
+	}
+	const hem: Knot[] = [];
+	for (let i = 0; i <= 8; i++) hem.push(knot(silk(i / 4 - 1, 0.03, 0.3), 0.55));
+	b.sweep(gold, hem, 4);
+	for (let i = 0; i < 7; i++) {
+		const u = i / 3 - 1;
+		tuft(b, i % 2 ? gold : shine, silk(u, 0.01, 0.1), silk(u * 1.06, -0.13, 0.4), 0.95);
+	}
+	const sewn: Skin = (u, v, lift = 0) => rear.skin(Math.PI + u / 19, v, 2.7 + lift);
+	for (let i = 0; i < 4; i++) {
+		palmette(b, (u, v) => sewn(u, 1 + i * 7.6 + v), shine, 3 - i * 0.25);
+		palmette(b, (u, v) => sewn(u, 1 + i * 7.6 + v), gold, 1.9 - i * 0.15, Math.PI);
+	}
 	for (let i = 0; i < 64; i++) {
 		const a = Math.PI + 2 * ((i + fleck(i)) / 64 - 0.5);
 		b.lock(hair(i, false), rear.skin(a, 3.5 * fleck(i + 40), 0.2), a, 4 + 5 * fleck(i + 6), i);
@@ -1124,19 +1220,19 @@ function kingTorso(b: Sculpt, t: Station[]) {
 		],
 		5,
 		waves,
-		1.35
+		1.9
 	);
 	mantle(
 		b,
 		crimson,
 		robe,
-		8,
-		68,
-		(a, v) => (0.86 + 0.2 * v) * (1 + 0.24 * pleats(a, waves) * (1 - 0.7 * v))
+		9,
+		92,
+		(a, v) => (0.86 + 0.2 * v) * (1 + 0.32 * pleats(a, waves) * (1 - 0.7 * v))
 	);
 	const hem: Knot[] = [];
-	for (let i = 0; i <= 44; i++)
-		hem.push(knot(robe(OPEN + ((2 * Math.PI - 2 * OPEN) * i) / 44, 0.03, 0.2), 0.7));
+	for (let i = 0; i <= 90; i++)
+		hem.push(knot(robe(OPEN + ((2 * Math.PI - 2 * OPEN) * i) / 90, 0.03, 0.2), 0.7));
 	b.sweep(gold, hem, 4);
 	for (const s of sides) {
 		const edge = s > 0 ? OPEN : 2 * Math.PI - OPEN;
@@ -1192,8 +1288,8 @@ function kingTorso(b: Sculpt, t: Station[]) {
 	// Belt and the first tier of the tassets.
 	const tier = cloth(
 		[
-			[-10, 20.6, 15.2],
-			[-2, 18.9, 13.7],
+			[-10, 21.8, 16.2],
+			[-2, 19.3, 14.1],
 			[5, 16, 12]
 		],
 		petals(-4.5, 3.6, 2),
@@ -1256,7 +1352,51 @@ function wardenTorso(b: Sculpt, t: Station[]) {
 			if (j % 2 && i % 2 === 0) b.oval(shine, on(t, a, y + 0.9, 0.95), 0.5, 0.5, 0.4, 0, 5);
 		}
 	}
+	// Lamellar saddles carry the line of the armour from neck to pauldron.
+	const saddle = yoke(
+		[
+			[26.6, 13.4, 14.4, 55],
+			[21.6, 12.8, 13.8, 60.4],
+			[15.4, 11, 12, 63.8],
+			[10.6, 9.6, 10.2, 66.2]
+		],
+		14,
+		1,
+		0
+	);
+	const across: Skin = (a, v, lift = 0) => saddle(a, v / 21, lift);
 	for (const s of sides) {
+		const crown = (s * Math.PI) / 2,
+			spread = 0.74;
+		sheet(
+			b,
+			leather,
+			4,
+			10,
+			(u, t, lift) => saddle(crown + u * spread, t, lift),
+			(u, t) => 0.72 + 0.2 * t - 0.12 * u * u
+		);
+		for (let j = 0; j < 3; j++) {
+			const y = 4.2 + j * 5.8,
+				count = 6 - j;
+			for (let i = 0; i < count; i++)
+				scale(
+					b,
+					across,
+					(i + j) % 3 ? copper : '#995024',
+					crown + ((2 * (i + 0.5)) / count - 1) * (spread - 0.06),
+					y,
+					3.5,
+					2.35,
+					false,
+					0.3
+				);
+		}
+		const edge: Knot[] = [];
+		for (let i = 0; i <= 5; i++) edge.push(knot(saddle(crown - spread, i / 5, 0.2), 0.6));
+		for (let i = 1; i <= 6; i++) edge.push(knot(saddle(crown + spread * (i / 3 - 1), 1, 0.2), 0.6));
+		for (let i = 1; i <= 5; i++) edge.push(knot(saddle(crown + spread, 1 - i / 5, 0.2), 0.6));
+		b.sweep(gold, edge, 5);
 		ribbon(
 			b,
 			chest,
@@ -1314,8 +1454,8 @@ function wardenTorso(b: Sculpt, t: Station[]) {
 	palmette(b, wrapped(t, 0, 41, 1.1), shine, 3.4);
 	// First tier of the tassets flares away from a clean waist.
 	const tier: Station[] = [
-		[-6, 19.8, 14.6, 0, 0.5],
-		[-2, 18.8, 13.6],
+		[-6, 21.2, 15.8, 0, 0.5],
+		[-2, 19.2, 14],
 		[5, 14.8, 11.2, 0, 0.8]
 	];
 	form(b, leather, tier, 22);
@@ -1331,7 +1471,7 @@ function wardenTorso(b: Sculpt, t: Station[]) {
 			false,
 			0.35
 		);
-	band(b, -6, 20.3, 15.1, 1.1, gold);
+	band(b, -6, 21.8, 16.4, 1.3, gold);
 	band(b, 10, 14, 11.2, 7.4, leather, 0.2);
 	band(b, 13.6, 14.3, 11.5, 1.3, gold, 0.2);
 	band(b, 6.4, 14.9, 11.8, 1.3, gold, 0.2);
@@ -1357,13 +1497,29 @@ function wardenTorso(b: Sculpt, t: Station[]) {
 		7,
 		1
 	);
-	panel(b, crimson, gold, tail, Math.PI, 1.05);
+	panel(b, crimson, gold, tail, Math.PI, 1.05, 24);
+	// Two gryphons confront one another across a gilt tree of life.
+	const field = patch(tail, 19, Math.PI, 0);
+	for (const v of [3, 4.6]) {
+		const line: Knot[] = [];
+		for (let i = -6; i <= 6; i++) line.push(knot(field(i * 3.1, v, 0.1), v > 4 ? 0.34 : 0.55));
+		b.sweep(gold, line, 4);
+	}
+	for (const s of sides) {
+		beast(b, (u, v, l = 0) => field(s * 9.4 - s * u, 14 + v, 0.2 + l), 0.98, gold, true);
+		for (const x of [2.6, 17.6]) {
+			const line: Knot[] = [];
+			for (let i = 0; i <= 5; i++) line.push(knot(field(s * x, 5 + i * 4.6, 0.1), 0.4));
+			b.sweep(x > 9 ? gold : brassOld, line, 4);
+		}
+	}
+	tendril(b, field, gold, 6, 27, 1.35, 4, 0.36);
 }
 
 function scholarTorso(b: Sculpt, t: Station[]) {
 	const { gem, pants } = palettes['ibn-sina'];
 	const chest = front(t);
-	physique(b, teal, t, 0.7);
+	physique(b, teal, t, 0.7, 0.95);
 	// Crossed under-robe, curved with the chest.
 	const rows = [14, 22, 30, 38, 46, 53, 59, 62];
 	const half = [6.8, 7.2, 7.8, 8.6, 9.2, 8.8, 6.6, 5];
@@ -1448,12 +1604,12 @@ function scholarTorso(b: Sculpt, t: Station[]) {
 			const [x, y] = vine[i * 2];
 			palmette(b, (u, v) => chest(x + u, y - 1.4 + v, 1.95), shine, 1.75);
 		}
-		scroll(b, wrapped(t, s * 0.98, 42, 0.3), gold, 3.6, s, 0.42);
-		// Silk drawn from the shoulder towards the belt.
-		fold(b, t, tealDeep, s * 0.72, s * 1.7, 17, 34, 0.9, 0.1);
-		fold(b, t, '#0a8580', s * 0.76, s * 1.5, 20, 42, 0.6, 0.15);
+		scroll(b, wrapped(t, s * 0.98, 42, 1.1), gold, 3.6, s, 0.42);
 	}
-	arabesque(b, wrapped(t, Math.PI, 45, 0.35), gold, 5.4);
+	// The yoke embroidery tapers to a point between the shoulder blades.
+	arabesque(b, wrapped(t, Math.PI, 47, 0.9), gold, 6);
+	palmette(b, wrapped(t, Math.PI, 41, 0.6), gold, 4.6, Math.PI);
+	palmette(b, wrapped(t, Math.PI, 34, 0.4), brassOld, 2.6, Math.PI);
 	band(b, 10.4, 15.3, 12.3, 8.6, hide, 0.2);
 	band(b, 14.4, 15.5, 12.5, 0.9, stitch, 0.2);
 	band(b, 9.4, 16, 13, 2.8, leather, 0.2);
@@ -1571,7 +1727,16 @@ function scholarTorso(b: Sculpt, t: Station[]) {
 		7,
 		1.2
 	);
-	for (const s of sides) panel(b, teal, gold, tail, Math.PI + s * 0.55, 0.5, 8);
+	for (const s of sides) {
+		panel(b, teal, gold, tail, Math.PI + s * 0.55, 0.5, 14);
+		// Gilt facing up the vent, and a broad lotus in the corner of each gore.
+		const edge: Knot[] = [];
+		for (let i = 0; i <= 6; i++)
+			edge.push(knot(tail.skin(Math.PI + s * 0.06, 0.7 + tail.rise(Math.PI) * i * 0.15, 0.2), 0.6));
+		b.sweep(gold, edge, 4);
+		tendril(b, patch(tail, 19, Math.PI + s * 0.2, 0, 0.3), gold, 4, 33, 1.7, 5, 0.42);
+		arabesque(b, patch(tail, 20, Math.PI + s * 0.68, 8.4, 0.4), gold, 5.2);
+	}
 }
 
 export function torso(id: FighterId) {
@@ -1599,7 +1764,7 @@ export function sash(id: FighterId) {
 		seat +
 			7.4 * (1 - Math.exp(y / 20)) -
 			0.011 * x * x +
-			0.5 * Math.sin(0.85 * x + 0.06 * y) * clamp(-y / 30, 0, 1) +
+			0.85 * crest(0.85 * x + 0.06 * y - 1.2) * clamp(-y / 24, 0, 1) +
 			lift
 	];
 	/** One tapering length. Tip is the hem at its centre, side at its corners. */
@@ -1620,7 +1785,7 @@ export function sash(id: FighterId) {
 			6,
 			10,
 			weave,
-			(u, t) => (0.86 + 0.18 * t) * (1 + 0.14 * Math.sin(5 * u + 1.4 * t))
+			(u, t) => (0.86 + 0.18 * t) * (1 + 0.2 * Math.sin(5 * u + 1.4 * t))
 		);
 		return weave;
 	};
@@ -1766,6 +1931,8 @@ export function sash(id: FighterId) {
 // segment, so a bent elbow does not split into two offset points.
 function armMuscle(b: Sculpt, id: FighterId, k: number, core: Station[], upper: boolean) {
 	const { skin, build } = palettes[id];
+	// Rostam's arms are the thickest in the roster, so cut them more deeply.
+	const power = id === 'rostam' ? 1.36 : id === 'zahak' ? 1.05 : 1;
 	const joint = upper ? -35 : 0,
 		cap = 6,
 		radius = k * 6.45;
@@ -1784,16 +1951,18 @@ function armMuscle(b: Sculpt, id: FighterId, k: number, core: Station[], upper: 
 		const fade = clamp(Math.abs(y - joint) / 6, 0, 1);
 		const lobe = (center: number, spread: number, axis: number, focus: number) =>
 			Math.exp(-(((y - center) / spread) ** 2) + focus * (Math.cos(a - axis) - 1));
-		const mass = upper
-			? 1.85 * lobe(-19.5, 7.6, 0.88, 3.5) +
-				1.45 * lobe(-15, 9.6, -1.26, 2.8) +
-				1.25 * lobe(-4.5, 7, -0.25, 2) +
-				0.6 * lobe(-27, 5, -0.21, 4.2) -
-				0.85 * lobe(-18.5, 8, 0.04 + 0.033 * (y + 18), 12) -
-				0.5 * lobe(-10.5, 2.6, 0.9, 3)
-			: 1.05 * lobe(-9.5, 7, 1.18 + y * 0.031, 4) +
-				0.75 * lobe(-6.5, 7, -0.95, 3) -
-				0.42 * lobe(-10, 5, 0.09 + y * 0.025, 12);
+		const mass =
+			power *
+			(upper
+				? 1.85 * lobe(-19.5, 7.6, 0.88, 3.5) +
+					1.45 * lobe(-15, 9.6, -1.26, 2.8) +
+					1.25 * lobe(-4.5, 7, -0.25, 2) +
+					0.6 * lobe(-27, 5, -0.21, 4.2) -
+					0.85 * lobe(-18.5, 8, 0.04 + 0.033 * (y + 18), 12) -
+					0.5 * lobe(-10.5, 2.6, 0.9, 3)
+				: 1.05 * lobe(-9.5, 7, 1.18 + y * 0.031, 4) +
+					0.75 * lobe(-6.5, 7, -0.95, 3) -
+					0.42 * lobe(-10, 5, 0.09 + y * 0.025, 12));
 		p.set(k * (w + mass * fade) * Math.sin(a), y, k * (z + (d + mass * fade) * Math.cos(a)));
 		return 0.87 + fade * (0.064 + 0.12 * mass + 0.045 * Math.cos(a));
 	});
@@ -1815,29 +1984,25 @@ export function upperArm(id: FighterId) {
 			[8.5, 5.4, 5.4],
 			[10, 2, 2]
 		];
-		form(b, teal, sleeve, 18);
-		for (let i = 0; i < 3; i++) {
-			const a = -1.2 + i * 0.8;
-			fold(b, sleeve, tealDeep, a, a + 1.4, -16 + i, -5 + i * 2, 0.8);
-			fold(b, sleeve, '#0a8580', a, a + 1.3, -13 + i, -2 + i * 2, 0.55);
-		}
+		wrung(b, teal, sleeve, -10, 0.85);
 		// Wide outer sleeve, open above the elbow.
 		const bell = cloth(
 			[
-				[-36, 11.2, 11.4],
-				[-28, 10.2, 10.4],
-				[-19, 9.7, 9.9],
-				[-11, 9, 9.2]
+				[-36, 13.2, 13.4],
+				[-28, 11.6, 11.8],
+				[-19, 10.2, 10.4],
+				[-11, 9.2, 9.4]
 			],
 			(a) => -32 - 1.2 * Math.cos(a),
 			6,
-			0.8
+			1
 		);
-		drape(b, teal, bell, 36, 4);
-		border(b, gold, bell, -0.2, 0.9, 36);
-		border(b, gold, bell, 4.6, 5.2, 36);
-		for (let i = -2; i <= 2; i++) palmette(b, patch(bell, 10.8, i * 0.56, 2.2), brassOld, 1.8);
-		arabesque(b, wrapped(sleeve, 0, -4.4, 0.3), brassOld, 3.2);
+		drape(b, teal, bell, 48, 5);
+		border(b, gold, bell, -0.2, 1.1, 48);
+		border(b, gold, bell, 5.4, 6.1, 48);
+		for (let i = 0; i < 8; i++)
+			palmette(b, patch(bell, 12.4, (i * Math.PI) / 4, 2.2), i % 2 ? brassOld : gold, 2.5);
+		arabesque(b, wrapped(sleeve, 0, -4.4, 0.9), brassOld, 3.2);
 		return b;
 	}
 	const core: Station[] = [
@@ -1861,11 +2026,11 @@ export function upperArm(id: FighterId) {
 		// Turn the spotted hide over the shoulder joint so the deltoid stays
 		// covered even when his shoulder protracts in a full cross.
 		const ruff: Station[] = [
-			[-13, 11.2, 11.3],
-			[-8, 12.9, 13.1],
-			[0, 14.1, 14.3],
-			[6, 12.5, 12.6],
-			[10, 9.4, 9.5],
+			[-13, 13, 13.1],
+			[-8, 14.5, 14.7],
+			[0, 15.2, 15.4],
+			[6, 13.4, 13.5],
+			[10, 9.8, 9.9],
 			[12.4, 5.2, 5.4],
 			[13.1, 1.4, 1.5]
 		];
@@ -1888,43 +2053,44 @@ export function upperArm(id: FighterId) {
 	if (id === 'gordafarid') {
 		const cuff = cloth(
 			[
-				[-22, 10, 10.4],
-				[-14, 9.4, 9.8],
+				[-22, 11.6, 12],
+				[-14, 10.2, 10.6],
 				[-6, 8.6, 8.9]
 			],
-			(a) => -19.4 - 0.8 * Math.cos(a),
+			(a) => -20 - 0.8 * Math.cos(a),
 			5,
-			0.6
+			0.8
 		);
-		drape(b, base, cuff, 30, 3);
-		border(b, gold, cuff, -0.2, 0.9, 30);
-		// Three close tiers of laced pauldron, stepping in down the arm.
+		drape(b, base, cuff, 40, 3);
+		border(b, gold, cuff, -0.2, 0.9, 40);
+		// Three laced lames spread like eaves from the point of the shoulder.
 		for (let tier = 2; tier >= 0; tier--) {
 			const y = 1.6 - tier * 5.2,
-				r = 11.7 - tier * 0.35;
+				r = 13.3 - tier * 0.55;
 			const plate: Station[] = [
-				[y - 4, r, r, 0, 0.55],
-				[y - 0.5, r - 0.5, r - 0.5],
-				[y + 3.8, r - 2.4, r - 2.4, 0, 1.05],
-				[y + 6.8, tier ? 7.4 : 4.4, tier ? 7.4 : 4.4],
-				[y + 8.4, tier ? 6 : 1.4, tier ? 6 : 1.4]
+				[y - 4.2, r + 1, r + 1, 0, 0.5],
+				[y - 0.6, r - 0.3, r - 0.3],
+				[y + 3.4, r - 2.4, r - 2.4, 0, 1.05],
+				[y + 6.8, tier ? 8.2 : 5.6, tier ? 8.2 : 5.6],
+				[y + 8.4, tier ? 6.4 : 1.4, tier ? 6.4 : 1.4]
 			];
-			form(b, leather, plate, 18);
-			for (let i = -5; i <= 5; i++)
+			form(b, leather, plate, 20);
+			// The lames are laced all the way round, as either face may lead.
+			for (let i = 0; i < 16; i++)
 				scale(
 					b,
 					round(plate),
 					(i + tier) % 3 ? copper : '#995024',
-					i * 0.38,
-					y - 0.6,
-					3.2,
-					2,
+					((i + (tier % 2) / 2) * Math.PI) / 8,
+					y - 0.8,
+					3.3,
+					2.45,
 					false,
 					0.3
 				);
-			band(b, y - 4, r + 0.45, r + 0.45, 0.9);
+			band(b, y - 4.2, r + 1.45, r + 1.45, 1);
 		}
-		cabochon(b, [0, 5.2, 9.7], 1.7, ruby);
+		cabochon(b, [0, 5.2, 10.9], 1.7, ruby);
 		return b;
 	}
 	// Zahak: a fitted scale sleeve below the mantle, bound in gold.
@@ -1981,10 +2147,10 @@ export function forearm(id: FighterId) {
 		// The violet robe continues through the elbow and opens at the wrist.
 		const bell = cloth(
 			[
-				[-29, 13, 13.2],
-				[-22, 11, 11.2],
-				[-14, 9.2, 9.4],
-				[-5, 8.2, 8.3],
+				[-29, 15.8, 16],
+				[-22, 13, 13.2],
+				[-14, 10.2, 10.4],
+				[-5, 8.4, 8.5],
 				[0, 7.6, 7.6],
 				[3, 6.9, 6.9],
 				[5.4, 4.8, 4.8],
@@ -1992,12 +2158,13 @@ export function forearm(id: FighterId) {
 			],
 			(a) => -24.6 - 1.8 * Math.cos(a),
 			6,
-			0.95
+			1.25
 		);
-		drape(b, violet, bell, 36, 11);
-		border(b, gold, bell, -0.2, 1, 36);
-		border(b, gold, bell, 5.4, 6, 36);
-		for (let i = -3; i <= 3; i++) palmette(b, patch(bell, 12, i * 0.48, 2.5), brassOld, 2.1);
+		drape(b, violet, bell, 48, 11);
+		border(b, gold, bell, -0.2, 1.2, 48);
+		border(b, gold, bell, 6, 6.8, 48);
+		for (let i = 0; i < 10; i++)
+			palmette(b, patch(bell, 14, (i * Math.PI) / 5, 2.6), i % 2 ? gold : brassOld, 2.7);
 		// Linen under-sleeve and a bound wrist.
 		form(
 			b,
@@ -2012,7 +2179,7 @@ export function forearm(id: FighterId) {
 		band(b, -31.4, 5.2, 4.8, 1.8, hide);
 		return b;
 	}
-	const r = k * (hero ? 1.05 : 1);
+	const r = k * (hero ? 1.15 : id === 'gordafarid' ? 1.06 : 1);
 	const bracer: Station[] = [
 		[-33, 5.4 * r, 5 * r, 0, 0.75],
 		[-29, 5.9 * r, 5.6 * r],
@@ -2020,25 +2187,27 @@ export function forearm(id: FighterId) {
 		[-15, 8.8 * r, 8.7 * r, 0, 1.1],
 		[-13, 9.2 * r, 9.1 * r, 0, 1.1]
 	];
-	form(b, hero ? '#4d2a20' : king ? '#8c5c25' : leather, bracer, 18);
+	form(b, hero ? '#4d2a20' : king ? brass : leather, bracer, 22);
+	// Rostam's cuffs are heavy castings with a proud, rolled lip.
+	const lip = hero ? 1.05 : 0.6;
 	for (const [y, h, color] of [
-		[-32.6, 1.9, gold],
+		[-32.6, hero ? 2.6 : 1.9, gold],
 		[-30.2, 0.7, brassOld],
 		[-16.6, 0.7, brassOld],
-		[-13.8, 2.1, gold]
+		[-13.8, hero ? 3 : 2.1, gold]
 	] as const) {
 		const [w, d] = at(bracer, y);
-		band(b, y, w + 0.6, d + 0.6, h, color);
+		band(b, y, w + lip, d + lip, h, color);
 	}
 	for (let i = -3; i <= 3; i++) {
 		const a = i * 0.46;
-		b.oval(shine, on(bracer, a, -13.8, 0.7), 0.55, 0.55, 0.5, 0, 5);
-		b.oval(shine, on(bracer, a, -32.6, 0.7), 0.45, 0.45, 0.4, 0, 5);
+		b.oval(shine, on(bracer, a, -13.8, lip + 0.1), 0.55, 0.55, 0.5, 0, 5);
+		b.oval(shine, on(bracer, a, -32.6, lip + 0.1), 0.45, 0.45, 0.4, 0, 5);
 	}
 	if (hero) {
 		// Rostam's lion is worked directly into the curved leather. It is
 		// inverted here, as up runs towards the wrist in guard.
-		beast(b, wrapped(bracer, 0, -23.2, 0.4), 0.84, shine, false, -1);
+		beast(b, wrapped(bracer, 0, -23.2, 0.4), 0.96, shine, false, -1);
 		for (const s of sides) {
 			fold(b, bracer, gold, s * 0.86, s * 1.08, -29.6, -17.2, 0.5, 0.25);
 			scroll(b, wrapped(bracer, s * 1.62, -20.4, 0.3), gold, 2.5, s, 0.42);
@@ -2072,55 +2241,44 @@ export function forearm(id: FighterId) {
 
 // ---------------------------------------------------------------- legs
 
-/** Full trousers: a long thigh, then soft gathers over the top of the boot. */
+/** Radius of each fighter's sharovar at the thigh, and where it billows. */
+const sharovar: Record<FighterId, [number, number]> = {
+	rostam: [13, 14.6],
+	zahak: [11.9, 12.6],
+	gordafarid: [12.3, 15.2],
+	'ibn-sina': [12, 14.2]
+};
+
+/** Full trousers which billow over the knee and are drawn into the boot.
+ * Every crease is carved into the one surface: diagonals dragged from the
+ * hip, slack swags above the knee, then tight gathers at the boot. */
 function trousers(b: Sculpt, id: FighterId) {
-	const { pants } = palettes[id];
-	const light = id === 'ibn-sina';
-	const crease = light
-		? '#c9ab82'
-		: id === 'rostam'
-			? '#281a2d'
-			: id === 'zahak'
-				? '#1b1424'
-				: '#2e1e38';
-	const ridge = light
-		? '#fff7de'
-		: id === 'rostam'
-			? '#584261'
-			: id === 'zahak'
-				? '#463652'
-				: '#66506e';
-	const k = id === 'rostam' ? 1.06 : id === 'gordafarid' ? 0.95 : 0.98;
-	const leg = (
-		[
-			[-55, 2.5, 2.5, 0, 0.5],
-			[-52, 6.6, 6.8, 0, 0.6],
-			[-48, 9.2, 9.5, 0, 0.8],
-			[-44, 11.1, 11.5, 0, 1],
-			[-39, 11.7, 12.1, 0, 1.08],
-			[-33, 10.7, 11.2, 0, 0.88],
-			[-26, 11.1, 11.6, 0, 1],
-			[-16, 12.3, 12.6, 0, 1],
-			[-6, 12.3, 12.4, 0, 1],
-			[1, 10.5, 10.5, 0, 0.85],
-			[7, 6, 6, 0, 0.7]
-		] as [number, number, number, number, number][]
-	).map(([y, w, d, z, shade]): Station => [y, w * k, d * k, z, shade]);
-	const rows = 17;
-	b.strip(pants, rows + 1, 36, (i, a, p) => {
-		const y = -55 + (62 * i) / rows;
+	const [t, k] = sharovar[id];
+	const leg: Station[] = [
+		[-56, 2.5, 2.5, 0, 0.42],
+		[-53, 0.56 * k, 0.58 * k, 0, 0.55],
+		[-49.5, 0.84 * k, 0.86 * k, 0, 0.78],
+		[-45, 0.98 * k, k, 0, 1],
+		[-39.5, k, 1.03 * k, 0, 1.1],
+		[-33, 0.6 * k + 0.4 * t, 0.62 * k + 0.4 * t, 0, 0.98],
+		[-25, 0.98 * t, 1.01 * t, 0, 0.96],
+		[-15, t, 1.02 * t],
+		[-6, 0.98 * t, 0.99 * t],
+		[1, 0.83 * t, 0.83 * t, 0, 0.85],
+		[7, 0.48 * t, 0.48 * t, 0, 0.7]
+	];
+	const rows = 21;
+	b.strip(palettes[id].pants, rows + 1, 54, (i, a, p) => {
+		const y = -56 + (63 * i) / rows;
 		const [w, d, z, shade] = at(leg, y);
-		const gather = Math.exp(-(((y + 46) / 7) ** 2)) * Math.cos(9 * a + 0.5 * Math.sin(2 * a)),
-			drag = Math.exp(-(((y + 25) / 12) ** 2)) * Math.sin(3 * a + y * 0.24),
-			quad = Math.exp(-(((y + 19) / 11) ** 2) + 2 * (Math.cos(a - 0.35) - 1));
-		const r = 0.7 * gather + 0.4 * drag + 0.8 * quad;
+		const gather = swell(y, -48, 6) * crest(9 * a + 0.5 * Math.sin(2 * a)),
+			drag = swell(y, -26, 11) * crest(3 * a + 0.2 * y),
+			swag = swell(y, -38, 7) * crest(0.5 * (y + 4 * Math.cos(a - 0.5))),
+			quad = swell(y, -19, 11) * Math.exp(2 * (Math.cos(a - 0.35) - 1));
+		const r = 0.95 * gather + 0.7 * drag + 0.6 * swag + 0.8 * quad;
 		p.set((w + r) * Math.sin(a), y, z + (d + r) * Math.cos(a));
-		return shade * (1 + 0.15 * gather + 0.09 * drag);
+		return shade * (1 + 0.2 * gather + 0.15 * drag + 0.12 * swag);
 	});
-	for (let i = 0; i < 2; i++) {
-		fold(b, leg, crease, -1.4 + i * 0.5, 0.8 + i * 0.5, -36 + i * 4, -25 - i * 2, 0.8, 0.15);
-		fold(b, leg, ridge, -1.2 + i * 0.5, 0.6 + i * 0.5, -33 + i * 4, -22.6 - i * 2, 0.5, 0.25);
-	}
 }
 
 export function thigh(id: FighterId) {
@@ -2129,9 +2287,9 @@ export function thigh(id: FighterId) {
 	if (id === 'rostam') {
 		// The coat hugs the hip, then opens into a shallow bell.
 		const coat: Station[] = [
-			[-30, 17.2, 17.4],
-			[-22, 16.4, 16.6],
-			[-12, 15.2, 15.4],
+			[-30, 18.6, 18.8],
+			[-22, 17.2, 17.4],
+			[-12, 15.5, 15.7],
 			[-3, 13.2, 13.2],
 			[5, 7.6, 7.6]
 		];
@@ -2141,7 +2299,7 @@ export function thigh(id: FighterId) {
 				coat,
 				a,
 				y + open * (0.9 * Math.sin(6 * a) + 0.34 * Math.sin(13 * a)),
-				open * (0.75 * Math.cos(a * 7 + y * 0.07) + 0.3 * Math.sin(13 * a))
+				open * (1.15 * crest(a * 7 + y * 0.07) + 0.3 * Math.sin(13 * a))
 			);
 		};
 		spottedHide(b, skirt, '#b47b48', 10, -30, 5, 6);
@@ -2150,22 +2308,22 @@ export function thigh(id: FighterId) {
 		// Crimson lappets show through the clefts of the scale tassets.
 		const silk = cloth(
 			[
-				[-38, 14.4, 14.6],
-				[-24, 13.9, 14.1],
-				[-8, 13.1, 13.2],
+				[-38, 16.6, 16.8],
+				[-24, 14.8, 15],
+				[-8, 13.2, 13.4],
 				[3, 8.4, 8.4]
 			],
 			petals(-28.5, 5.5, 2, Math.PI / 2),
 			8,
-			0.6
+			0.75
 		);
-		drape(b, crimson, silk, 48, 3);
-		border(b, gold, silk, -0.2, 0.9);
+		drape(b, crimson, silk, 64, 4);
+		border(b, gold, silk, -0.2, 0.9, 64);
 		const tasset = cloth(
 			[
-				[-32, 16.4, 16.6],
-				[-20, 15.4, 15.6],
-				[-8, 14, 14.2],
+				[-32, 18.4, 18.6],
+				[-20, 16.4, 16.6],
+				[-8, 14.2, 14.4],
 				[0, 11.6, 11.6],
 				[4, 7.8, 7.8]
 			],
@@ -2183,27 +2341,27 @@ export function thigh(id: FighterId) {
 					i * 0.34 + (j % 2) * 0.17,
 					5.4 + j * 4.5,
 					3.4,
-					2.55
+					2.8
 				);
-		border(b, gold, tasset, -0.2, 1.7);
+		border(b, gold, tasset, -0.2, 1.9);
 		for (const s of sides) seam(b, gold, tasset, (s * Math.PI) / 4, 0.5);
 	} else if (id === 'gordafarid') {
 		// Four parted silk lappets with a gryphon facing outwards.
 		const silk = cloth(
 			[
-				[-38, 16, 16.2],
-				[-26, 15, 15.2],
-				[-12, 13.7, 13.9],
-				[-2, 11.6, 11.6],
+				[-38, 18.4, 18.6],
+				[-26, 16.2, 16.4],
+				[-12, 14.2, 14.4],
+				[-2, 11.8, 11.8],
 				[4, 7.6, 7.6]
 			],
 			petals(-29.5, 7, 2),
 			8,
-			0.45
+			0.6
 		);
-		drape(b, crimson, silk, 48, 6);
-		border(b, gold, silk, -0.2, 1);
-		border(b, brassOld, silk, 2.6, 3.1);
+		drape(b, crimson, silk, 64, 6);
+		border(b, gold, silk, -0.2, 1.3, 64);
+		border(b, gold, silk, 2.9, 3.5, 64);
 		for (let i = 0; i < 4; i++) seam(b, gold, silk, Math.PI / 4 + (i * Math.PI) / 2, 0.45);
 		beast(b, patch(silk, 15, 0, 11.2, 0.2), 0.74, gold, true);
 		for (const s of sides) palmette(b, patch(silk, 15, (s * Math.PI) / 2, 6), gold, 4);
@@ -2212,11 +2370,11 @@ export function thigh(id: FighterId) {
 			[-7.4, 14.4]
 		]) {
 			const plate: Station[] = [
-				[y - 4, r + 0.4, r + 0.5, 0, 0.5],
-				[y, r - 0.3, r - 0.2],
-				[y + 6, r - 2.6, r - 2.6, 0, 0.8]
+				[y - 4, r + 1.5, r + 1.6, 0, 0.5],
+				[y, r, r + 0.1],
+				[y + 6, r - 2.4, r - 2.4, 0, 0.8]
 			];
-			form(b, leather, plate, 20);
+			form(b, leather, plate, 24);
 			for (let i = -7; i <= 6; i++)
 				scale(
 					b,
@@ -2225,11 +2383,11 @@ export function thigh(id: FighterId) {
 					(i + (y < -10 ? 0.5 : 0)) * 0.32,
 					y - 0.5,
 					3.4,
-					2.25,
+					2.5,
 					false,
 					0.3
 				);
-			band(b, y - 4, r + 0.9, r + 1, 0.9);
+			band(b, y - 4, r + 2, r + 2.1, 1.1);
 		}
 	} else {
 		// Long riding coat. Broad front and back gores part at the side vents.
@@ -2244,22 +2402,185 @@ export function thigh(id: FighterId) {
 			],
 			petals(-32, 5.5, 1),
 			7,
-			1
+			1.35
 		);
-		drape(b, teal, coat, 48, 8);
-		border(b, gold, coat, -0.2, 1);
-		border(b, gold, coat, 5.6, 6.2);
-		for (let i = -3; i <= 3; i++) palmette(b, patch(coat, 18, i * 0.38, 2.4), brassOld, 2.3);
-		arabesque(b, patch(coat, 16, 0, 12), gold, 5.4);
+		drape(b, teal, coat, 64, 8);
+		border(b, gold, coat, -0.2, 1.3, 64);
+		border(b, gold, coat, 5.6, 6.3, 64);
+		for (let i = -3; i <= 3; i++) palmette(b, patch(coat, 18, i * 0.38, 2.4), brassOld, 2.6);
+		arabesque(b, patch(coat, 16, 0, 12.6), gold, 6.4);
+		tendril(b, patch(coat, 15, 0, 0), gold, 19, 32, 1.7, 3, 0.42);
 		for (const s of sides) {
-			arabesque(b, patch(coat, 16, s * 1.02, 10.4), gold, 3.9);
-			seam(b, gold, coat, (s * Math.PI) / 2, 0.6);
+			arabesque(b, patch(coat, 16, s * 1.02, 11), gold, 4.6);
+			seam(b, gold, coat, (s * Math.PI) / 2, 0.75);
 		}
 	}
 	return b;
 }
 
-export function shin() {
+interface Boot {
+	/** Width of the whole boot, and depth of the creases at the ankle. */
+	girth: number;
+	slouch: number;
+	upper: string;
+	turn: string;
+	rim: string;
+	tooling: string;
+}
+const boots: Record<FighterId, Boot> = {
+	rostam: {
+		girth: 1.2,
+		slouch: 0.95,
+		upper: '#4a261c',
+		turn: hide,
+		rim: gold,
+		tooling: stitch
+	},
+	zahak: { girth: 1, slouch: 0.2, upper: leather, turn: leather, rim: gold, tooling: shine },
+	gordafarid: { girth: 1.12, slouch: 0.45, upper: leather, turn: hide, rim: gold, tooling: gold },
+	'ibn-sina': {
+		girth: 1.06,
+		slouch: 0.9,
+		upper: '#54291b',
+		turn: '#744029',
+		rim: '#8f5733',
+		tooling: '#a5683f'
+	}
+};
+
+/** Boot leather: a full calf above creases which have settled at the ankle. */
+function shaftOf(b: Sculpt, color: string, table: Station[], slouch: number) {
+	b.strip(color, 21, 28, (i, a, p) => {
+		// Two thirds of the rows go to the creases.
+		const y = i < 14 ? -49 + 1.5 * i : -28 + ((i - 14) * 26) / 6;
+		const [w, d, z, shade] = at(table, y);
+		const calf = swell(y, -17, 8) * Math.exp(-2.4 * (1 + Math.cos(a))),
+			crush =
+				swell(y, -37.5, 6.5) * crest(0.9 * y + 1.9 * Math.cos(a - 0.5) + 0.7 * Math.sin(2 * a));
+		const r = 0.8 * calf + slouch * crush;
+		p.set((w + r) * Math.sin(a), y, z + (d + r) * Math.cos(a));
+		return shade * (1 + 0.24 * slouch * crush);
+	});
+}
+
+/** Zahak's greave: one keeled plate that rises to a point below the knee. */
+function greave(b: Sculpt) {
+	const plate: Station[] = [
+		[-43.5, 6.6, 7.6, 0, 0.5],
+		[-41.5, 7.2, 8.4, 0, 0.85],
+		[-36, 6.7, 7.9, 0, 0.8],
+		[-29, 7.6, 8.8, -0.4, 0.84],
+		[-21, 9.2, 10.3, -0.9, 0.92],
+		[-14, 9.5, 10.5, -0.9, 0.86],
+		[-8, 9.7, 10.5, -0.6, 0.92],
+		[-4.5, 10.6, 11.2, -0.4, 1.05],
+		[-3.6, 8.6, 9.2, -0.4, 0.45]
+	];
+	const last = plate.length - 1;
+	const peak = (a: number) => 3.2 * Math.exp(3 * (Math.cos(a) - 1));
+	const keel = (a: number) => Math.exp(9 * (Math.cos(a) - 1));
+	b.strip(brass, plate.length, 28, (i, a, p) => {
+		const [y, w, d, z = 0, shade = 1] = plate[i];
+		const r = 0.9 * keel(a);
+		p.set(
+			(w + r) * Math.sin(a),
+			y + (i >= last - 1 ? peak(a) : i === last - 2 ? 0.4 * peak(a) : 0),
+			z + (d + r) * Math.cos(a)
+		);
+		return shade * (1 + 0.16 * keel(a));
+	});
+	const rim: Knot[] = [];
+	for (let i = 0; i <= 28; i++) {
+		const a = (i * Math.PI) / 14,
+			r = 0.2 + 0.9 * keel(a);
+		rim.push([(10.6 + r) * Math.sin(a), -4.5 + peak(a), -0.4 + (11.2 + r) * Math.cos(a), 0.85]);
+	}
+	b.sweep(gold, rim, 5);
+	band(b, -10.6, 10.3, 11.7, 1.2, gold, -0.6);
+	band(b, -38.4, 7.4, 9.1, 0.9, gold);
+	band(b, -41.8, 7.9, 9.5, 1.9, gold);
+	b.sweep(
+		shine,
+		[
+			[0, -37.5, 8.7, 0.2],
+			[0, -29, 9.5, 0.5],
+			[0, -20.5, 10.6, 0.6],
+			[0, -12, 10.9, 0.25]
+		],
+		5
+	);
+	for (const s of sides) {
+		tendril(b, wrapped(plate, s * 0.62, 0, 0.4), gold, -36, -12.6, 2.2, 4, 0.5);
+		tendril(b, wrapped(plate, s * 1.75, 0, 0.1), gold, -35, -12.6, 2.4, 3, 0.45);
+	}
+	palmette(b, wrapped(plate, 0, -8.4, 1.1), shine, 3);
+}
+
+/** Boots are cut for each fighter. Without one, returns the plain pattern. */
+export function shin(id?: FighterId) {
+	if (!id) return splintedShin();
+	const b = new Sculpt(),
+		{ girth: k, slouch, upper, turn, rim, tooling } = boots[id];
+	const fit = (table: Station[]) =>
+		table.map(([y, w, d, z = 0, shade = 1]): Station => [y, w * k, d * k, z, shade]);
+	const calf = fit([
+		[-49, 5.2, 5.8, 0, 0.6],
+		[-44, 5.6, 6.4, 0, 0.9],
+		[-39, 5.8, 6.7, 0, 0.9],
+		[-32, 6.5, 7.3, -0.3],
+		[-24, 8, 8.9, -0.9, 1.1],
+		[-16, 8.7, 9.5, -1],
+		[-9, 8.3, 9, -0.5, 0.85],
+		[-2, 7, 7.2, 0, 0.55]
+	]);
+	shaftOf(b, upper, calf, slouch);
+	if (id === 'zahak') {
+		greave(b);
+		return b;
+	}
+	// The top of the boot is turned down over the calf and bound at both edges.
+	const cuff = fit([
+		[-17.4, 8.9, 9.7, -0.9, 0.45],
+		[-15.6, 9.6, 10.4, -0.8, 0.92],
+		[-8, 10.5, 11.1, -0.5, 1.12],
+		[-5.6, 8.8, 9.4, -0.5, 0.45]
+	]);
+	form(b, turn, cuff, 26);
+	for (const y of [-15.8, -7.2]) {
+		const [w, d, z] = at(cuff, y);
+		band(b, y, w + 0.5, d + 0.5, 1.7, rim, z);
+	}
+	for (let i = 0; i < 8; i++)
+		scroll(
+			b,
+			wrapped(cuff, (i * Math.PI) / 4, -11.5, 0.25),
+			i % 2 ? tooling : rim,
+			2.4,
+			i % 2 ? -1 : 1,
+			0.44
+		);
+	if (id === 'gordafarid') {
+		// Gilt vines climb the shin and both flanks from a slim ankle ring.
+		tendril(b, wrapped(calf, 0, 0, 0.4), gold, -37, -18.6, 2, 4, 0.45);
+		for (const s of sides)
+			tendril(b, wrapped(calf, s * 1.5, 0, 0.35), gold, -33, -18.6, 2.1, 2, 0.42);
+		const [w, d, z] = at(calf, -38.6);
+		band(b, -38.6, w + 0.9, d + 0.9, 1.1, gold, z);
+	} else {
+		// Low relief worked into the leather, clear of the creases.
+		for (const s of sides)
+			tendril(b, wrapped(calf, s * 1.05, 0, 0.1), tooling, -30, -18.8, 2.2, 2, 0.42);
+	}
+	if (id === 'rostam') {
+		const [w, d, z] = at(calf, -30.6);
+		band(b, -30.6, w + 0.7, d + 0.7, 2.3, hide, z);
+		b.oval(gold, face(calf, -3.4, -30.6, 1), 1.9, 1.8, 0.8, 0, 8);
+		b.oval(leather, face(calf, -3.4, -30.6, 1.6), 0.95, 0.85, 0.45, 0, 6);
+	}
+	return b;
+}
+
+function splintedShin() {
 	const b = new Sculpt();
 	const shaft: Station[] = [
 		[-49, 5.2, 5.8, 0, 0.65],
@@ -2352,9 +2673,21 @@ export function shin() {
 	return b;
 }
 
-export function foot() {
+/** Width and length of the last. Sole height and ankle never change. */
+const lasts: Record<FighterId, V3> = {
+	rostam: [0.94, 1, 0.97],
+	zahak: [0.8, 1, 0.93],
+	gordafarid: [0.86, 1, 0.96],
+	'ibn-sina': [0.84, 1, 0.95]
+};
+
+export function foot(id?: FighterId) {
 	// A narrower last keeps the same sole height and planted ankle.
-	const b = new Fitted([0.79, 1, 0.92]);
+	const b = new Fitted(id ? lasts[id] : [0.79, 1, 0.92]);
+	const plated = id === 'zahak',
+		// Rostam and Ibn Sina wear plain, soft boots without gilding.
+		gilded = !id || plated || id === 'gordafarid',
+		vamp = plated ? brass : id === 'ibn-sina' ? '#744029' : hide;
 	// Ground contact is the flat outsole at y = -9.
 	b.loft(
 		'#1b1017',
@@ -2381,12 +2714,12 @@ export function foot() {
 		[5, 7.1, 8.5, 0.6],
 		[10, 7.4, 7.8, 0, 0.7]
 	];
-	form(b, leather, upper, 18);
+	form(b, id ? boots[id].upper : leather, upper, 18);
 	// Toe cap, heel counter and instep.
-	b.oval(hide, [0, -3.4, 18], 8.3, 3.4, 7.7, 0, 16);
-	b.oval(hide, [0, -1.8, -3.6], 8, 4.8, 6.2, 0, 12);
+	b.oval(vamp, [0, -3.4, 18], 8.3, 3.4, 7.7, 0, 16);
+	b.oval(vamp, [0, -1.8, -3.6], 8, 4.8, 6.2, 0, 12);
 	b.sweep(
-		hide,
+		vamp,
 		[
 			[0, 5.5, 7.6, 2.5],
 			[0, 1.2, 12.6, 3.3],
@@ -2401,17 +2734,19 @@ export function foot() {
 		const a = i * 0.29;
 		seamLine.push([8.5 * Math.sin(a), -3.2 + 2.5 * Math.cos(a), 16.2 - 1.6 * Math.cos(a), 0.45]);
 	}
-	b.sweep(gold, seamLine, 5);
-	for (let i = 0; i < 2; i++) {
+	b.sweep(gilded ? gold : '#1d0d10', seamLine, 5);
+	// On Zahak the flex creases become the lames of a gilded sabaton.
+	const lame = plated ? 1.75 : 1;
+	for (let i = 0; i < (plated ? 3 : 2); i++) {
 		const z = 9.5 + i * 3.4,
 			y = 3 - i * 1.9;
 		b.sweep(
-			'#1d0d10',
+			plated ? (i % 2 ? gold : brassOld) : '#1d0d10',
 			[
 				[-7.4, -2.6, z - 1, 0.2],
-				[-4.4, y - 0.6, z + 0.7, 0.6],
-				[0, y + 0.5, z, 0.5],
-				[4.4, y - 0.6, z + 0.7, 0.6],
+				[-4.4, y - 0.6, z + 0.7, 0.6 * lame],
+				[0, y + 0.5, z, 0.5 * lame],
+				[4.4, y - 0.6, z + 0.7, 0.6 * lame],
 				[7.4, -2.6, z - 1, 0.2]
 			],
 			5
@@ -2437,19 +2772,20 @@ export function foot() {
 			],
 			6
 		);
-		b.oval(gold, [s * 7.9, 0.2, 6], 1.3, 1.3, 1.3, 0, 8);
+		if (gilded) b.oval(gold, [s * 7.9, 0.2, 6], 1.3, 1.3, 1.3, 0, 8);
 	}
-	// Ankle roll and curled Persian toe.
+	// Ankle roll. Only the plain pattern keeps its curled Persian toe.
 	band(b, 4.4, 8, 9.1, 2, hide, 0.6);
-	band(b, 7.6, 8, 8.5, 1.2, gold);
-	b.sweep(
-		gold,
-		[
-			[0, -5.2, 23.8, 1.4],
-			[0, -3.2, 25.8, 0.95],
-			[0, -0.2, 26.2, 0.2]
-		],
-		6
-	);
+	if (gilded) band(b, 7.6, 8, 8.5, 1.2, gold);
+	if (!id)
+		b.sweep(
+			gold,
+			[
+				[0, -5.2, 23.8, 1.4],
+				[0, -3.2, 25.8, 0.95],
+				[0, -0.2, 26.2, 0.2]
+			],
+			6
+		);
 	return b;
 }

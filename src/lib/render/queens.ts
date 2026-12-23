@@ -201,6 +201,27 @@ function puff(b: Sculpt, ink: string, table: Station[], n: number, folds: number
 	});
 }
 
+/** A crest that is narrower than its valley, as in heavy cloth. */
+const crease = (p: number) => Math.sin(p + 0.5 * Math.sin(p));
+
+/** Trousers modelled as one surface: gathers above the knee, and drag lines
+ * winding up the thigh. The folds die away inside the overskirt and the joint. */
+function breeches(b: Sculpt, ink: string, table: Station[], gather: number, drag: number) {
+	const path = table.map(([y, w, d, , shade = 1]): Knot => [y, w, d, shade]),
+		rows = 22;
+	b.strip(ink, rows + 1, 28, (row, a, p) => {
+		const [y, w, d, shade] = bend(path, row / rows),
+			knee = Math.exp(-(((y + 40) / 8) ** 2)),
+			hang = ease(-y / 12) * ease((y + 52) / 9);
+		const fold =
+			hang *
+			(gather * knee * crease(6 * a + 0.9 * Math.sin(y * 0.3)) +
+				drag * (1 - 0.6 * knee) * crease(3 * a + y * 0.24 + 0.7 * Math.sin(a - y * 0.1)));
+		p.set((w + fold) * Math.sin(a), y, (d + fold) * Math.cos(a));
+		return shade * (1 + 0.3 * fold);
+	});
+}
+
 /** Surface of a form, addressed by azimuth (0 is front) and elevation. */
 function shell(table: Station[]): Skin {
 	return (a, y, lift) => {
@@ -370,7 +391,7 @@ function cypress(b: Sculpt, look: Look, at: Place, h: number, tiers = 7) {
 	for (let i = 0; i < tiers; i++) {
 		const t = i / tiers,
 			y = h * (0.02 + 0.8 * t),
-			reach = h * 0.21 * Math.sin(Math.PI * (0.2 + 0.72 * t));
+			reach = h * 0.235 * Math.sin(Math.PI * (0.2 + 0.72 * t));
 		for (const s of sides)
 			leaf(
 				b,
@@ -378,11 +399,11 @@ function cypress(b: Sculpt, look: Look, at: Place, h: number, tiers = 7) {
 				at,
 				[0, y],
 				[s * reach, y + h * 0.17],
-				h * 0.034,
+				h * 0.046,
 				-s * 0.16
 			);
 	}
-	leaf(b, look.trimLit, at, [0, h * 0.78], [0, h * 1.04], h * 0.036);
+	leaf(b, look.trimLit, at, [0, h * 0.78], [0, h * 1.04], h * 0.045);
 	for (const s of sides)
 		scroll(b, look.trim, (x, y) => at(s * h * 0.17 + x, -h * 0.1 + y), h * 0.1, s, h * 0.018, 1.6);
 }
@@ -1042,8 +1063,8 @@ function peplum(top: number, front: number, rear: number, out: number, gap: numb
 			turn = Math.sin(a / 2) ** 2,
 			flute = pleat(a, 8) * v * v;
 		// Narrow under the belt, then wide enough to clear both hips.
-		const w = 14 + out + 12.5 * v ** 0.6 + flute * 1.4,
-			d = 10.8 + out + 7 * v ** 0.6 + flute * 1.4;
+		const w = 14 + out + 12.5 * v ** 0.6 + flute * 1.9,
+			d = 10.8 + out + 7 * v ** 0.6 + flute * 1.9;
 		return [
 			w * Math.sin(a),
 			mix(top, mix(front, rear, turn), v) + 0.5 * v * v * pleat(a + 0.2, 8),
@@ -1054,6 +1075,28 @@ function peplum(top: number, front: number, rear: number, out: number, gap: numb
 const pleated = (gap: number) => (u: number, v: number) =>
 	0.84 + 0.12 * v + 0.28 * v * pleat(Math.PI + u * (Math.PI - gap), 8);
 
+/** Cloth slung from the girdle over one hip and caught up behind. It follows the
+ * flare of the outer peplum (out = 1) and stands clear of its deepest flutes. */
+function hipSwag(s: number, front: number, rear: number, drop: number, plies: number): Skin {
+	return drape((u, v) => {
+		const k = (s * u + 1) / 2,
+			a = s * mix(0.34, 2.7, k),
+			sag = Math.sin(Math.PI * clamp(k)),
+			y = mix(8.4 - 3 * sag, 5.6 - drop * sag, v);
+		const hemline = mix(front, rear, Math.sin(a / 2) ** 2),
+			fall = clamp((9.5 - y) / (9.5 - hemline)),
+			ply = 0.55 * sag * (1 + crease(v * plies + 1.2 * k));
+		const out = 0.8 + 1.9 * fall * fall + ply;
+		return [
+			(15 + out + 12.5 * fall ** 0.6) * Math.sin(a),
+			y,
+			-0.4 + (11.8 + out + 7 * fall ** 0.6) * Math.cos(a)
+		];
+	});
+}
+/** Light along the plies of a hip swag. */
+const slung = (s: number, plies: number) => (u: number, v: number) =>
+	0.94 + 0.17 * crease(v * plies + 0.6 * (s * u + 1));
 function riverTorso(b: Atelier, t: Relief, look: Look) {
 	const skin: Skin = (a, y, lift) => t.around(a, y, lift);
 	const steel = [look.metal, '#7a8494', '#acb6c3'];
@@ -1068,17 +1111,17 @@ function riverTorso(b: Atelier, t: Relief, look: Look) {
 	const low = weave(look.robe, look.robeDeep, (u, v) => 0.92 + 0.12 * Math.sin(u * 7 + v * 2));
 	for (const s of sides) {
 		// Linen surcoat, cut away from the cuirass and bound in gold.
-		const near = s > 0 ? 0.92 : -2.95,
-			far = s > 0 ? 2.95 : -0.92;
+		// It sweeps back below the breast, so the mail draws the waist.
 		const coat: Skin = (u, v, lift) => {
-			const a = mix(near, far, (u + 1) / 2);
+			const lead = mix(0.98, 1.42, ease(v * 1.4)),
+				a = s > 0 ? mix(lead, 2.95, (u + 1) / 2) : mix(-2.95, -lead, (u + 1) / 2);
 			return skin(a, mix(57.5, 17, v), 1 + lift + 0.4 * v * Math.sin(a * 8));
 		};
 		sheet(b, coat, 7, steps(8), 0.5, low);
 		edge(b, look.trim, coat, -s, 0.75, 0.3, 10);
 		edge(b, look.trimLit, coat, -s * 0.86, 0.26, 0.6, 10);
 		for (const v of [0.4, 0.72])
-			scroll(b, look.trim, patch(coat, -s * 0.5, v, 18, -40, 0.6), 2.6, s, 0.34);
+			scroll(b, look.trim, patch(coat, -s * 0.5, v, 13, -40, 0.6), 2.6, s, 0.34);
 		// Raised silver borders follow the breast and close over the ribs.
 		carve(b, look.metalLit, t, s, 0.7, [
 			[0, 47.5, 0.5],
@@ -1117,14 +1160,16 @@ function riverTorso(b: Atelier, t: Relief, look: Look) {
 
 	const tier = peplum(9.5, -12, -22, 1, 0.5),
 		under = peplum(8, -17, -28, 0, 0.42);
-	sheet(b, under, 16, steps(5), 0.4, weave(look.lining, look.liningDeep, pleated(0.42)));
-	sheet(b, tier, 16, steps(5), 0.4, weave(look.robe, look.robeDeep, pleated(0.5)));
-	hem(b, look.trim, tier, 1, 0.6, 0, 40);
-	hem(b, look.trim, under, 1, 0.45, 0, 40);
+	sheet(b, under, 24, steps(5), 0.4, weave(look.lining, look.liningDeep, pleated(0.42)));
+	sheet(b, tier, 24, steps(5), 0.4, weave(look.robe, look.robeDeep, pleated(0.5)));
+	hem(b, look.trim, tier, 1, 0.6, 0, 48);
+	hem(b, look.trim, under, 1, 0.45, 0, 48);
 	for (const s of sides) {
 		edge(b, look.trim, tier, s, 0.6, 0, 5);
-		lotus(b, look, patch(tier, s * 0.72, 0.62, 62, -26, 0.6), 3.4);
-		scroll(b, look.trim, patch(tier, s * 0.48, 0.6, 62, -28, 0.6), 2.8, s, 0.32);
+		// Linen caught up over the hip in long sweeping folds.
+		const swag = hipSwag(s, -12, -22, 15, 12);
+		sheet(b, swag, 7, steps(8), 0.35, weave(look.robeLit, look.robeDeep, slung(s, 12)));
+		hem(b, look.trimLit, swag, 1, 0.42, 0, 14);
 	}
 	// Plated belt with the great pearl.
 	band(b, 11.4, 14.8, 11.4, 6.2, look.metal, 0);
@@ -1160,6 +1205,22 @@ function courtTorso(b: Atelier, t: Relief, look: Look) {
 		8
 	);
 	for (const s of sides) {
+		// Solid gold brocade down both sides of the opening.
+		const placket: Skin = (u, v, lift) => {
+			const y = mix(57, 16.5, v),
+				inner = 0.9 + 0.11 * Math.max(0, y - 49),
+				outer = 3 + 0.026 * (y - 16.5),
+				k = (s * u + 1) / 2;
+			return t.at(s * mix(inner, outer, k), y, 0.12 + lift);
+		};
+		sheet(
+			b,
+			placket,
+			1,
+			steps(8),
+			0.14,
+			weave(look.trim, look.trim, () => 0.82)
+		);
 		carve(b, look.trimLit, t, s, 0.3, [
 			[1.9, 62, 0.45],
 			[1.7, 56, 0.5],
@@ -1175,8 +1236,8 @@ function courtTorso(b: Atelier, t: Relief, look: Look) {
 			[3, 15, 0.55]
 		]);
 		for (let i = 0; i < 9; i++) {
-			const at: Place = (x, y) => t.at(s * 2.1 + x, 17.5 + i * 3.7 + y, 0.2);
-			leaf(b, i % 2 ? look.trimLit : look.trim, at, [s * 0.8, -1.2], [-s * 0.6, 1.5], 0.46);
+			const at: Place = (x, y) => t.at(s * 2.1 + x, 17.5 + i * 3.7 + y, 0.4);
+			leaf(b, i % 2 ? look.trimLit : look.lining, at, [s * 0.8, -1.2], [-s * 0.6, 1.5], 0.46);
 		}
 		// Gold couching climbs from the ribs across breast and shoulder.
 		const vine: V3[] = [
@@ -1252,32 +1313,20 @@ function courtTorso(b: Atelier, t: Relief, look: Look) {
 
 	const under = peplum(8, -17, -28, 0, 0.42),
 		tier = peplum(9.5, -13, -23, 1, 0.5);
-	sheet(b, under, 16, steps(5), 0.4, weave(look.lining, look.liningDeep, pleated(0.42)));
-	sheet(b, tier, 16, steps(5), 0.4, weave(look.robe, look.lining, pleated(0.5)));
-	hem(b, look.trimLit, tier, 1, 0.55, 0, 40);
-	hem(b, look.trim, tier, 0.8, 0.36, 0.5, 40);
-	hem(b, look.trim, under, 1, 0.4, 0, 40);
+	// Both layers are robe velvet with quiet hems: the gown falls unbroken from the
+	// belt, and the gold is saved for its opening and its lowest border.
+	sheet(b, under, 24, steps(5), 0.4, weave(look.robe, look.lining, pleated(0.42)));
+	sheet(b, tier, 24, steps(5), 0.4, weave(look.robe, look.lining, pleated(0.5)));
+	hem(b, look.robeDeep, tier, 1, 0.45, 0, 48);
+	hem(b, look.robeDeep, under, 1, 0.4, 0, 48);
 	for (const s of sides) {
 		edge(b, look.trimLit, tier, s, 0.6, 0, 5);
-		lotus(b, look, patch(tier, s * 0.72, 0.5, 62, -28, 0.6), 3);
-		scroll(b, look.trim, patch(tier, s * 0.5, 0.5, 62, -29, 0.6), 2.5, s, 0.3);
-		// Two plies of wine silk slung low over the hip.
-		for (const ply of [0, 1])
-			b.sweep(
-				ply ? look.veilLit : look.veil,
-				steps(9).map((k): Knot => {
-					const a = s * mix(0.35, 2.7, k),
-						sag = Math.sin(k * Math.PI);
-					return [
-						(16.6 + 6 * sag) * Math.sin(a),
-						7.4 - (7 + 3.4 * ply) * sag,
-						(13.4 + 4.6 * sag) * Math.cos(a) - 0.4,
-						0.5 + (1.5 - 0.5 * ply) * sag
-					];
-				}),
-				8,
-				0.2
-			);
+		// Wine silk slung low over the hip, sprigged with gold.
+		const swag = hipSwag(s, -13, -23, 18, 14);
+		sheet(b, swag, 7, steps(8), 0.3, weave(look.veil, look.veil, slung(s, 14)));
+		hem(b, look.veilLit, swag, 1, 0.36, 0, 14);
+		for (const u of [-0.45, 0, 0.45])
+			rosette(b, look.trim, look.trimLit, patch(swag, u, 0.66, 27, -18, 0.4), 1.5, 4);
 	}
 	band(b, 11.4, 14.7, 11.3, 6.2, look.lining, 0);
 	band(b, 14.5, 15, 11.6, 1.3, look.trimLit, 0);
@@ -1318,59 +1367,81 @@ export function back(id: QueenId): Sculpt {
 				fold = pleat(u * 1.5, 6);
 			return [
 				-u * w - 0.9 * v * fold,
-				9 - drop * v + 3 * v * u * u,
-				-12 - set - 5.5 * v ** 0.45 - 14 * v ** 1.3 + (5 + 5 * v) * u * u + 2.2 * v * fold
+				9 - drop * v + 5 * v * u * u,
+				-12 - set - 5.5 * v ** 0.45 - 14 * v ** 1.3 + (5 + 5 * v) * u * u + 2.8 * v * fold
 			];
 		});
 	const light = (u: number, v: number) => 0.94 - 0.24 * v * pleat(u * 1.5, 6);
-	const outer = train(water ? 58 : 56, 14, 1.2),
-		inner = train(63, 12, 0);
-	sheet(b, inner, 9, steps(8), 0.4, weave(look.lining, look.liningDeep, light));
+	const outer = train(water ? 64 : 62, 14, 1.2),
+		inner = train(69, 12, 0);
+	sheet(b, inner, 12, steps(8), 0.4, weave(look.lining, look.liningDeep, light));
 	hem(b, look.trim, inner, 1, 0.5, 0, 24);
 	const dyed = weave(look.robe, water ? look.lining : look.liningDeep, light);
-	sheet(b, outer, 9, steps(8), 0.5, dyed);
+	sheet(b, outer, 12, steps(8), 0.5, dyed);
 	hem(b, look.trimLit, outer, 1, 0.65, 0, 24);
-	hem(b, look.trim, outer, 0.92, 0.36, 0.6, 24);
+	hem(b, look.trim, outer, water ? 0.92 : 0.89, 0.36, 0.6, 24);
 	for (const s of sides) edge(b, look.trimLit, outer, s, 0.6, 0, 10);
 	if (water) {
 		// Teal brocade gore: lotus rising from the waves.
 		const gore: Skin = (u, v, lift) => outer(u * mix(0.3, 0.46, v), v * 0.97, 0.7 + lift);
 		sheet(b, gore, 5, steps(7), 0.3, weave(look.lining, look.lining, light));
 		for (const s of sides) edge(b, look.trimLit, gore, s, 0.45, 0, 9);
-		lotus(b, look, patch(outer, 0, 0.5, 20, -58, 1.1), 5.6);
-		lotus(b, look, patch(outer, 0, 0.26, 17, -58, 1.1), 3.2);
+		lotus(b, look, patch(outer, 0, 0.5, 20, -64, 1.1), 6.2);
+		lotus(b, look, patch(outer, 0, 0.26, 17, -64, 1.1), 3.4);
 		for (const s of sides) {
 			for (let i = 0; i < 3; i++)
 				scroll(
 					b,
 					look.trim,
-					patch(outer, s * (0.12 + 0.03 * i), 0.7 + i * 0.09, 23, -58, 1.1),
+					patch(outer, s * (0.12 + 0.03 * i), 0.7 + i * 0.09, 23, -64, 1.1),
 					2.5,
 					s,
 					0.34
 				);
-			lotus(b, look, patch(outer, s * 0.74, 0.7, 24, -58, 0.7), 3.4);
+			lotus(b, look, patch(outer, s * 0.74, 0.7, 24, -64, 0.7), 3.4);
 		}
 	} else {
-		cypress(b, look, patch(outer, 0, 0.8, 23, -56, 0.7), 32, 9);
+		const border: Skin = (u, v, lift) => outer(u, mix(0.9, 0.98, v), 0.45 + lift);
+		sheet(b, border, 12, [0, 0.5, 1], 0.2, weave(look.trim, look.trim, light));
+		cypress(b, look, patch(outer, 0, 0.79, 23, -62, 0.7), 33, 9);
 		for (const s of sides) {
-			cypress(b, look, patch(outer, s * 0.62, 0.84, 24, -56, 0.7), 19, 6);
-			scroll(b, look.trim, patch(outer, s * 0.32, 0.84, 24, -56, 0.7), 2.6, s, 0.32);
+			cypress(b, look, patch(outer, s * 0.62, 0.81, 24, -62, 0.7), 20, 6);
+			scroll(b, look.trim, patch(outer, s * 0.32, 0.82, 24, -62, 0.7), 2.6, s, 0.32);
+			// Two falls of silk meet at the back of the girdle and lie on the train.
+			// Their bearing keeps the sign of the train's, and so its winding.
+			const veil: Skin = (u, v, lift) => {
+				const q = s > 0 ? mix(0.03, 0.98, (u + 1) / 2) : mix(-0.98, -0.03, (u + 1) / 2),
+					sag = Math.sin(Math.PI * Math.abs(q) ** 0.85);
+				return outer(
+					q,
+					mix(0.01 + 0.07 * sag, 0.06 + 0.34 * sag, v),
+					1.2 + 0.5 * crease(v * 11 + sag) + lift
+				);
+			};
+			sheet(
+				b,
+				veil,
+				6,
+				steps(8),
+				0.2,
+				weave(look.veil, look.veil, (_, v) => 0.96 + 0.18 * crease(v * 11 + 0.6))
+			);
+			hem(b, look.veilLit, veil, 1, 0.34, 0, 12);
 		}
 	}
 
 	// Silk swag between the shoulder blades, then two long tails on the wind.
 	const swag = drape((u, v) => {
 		const sag = 1 - u * u,
-			ply = Math.sin(v * 11) * 0.8;
+			ply = crease(v * 13 + 1.4 * u * u) * 1.15;
 		return [
 			-u * 18.5,
-			mix(55, 48, v) - sag * mix(12, 33, v),
+			mix(55, 48, v) - sag * mix(13, 38, v),
 			-9.5 - sag * mix(5, 7, v) - ply * (0.4 + sag)
 		];
 	});
 	const silk = gauze(look, 12);
-	sheet(b, swag, 7, steps(9), 0.3, silk);
+	sheet(b, swag, 9, steps(12), 0.3, silk);
 	hem(b, look.veilLit, swag, 1, 0.32, 0, 18);
 	for (const s of sides) {
 		const path: Knot[] = [
@@ -1419,7 +1490,9 @@ export function sash(id: QueenId): Sculpt {
 		]);
 	const light = (u: number, v: number) =>
 		0.92 + 0.1 * v + 0.16 * v * Math.sin(u * 7 + 0.8 * Math.sin(v * 3));
-	const cloth = panel(1.5, water ? 9 : 7.8, water ? -40 : -38, water ? -32 : -34, 0);
+	// Sudabeh's gown is split to the belt: only the short ends of her girdle hang
+	// here, so that the dark trousers and tooled boots show between the panels.
+	const cloth = water ? panel(1.5, 9, -40, -32, 0) : panel(1.5, 5.4, -24, -17, 0);
 	sheet(b, cloth, 6, steps(8), 0.45, weave(look.lining, look.liningDeep, light));
 	hem(b, look.trimLit, cloth, 1, 0.55, 0, 12);
 	for (const s of sides) {
@@ -1462,9 +1535,7 @@ export function sash(id: QueenId): Sculpt {
 		pearl(b, [0, -13.2, 6.2], 0.9, 8);
 		b.oval(PEARL, [0, -17.4, 6.7], 1.15, 1.7, 1.15, 0, 8);
 	} else {
-		cypress(b, look, patch(cloth, 0, 0.8, 7.5, -38, 0.5), 17, 6);
-		for (const s of sides)
-			scroll(b, look.trim, patch(cloth, s * 0.4, 0.17, 6, -38, 0.5), 1.4, s, 0.24);
+		cypress(b, look, patch(cloth, 0, 0.78, 5.2, -25, 0.5), 11, 5);
 		// Her bronze mirror, worn face inward, hangs from the girdle.
 		const mx = 11.6,
 			my = -13.5,
@@ -1592,26 +1663,26 @@ export function upperArm(id: QueenId): Sculpt {
 				[6.4, 5, 5.1, 0, 1.05],
 				[8.6, 1, 1]
 			];
-	puff(b, look.robe, sleeve, 24, water ? 5 : 4, water ? 0.5 : 0.18);
+	puff(b, look.robe, sleeve, 24, water ? 5 : 4, water ? 0.72 : 0.26);
 	const cloth = shell(sleeve);
 	if (water) {
 		// Embroidered linen cap, edged in gold over a single silver lame.
 		const lame: Station[] = [
-			[-7.4, 8.5, 8.7, 0, 0.7],
-			[-5, 8.4, 8.6],
+			[-8.6, 9.2, 9.4, 0, 0.7],
+			[-5, 8.9, 9.1],
 			[1, 7.4, 7.6, 0, 1.1]
 		];
 		form(b, look.metal, lame, 20);
-		band(b, -7.1, 8.8, 9, 0.8, look.metalLit);
+		band(b, -8.3, 9.5, 9.7, 0.9, look.metalLit);
 		const cap: Station[] = [
-			[-4.6, 9, 9.2, 0, 0.8],
-			[-1, 8.8, 9],
-			[3.4, 7.6, 7.8, 0, 1.05],
+			[-5.2, 9.9, 10.1, 0, 0.8],
+			[-1, 9.2, 9.4],
+			[3.4, 7.8, 8, 0, 1.05],
 			[6.8, 5.1, 5.2, 0, 1.1],
 			[9.2, 1, 1]
 		];
 		form(b, look.robeLit, cap, 22);
-		band(b, -4.3, 9.3, 9.5, 1.2, look.trimLit);
+		band(b, -4.9, 10.2, 10.4, 1.2, look.trimLit);
 		const top = shell(cap);
 		for (const a of [-1.5, 0, 1.5]) {
 			lotus(b, look, patch(top, a, 1, 8.6, 1, 0.15), 2.4);
@@ -1671,7 +1742,7 @@ export function forearm(id: QueenId): Sculpt {
 			],
 			24,
 			5,
-			0.4
+			0.62
 		);
 		// Shaped vambrace, flared at the elbow and chased with running water.
 		const guard: Station[] = [
@@ -1793,16 +1864,16 @@ function skirt({ front, rear, out }: Cut): Skin {
 		const a = OPEN + (u + 1) * HALF,
 			y = mix(TOP, mix(front, rear, ease((1 - u) / 0.8)), v),
 			d = (TOP - y) / 50,
-			r = 8 + out + 12.5 * d ** 1.2 + 2.4 * d * d * pleat(a, FOLDS);
+			r = 8 + out + 14 * d ** 1.08 + 3.2 * d * d * pleat(a, FOLDS);
 		return [
 			r * Math.sin(a) - 6 * d * d,
-			y + 0.9 * d * d * pleat(a + 0.25, FOLDS),
+			y + 1.2 * d * d * pleat(a + 0.25, FOLDS),
 			r * 0.96 * Math.cos(a)
 		];
 	});
 }
 const swing = (u: number, v: number) =>
-	0.82 + 0.14 * v + 0.3 * v * pleat(OPEN + (u + 1) * HALF, FOLDS);
+	0.82 + 0.14 * v + 0.34 * v * pleat(OPEN + (u + 1) * HALF, FOLDS);
 
 export function thigh(id: QueenId): Sculpt {
 	const look = looks[id],
@@ -1811,11 +1882,13 @@ export function thigh(id: QueenId): Sculpt {
 	const leg: Station[] = water
 		? [
 				[-52, 2.5, 2.6, 0, 0.55],
+				// Full river trousers, blousing over the top of the greave.
 				[-48.6, 6, 6.2, 0, 0.75],
-				[-43, 8.2, 8.5, 0, 1.05],
-				[-36, 7.9, 8.2, 0, 0.95],
-				[-26, 8.4, 8.6],
-				[-13, 8.9, 9.1],
+				[-44.5, 7.9, 8.1, 0, 0.88],
+				[-40, 9.4, 8.9, 0, 1.05],
+				[-34, 10.4, 10.1, 0, 1.03],
+				[-25, 10.4, 10.4],
+				[-13, 9.7, 9.8],
 				[-3, 8.5, 8.5, 0, 0.9],
 				[4, 6, 6, 0, 0.75],
 				[8, 2.4, 2.4, 0, 0.7]
@@ -1823,57 +1896,66 @@ export function thigh(id: QueenId): Sculpt {
 		: [
 				[-52, 2.4, 2.5, 0, 0.6],
 				[-48.6, 4.9, 5.1, 0, 0.85],
-				[-43, 6.3, 6.7, 0, 1.06],
-				[-35, 6.9, 7.3],
-				[-24, 8.2, 8.5],
-				[-13, 8.8, 9],
+				[-43, 6.4, 6.8, 0, 1.06],
+				[-35, 7.3, 7.7],
+				[-24, 8.8, 9.1],
+				[-13, 9.2, 9.4],
 				[-3, 8.4, 8.4, 0, 0.9],
 				[4, 6, 6, 0, 0.75],
 				[8, 2.4, 2.4, 0, 0.7]
 			];
-	form(b, look.hose, leg, 18);
-	const hose = shell(leg);
-	for (let i = 0; i < 6; i++) {
-		// Drag lines gather towards the knee and the leading side of the leg.
-		const a = -1.2 + i * 0.62,
-			y = -43 + (i % 3) * 3;
-		sew(
-			b,
-			i % 2 ? look.hoseDeep : look.hose,
-			hose,
-			[
-				[a, y, 0.08],
-				[a + 0.35, y + 3.5, water ? 0.55 : 0.35],
-				[a + 0.75, y + 11, 0.08]
-			],
-			0,
-			5,
-			2
-		);
-	}
+	breeches(b, look.hose, leg, water ? 0.5 : 0.3, water ? 0.6 : 0.3);
 	if (water) {
 		const under = skirt({ front: -41, rear: -48.5, out: 0 }),
 			robe = skirt({ front: -34, rear: -45, out: 1 }),
-			fold = skirt({ front: -17, rear: -31, out: 2 });
-		sheet(b, under, 14, steps(7), 0.35, weave(look.lining, look.liningDeep, swing));
-		sheet(b, robe, 14, steps(7), 0.4, weave(look.robe, look.robeDeep, swing));
-		sheet(b, fold, 14, steps(5), 0.4, weave(look.robeLit, look.robeDeep, swing));
+			// Cut steeply, so the upper tier sweeps from the belt to the back of the knee.
+			fold = skirt({ front: -12, rear: -33, out: 2 });
+		sheet(b, under, 18, steps(7), 0.35, weave(look.lining, look.liningDeep, swing));
+		sheet(b, robe, 18, steps(7), 0.4, weave(look.robe, look.robeDeep, swing));
+		sheet(b, fold, 18, steps(5), 0.4, weave(look.robeLit, look.robeDeep, swing));
 		for (const layer of [under, robe, fold]) {
-			hem(b, look.trim, layer, 1, 0.52, 0, 32);
+			hem(b, look.trim, layer, 1, 0.52, 0, 36);
 			edge(b, look.trimLit, layer, 1, 0.55, 0, 7);
 		}
 		// Teal facing down the leading edge, worked with lotus.
 		const facing: Skin = (u, v, lift) =>
-			robe(mix(0.76, 0.985, (u + 1) / 2), mix(0.42, 0.98, v), 0.75 + lift);
+			robe(mix(0.69, 0.985, (u + 1) / 2), mix(0.3, 0.98, v), 0.75 + lift);
 		sheet(
 			b,
 			facing,
-			3,
-			steps(5),
+			4,
+			steps(6),
 			0.25,
 			weave(look.lining, look.lining, (_, v) => 0.95 + 0.15 * v)
 		);
-		edge(b, look.trimLit, facing, -1, 0.36);
+		edge(b, look.trimLit, facing, -1, 0.42);
+		// A lotus stem climbs the facing towards the belt.
+		sew(
+			b,
+			look.trim,
+			facing,
+			[
+				[0, 0.06, 0.12],
+				[0.3, 0.22, 0.3],
+				[-0.3, 0.42, 0.3],
+				[0, 0.6, 0.14]
+			],
+			0.3,
+			4,
+			3
+		);
+		for (let i = 0; i < 4; i++) {
+			const s = i % 2 ? -1 : 1;
+			leaf(
+				b,
+				look.trimLit,
+				patch(facing, s * 0.12, 0.54 - i * 0.12, 6.5, -26, 0.3),
+				[0, 0],
+				[s * 2.7, 2.6],
+				0.5,
+				-s * 0.2
+			);
+		}
 		lotus(b, look, patch(robe, at(0.2), 0.8, 44, -38, 1.1), 2.5);
 		lotus(b, look, patch(robe, at(-0.75), 0.84, 46, -46, 0.6), 3.2);
 		lotus(b, look, patch(robe, at(-1.75), 0.84, 47, -48, 0.6), 3.4);
@@ -1884,16 +1966,14 @@ export function thigh(id: QueenId): Sculpt {
 	} else {
 		const under = skirt({ front: -42, rear: -48.5, out: 0 }),
 			robe = skirt({ front: -38, rear: -46, out: 1.2 });
-		sheet(b, under, 14, steps(7), 0.35, weave(look.lining, look.liningDeep, swing));
-		sheet(b, robe, 14, steps(8), 0.45, weave(look.robe, look.lining, swing));
-		hem(b, look.trim, under, 1, 0.42, 0, 32);
-		// Broad couched border turning up the leading edge.
-		const border: Skin = (u, v, lift) => robe(u, mix(0.87, 0.97, v), 0.5 + lift);
-		sheet(b, border, 13, [0, 0.5, 1], 0.2, weave(look.trim, look.trim, swing));
-		hem(b, look.trimLit, robe, 1, 0.5, 0, 32);
-		hem(b, look.trimLit, robe, 0.86, 0.3, 0.7, 32);
+		sheet(b, under, 18, steps(7), 0.35, weave(look.lining, look.liningDeep, swing));
+		sheet(b, robe, 18, steps(8), 0.45, weave(look.robe, look.lining, swing));
+		// A narrow cord only: the broad border belongs to the hem at the ankle, and
+		// the velvet should read as one length from belt to floor.
+		hem(b, look.robeDeep, under, 1, 0.4, 0, 36);
+		hem(b, look.trim, robe, 1, 0.32, 0, 36);
 		const facing: Skin = (u, v, lift) =>
-			robe(mix(0.9, 0.98, (u + 1) / 2), mix(0.15, 0.88, v), 0.5 + lift);
+			robe(mix(0.88, 0.98, (u + 1) / 2), mix(0.12, 0.98, v), 0.5 + lift);
 		sheet(
 			b,
 			facing,
@@ -1904,8 +1984,8 @@ export function thigh(id: QueenId): Sculpt {
 		);
 		edge(b, look.trimLit, robe, 1, 0.52);
 		edge(b, look.trimLit, facing, -1, 0.28);
-		cypress(b, look, patch(robe, at(-0.25), 0.76, 43, -44, 0.65), 19, 7);
-		cypress(b, look, patch(robe, at(-1.3), 0.76, 45, -49, 0.65), 21, 7);
+		cypress(b, look, patch(robe, at(-0.25), 0.8, 45, -44, 0.65), 22, 7);
+		cypress(b, look, patch(robe, at(-1.3), 0.8, 47, -49, 0.65), 24, 7);
 		for (const a of [-0.78, -1.86]) {
 			scroll(b, look.trim, patch(robe, at(a), 0.76, 44, -48, 0.65), 2, a < -1 ? -1 : 1, 0.3);
 			leaf(b, look.trimLit, patch(robe, at(a), 0.7, 44, -48, 0.65), [0, 0], [0.6, 8], 0.5, 0.1);
@@ -1923,36 +2003,54 @@ function flounce(drop: number, out: number): Skin {
 		const a = bearing(u),
 			y = mix(4, drop * (1 - 0.18 * u * u), v),
 			d = (4 - y) / 37,
-			r = 8.8 + out + 13 * d ** 1.15 + 2.4 * d * d * pleat(a, FOLDS);
+			r = 8.8 + out + 14.5 * d ** 1.1 + 3.2 * d * d * pleat(a, FOLDS);
 		return [
 			r * Math.sin(a) - 3 * d * d,
-			y + 0.9 * d * d * pleat(a + 0.25, FOLDS),
+			y + 1.2 * d * d * pleat(a + 0.25, FOLDS),
 			r * 0.95 * Math.cos(a)
 		];
 	});
 }
 function gown(b: Atelier, look: Look, water: boolean) {
-	const light = (u: number, v: number) => 0.8 + 0.16 * v + 0.3 * v * pleat(bearing(u), FOLDS);
-	const under = flounce(-33, 0),
-		over = flounce(-24, 1.2);
-	sheet(b, under, 9, steps(5), 0.35, weave(look.lining, look.liningDeep, light));
-	sheet(b, over, 9, steps(4), 0.4, weave(look.robe, water ? look.robeDeep : look.lining, light));
-	hem(b, look.trimLit, under, 1, 0.5, 0, 22);
-	hem(b, look.trimLit, over, 1, 0.6, 0, 22);
-	hem(b, look.trim, over, 0.88, 0.32, 0.6, 22);
+	const light = (u: number, v: number) => 0.8 + 0.16 * v + 0.34 * v * pleat(bearing(u), FOLDS);
+	const under = flounce(-38, 0),
+		over = flounce(water ? -29 : -30, 1.2);
+	sheet(b, under, 13, steps(6), 0.35, weave(look.lining, look.liningDeep, light));
+	sheet(b, over, 13, steps(6), 0.4, weave(look.robe, water ? look.robeDeep : look.lining, light));
+	hem(b, look.trimLit, under, 1, 0.5, 0, 26);
+	hem(b, look.trimLit, over, 1, 0.6, 0, 26);
+	hem(b, look.trim, over, water ? 0.88 : 0.81, 0.34, 0.6, 26);
+	if (!water) {
+		// The broad couched border of the gown, turning up its leading edge.
+		const border: Skin = (u, v, lift) => over(u, mix(0.82, 0.97, v), 0.45 + lift);
+		sheet(b, border, 13, [0, 0.5, 1], 0.2, weave(look.trim, look.trim, light));
+		for (let i = 0; i < 12; i++)
+			leaf(
+				b,
+				i % 2 ? look.trimLit : look.lining,
+				patch(over, -0.92 + i * 0.167, 0.895, 30, -34, 0.75),
+				[-1.7, i % 2 ? -1.2 : 1.2],
+				[1.7, i % 2 ? 1.2 : -1.2],
+				0.5,
+				0.15
+			);
+		const facing: Skin = (u, v, lift) =>
+			over(mix(0.87, 0.97, (u + 1) / 2), mix(0.05, 0.83, v), 0.45 + lift);
+		sheet(b, facing, 1, steps(6), 0.2, weave(look.trim, look.trim, light));
+	}
 	for (const s of sides) {
 		edge(b, look.trimLit, under, s, 0.45, 0, 5);
 		edge(b, look.trimLit, over, s, 0.5, 0, 4);
 	}
 	// Florals along the brocade, blossoms or cypresses on the robe above.
-	for (const u of [-0.1, 0.3, 0.72])
-		rosette(b, look.trim, look.trimLit, patch(under, u, 0.87, 27, -36, 0.55), 1.9, 5);
-	for (const u of [0.12, 0.66]) {
-		const place = patch(over, u, 0.68, 25, -27, 0.6);
-		if (water) lotus(b, look, place, 2.5);
-		else cypress(b, look, place, 11, 5);
+	for (const u of [-0.5, -0.08, 0.34, 0.76])
+		rosette(b, look.trim, look.trimLit, patch(under, u, 0.9, 31, -42, 0.55), 1.9, 5);
+	for (const u of [0.12, 0.62]) {
+		const place = patch(over, u, water ? 0.7 : 0.72, 28, -34, 0.6);
+		if (water) lotus(b, look, place, 2.9);
+		else cypress(b, look, place, 14, 6);
 	}
-	scroll(b, look.trim, patch(over, 0.4, 0.7, 25, -27, 0.6), 1.8, 1, 0.28);
+	scroll(b, look.trim, patch(over, 0.37, 0.7, 28, -34, 0.6), 1.9, 1, 0.28);
 }
 
 export function shin(id: QueenId): Sculpt {
