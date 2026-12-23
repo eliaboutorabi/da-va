@@ -1,0 +1,151 @@
+import { neutral, type Controls, type Side } from './types';
+
+export const keys: Record<keyof Controls, string>[] = [
+	{
+		left: 'KeyA',
+		right: 'KeyD',
+		up: 'KeyW',
+		down: 'KeyS',
+		punch: 'KeyF',
+		kick: 'KeyG',
+		special: 'KeyH',
+		block: 'KeyR',
+		super: 'KeyT'
+	},
+	{
+		left: 'ArrowLeft',
+		right: 'ArrowRight',
+		up: 'ArrowUp',
+		down: 'ArrowDown',
+		punch: 'KeyJ',
+		kick: 'KeyK',
+		special: 'KeyL',
+		block: 'KeyI',
+		super: 'KeyO'
+	}
+];
+export const bindings = new Set(keys.flatMap((k) => Object.values(k)));
+export type Command =
+	| 'left'
+	| 'right'
+	| 'up'
+	| 'down'
+	| 'accept'
+	| 'back'
+	| 'menu'
+	| 'guide'
+	| 'mode'
+	| 'level'
+	| 'other';
+const commands: Command[] = [
+	'left',
+	'right',
+	'up',
+	'down',
+	'accept',
+	'back',
+	'menu',
+	'guide',
+	'mode',
+	'level',
+	'other'
+];
+export function decodePad(p: Gamepad) {
+	const b = (i: number) => !!p.buttons[i]?.pressed;
+	const x = p.axes[0] ?? 0,
+		y = p.axes[1] ?? 0;
+	const directions = {
+		left: b(14) || x < -0.45,
+		right: b(15) || x > 0.45,
+		up: b(12) || y < -0.55,
+		down: b(13) || y > 0.55
+	};
+	return {
+		controls: {
+			...directions,
+			punch: b(2),
+			kick: b(0),
+			special: b(3),
+			block: b(4) || b(6),
+			super: b(5) || b(7)
+		},
+		menu: {
+			...directions,
+			accept: b(0),
+			back: b(1),
+			menu: b(9),
+			guide: b(2),
+			mode: b(4),
+			level: b(3),
+			other: b(5)
+		}
+	};
+}
+export class Input {
+	private held = new Set<string>();
+	private buffered = new Set<string>();
+	private pads: (ReturnType<typeof decodePad> | undefined)[] = [];
+	private slots: (number | null)[] = [null, null];
+	private touch = new Map<number, keyof Controls>();
+	private taps = new Set<keyof Controls>();
+	key(code: string, pressed: boolean) {
+		if (pressed) {
+			this.held.add(code);
+			this.buffered.add(code);
+		} else this.held.delete(code);
+	}
+	pointer(id: number, action?: keyof Controls) {
+		if (action) {
+			this.touch.set(id, action);
+			this.taps.add(action);
+		} else this.touch.delete(id);
+	}
+	reset() {
+		this.held.clear();
+		this.buffered.clear();
+		this.touch.clear();
+		this.taps.clear();
+	}
+	// Slots remain stable when the other player disconnects.
+	poll(onCommand: (command: Command, side: Side) => void, onLost: (side: Side) => void) {
+		const devices = navigator.getGamepads?.() ?? [];
+		for (const side of [0, 1] as const) {
+			const slot = this.slots[side];
+			if (slot !== null && !devices[slot]?.connected) {
+				this.slots[side] = null;
+				this.pads[side] = undefined;
+				onLost(side);
+			}
+		}
+		for (const p of devices) {
+			if (!p?.connected) continue;
+			let slot = this.slots.indexOf(p.index);
+			if (slot < 0) {
+				slot = this.slots.indexOf(null);
+				if (slot < 0) continue;
+				this.slots[slot] = p.index;
+			}
+			const pad = decodePad(p);
+			const prev = this.pads[slot];
+			this.pads[slot] = pad;
+			for (const cmd of commands)
+				if (pad.menu[cmd] && !prev?.menu[cmd]) onCommand(cmd, slot as Side);
+		}
+		return this.slots.map((s) => s !== null);
+	}
+	take(side: Side) {
+		const c = neutral(),
+			pad = this.pads[side]?.controls;
+		for (const key of Object.keys(c) as (keyof Controls)[]) {
+			const code = keys[side][key];
+			c[key] = !!pad?.[key] || this.held.has(code) || this.buffered.has(code);
+			this.buffered.delete(code);
+		}
+		if (side === 0) {
+			for (const key of this.touch.values()) c[key] = true;
+			for (const key of this.taps) c[key] = true;
+			this.taps.clear();
+		}
+		return c;
+	}
+}

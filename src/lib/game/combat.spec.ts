@@ -62,7 +62,7 @@ describe('Fixed-step rules', () => {
 		const m = duel();
 		ticks(m, 250, presses({ right: true }));
 		expect(m.fighters[1].x).toBe(4);
-		expect(m.fighters[1].x - m.fighters[0].x).toBeCloseTo(0.68);
+		expect(m.fighters[1].x - m.fighters[0].x).toBeCloseTo(1.18);
 	});
 	it('resolves trades symmetrically before deciding the round', () => {
 		const m = duel();
@@ -104,6 +104,39 @@ describe('Fixed-step rules', () => {
 	});
 });
 describe('Timing and defense', () => {
+	it('requires a new special press after impact, not a pre-buffered guess', () => {
+		const m = duel();
+		ticks(m, 1, punch);
+		ticks(m, 1, special);
+		ticks(m, 5);
+		expect(m.fighters[0].timing).toBe(1);
+		ticks(m, m.freeze + 1);
+		expect(m.fighters[0].action).toBe('punch');
+		expect(m.events).toEqual([]);
+	});
+	it('keeps an airborne super victim inside the normal jump envelope', () => {
+		const m = duel();
+		m.fighters[0].meter = 100;
+		ticks(m, 1, presses({ super: true }), presses({ up: true }));
+		ticks(m, 18);
+		expect(m.fighters[1].action).toBe('hit');
+		ticks(m, 28);
+		expect(m.fighters[1].y).toBeLessThan(1.25);
+	});
+	it('uses identical counter stun when a previously laid mist hits simultaneously on either side', () => {
+		for (const side of [0, 1]) {
+			const m = duel('ibn-sina', 1, 'ibn-sina');
+			const guard = m.fighters[side],
+				puncher = m.fighters[1 - side];
+			const inputs: [Controls, Controls] = side === 0 ? [special, punch] : [punch, special];
+			ticks(m, 6, ...inputs);
+			guard.zone = { x: puncher.x, radius: 1, life: 1 };
+			ticks(m, 1, ...inputs);
+			expect(puncher.duration).toBe(22);
+			expect(puncher.health).toBe(83);
+			expect(guard.health).toBe(100);
+		}
+	});
 	it('buffers a directional follow-up during hitstop and consumes the prompt exactly once', () => {
 		const m = duel();
 		ticks(m, 7, punch);

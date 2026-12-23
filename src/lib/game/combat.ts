@@ -6,7 +6,7 @@ export const KO_FRAMES = 110;
 const ROUND_TIME = 60;
 const CONFIRM = 21;
 const EDGE = 4;
-const BODY = 0.68;
+const BODY = 1.18;
 const GRAVITY = 0.006;
 
 type Attack = 'punch' | 'kick' | 'special' | 'forward' | 'super';
@@ -118,7 +118,7 @@ interface Actor extends FighterState {
 	armored: boolean;
 	perfect: boolean;
 	chargedTrap: boolean;
-	queue?: Command;
+	queue?: { command: Command; low: boolean; timed: boolean };
 	buffer: number;
 	pressed: number;
 	guardTime: number;
@@ -213,14 +213,13 @@ function capture(f: Actor, input: Controls) {
 	else if (edges & 2) command = 'punch';
 	else if (edges & 1) command = 'jump';
 	if (command) {
-		f.queue = command;
+		f.queue = { command, low: input.down, timed: f.confirm > 0 };
 		f.buffer = 8;
 	}
 }
 
-function attack(m: Battle, f: Actor, key: Attack, low: boolean) {
+function attack(m: Battle, f: Actor, key: Attack, low: boolean, perfect: boolean) {
 	const basic = key === 'punch' || key === 'kick';
-	const perfect = f.confirm > 0 && !basic && key !== 'super';
 	let data = key === 'punch' ? punch : key === 'kick' ? (low ? sweep : kick) : moves[f.id][key];
 	if (perfect && data.counter) data = riposte;
 	change(f, key, data.startup + data.active + data.recovery);
@@ -230,7 +229,7 @@ function attack(m: Battle, f: Actor, key: Attack, low: boolean) {
 	f.crouching = low && basic;
 	f.confirm = 0;
 	if (key === 'super') f.meter = 0;
-	if (data.lift) f.vy = data.lift;
+	if (data.lift && !f.airborne) f.vy = data.lift;
 	emit(m, key, f);
 	if (perfect) emit(m, 'perfect', f);
 }
@@ -241,18 +240,25 @@ function act(m: Battle, f: Actor, c: Controls) {
 	f.guardTime = c.block ? f.guardTime + 1 : 0;
 	if (f.duration && f.age >= f.duration) change(f, 'idle');
 	const direction = +c.right - +c.left;
-	const cancel = f.confirm > 0 && (f.queue === 'special' || f.queue === 'forward');
-	if (f.queue && (cancel || !f.duration)) {
-		if (f.queue === 'jump') {
-			if (!f.airborne) {
+	const pending = f.queue;
+	if (pending) {
+		const { command, low, timed } = pending;
+		// A blind buffer before impact cannot earn a perfect follow-up.
+		const cancel = timed && f.confirm > 0 && (command === 'special' || command === 'forward');
+		if (command === 'jump') {
+			if (!f.duration && !f.airborne) {
 				change(f, 'jump');
+				f.confirm = 0;
 				f.vy = 0.119;
 				f.vx = direction * 0.057;
 				f.queue = undefined;
 				emit(m, 'jump', f);
 			}
-		} else if (!f.airborne || f.queue === 'punch' || f.queue === 'kick' || cancel) {
-			attack(m, f, f.queue, c.down && !f.airborne);
+		} else if (
+			cancel ||
+			(!f.duration && (!f.airborne || command === 'punch' || command === 'kick'))
+		) {
+			attack(m, f, command, low && !f.airborne, cancel);
 			f.queue = undefined;
 		}
 	}
@@ -298,14 +304,18 @@ function physics(f: Actor) {
 }
 
 function separate(a: Actor, b: Actor) {
-	const aFirst = a.x < b.x || (a.x === b.x && a.facing === 1);
+	const aFirst = a.x < b.x || (a.x === b.x && (a.y <= b.y ? a.facing === 1 : b.facing === -1));
 	const left = aFirst ? a : b;
 	const right = aFirst ? b : a;
-	// Pin the pair at a wall without stealing space from either player.
-	if (Math.abs(a.y - b.y) < 0.96 && right.x - left.x < BODY) {
-		const mid = Math.max(-EDGE + BODY / 2, Math.min(EDGE - BODY / 2, (left.x + right.x) / 2));
-		left.x = mid - BODY / 2;
-		right.x = mid + BODY / 2;
+	// Ease out the push boxes near the apex of a jump, provided there is room
+	// to land on the other side. Splitting penetration keeps corners symmetric.
+	const room = EDGE - Math.max(Math.abs(a.x), Math.abs(b.x));
+	const over = Math.max(0, Math.min(1, (Math.abs(a.y - b.y) - 0.3) / 0.59, room / BODY));
+	const gap = BODY * (1 - over);
+	if (right.x - left.x < gap) {
+		const mid = Math.max(-EDGE + gap / 2, Math.min(EDGE - gap / 2, (left.x + right.x) / 2));
+		left.x = mid - gap / 2;
+		right.x = mid + gap / 2;
 	}
 	if (!left.move) left.facing = 1;
 	if (!right.move) right.facing = -1;
@@ -368,7 +378,8 @@ function hurt(f: Actor, hp: number, stun: number, push: number, lift = 0) {
 	f.health = Math.max(0, f.health - hp);
 	f.confirm = 0;
 	f.vx = push;
-	f.vy = lift;
+	// Never stack a launch on top of a jump and send the model out of frame.
+	f.vy = f.airborne ? Math.min(0, f.vy) : lift;
 	change(f, 'hit', stun);
 }
 
@@ -376,9 +387,12 @@ function resolve(m: Battle, h: Contact) {
 	const { from, to, move, key, zone, result, perfect } = h;
 	const basic = key === 'punch' || key === 'kick';
 	const power = key === 'super';
-	const sign = from.x < to.x ? 1 : -1;
-	const y = to.y + (move.height === 'low' ? 0.3 : to.crouching ? 0.88 : 1.32);
-	const x = to.x - sign * 0.24;
+	const sign = from.x === to.x ? from.facing : from.x < to.x ? 1 : -1;
+	const ground = move.height === 'low' || (power && from.id === 'rostam');
+	const y = to.y + (ground ? 0.32 : to.crouching ? 0.88 : 1.32);
+	const guarding = result === 'block' || result === 'parry' || result === 'counter';
+	const x =
+		to.x - sign * (guarding ? (result === 'counter' && to.id === 'ibn-sina' ? 0.8 : 0.5) : 0.24);
 	if (zone) from.zone = undefined;
 	else from.connected = true;
 	if (result === 'counter' || result === 'parry') {
@@ -401,7 +415,7 @@ function resolve(m: Battle, h: Contact) {
 		const low = to.crouching;
 		change(to, 'block', power ? 17 : basic ? 7 : 11);
 		to.crouching = low;
-		to.vx = sign * (power ? 0.16 : 0.045);
+		to.vx = sign * (power ? 0.16 : 0.035);
 		if (!basic) to.health = Math.min(to.health, Math.max(1, to.health - (power ? 5 : 1)));
 		meter(to, 7);
 		meter(from, power ? 0 : 4);
@@ -502,8 +516,11 @@ export function step(m: Battle, inputs: [Controls, Controls]): void {
 	// Snapshot BOTH contacts before changing either actor. This preserves trades and double KOs.
 	const left = detect(a, b);
 	const right = detect(b, a);
-	if (left) resolve(m, left);
+	// A counter and its owner's previously laid trap can both land on one tick.
+	// Apply the counter last so it always supplies the resulting knockback.
+	if (left && left.result !== 'counter' && left.result !== 'parry') resolve(m, left);
 	if (right) resolve(m, right);
+	if (left && (left.result === 'counter' || left.result === 'parry')) resolve(m, left);
 	for (const f of m.fighters) f.timing = f.confirm / CONFIRM;
 	m.seconds = Math.ceil(--m.clock / FPS);
 	if (!a.health || !b.health || !m.clock) finish(m);
