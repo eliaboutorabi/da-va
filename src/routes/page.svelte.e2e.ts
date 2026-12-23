@@ -218,7 +218,17 @@ test('pick fighters, inspect controls, fight and return to selection', async ({ 
 	const clock = await timer.innerText();
 	await advance(page, 1100);
 	await expect(timer).toHaveText(clock);
-	await page.getByRole('button', { name: 'ادامه' }).click();
+	const pause = page.locator('.edict');
+	await expect(pause.getByRole('button')).toHaveCount(4);
+	await page.keyboard.press('ArrowUp');
+	await expect(pause.locator('button.focus')).toHaveText('قطع صدا');
+	await page.keyboard.press('Enter');
+	await expect(pause.locator('button.focus')).toHaveText('وصل صدا');
+	await page.keyboard.press('Enter');
+	await page.keyboard.press('ArrowDown');
+	await expect(pause.locator('button.focus')).toHaveText('ادامه');
+	await expect(timer).toHaveText(clock);
+	await page.keyboard.press('Enter');
 	await advance(page, 1100);
 	await expect(timer).not.toHaveText(clock);
 	await page.getByRole('button', { name: 'مکث' }).click();

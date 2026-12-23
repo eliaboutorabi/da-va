@@ -1,4 +1,18 @@
 import type { FighterId } from '../game/types';
+import { stature } from './stature';
+
+// The menu occupies one side in landscape and the lower half in portrait.
+// Frame the gesture as well as the face, including Kaveh's raised hammer.
+export function victoryLens(id: FighterId, aspect: number) {
+	const stacked = aspect <= 1;
+	const size = stature(id);
+	return {
+		center: size * (id === 'kaveh' ? 1.52 : 1.34),
+		field: Math.max((stacked ? 4.18 : 2.34) * size, (stacked ? 1.38 : 2.2) / aspect),
+		yaw: 0.74,
+		elevation: -0.23
+	};
+}
 
 // Wrist targets relative to the hip line in centimetres. Each gesture has
 // an anticipation and a held pose, linked by the same two-bone IK as combat.

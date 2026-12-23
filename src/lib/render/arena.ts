@@ -1,5 +1,5 @@
 import { VICTORY_FRAMES, type Battle } from '../game/combat';
-import { stature } from './stature';
+import { victoryLens } from './victory';
 import type { Arena } from '../game/arenas';
 import {
 	CanvasTexture,
@@ -263,16 +263,11 @@ export function createArena(
 				elevation = 0.49;
 			} else {
 				x = MathUtils.lerp(x, subject.x, framingMenu);
-				y = MathUtils.lerp(y, stature(subject.id) * 1.34, framingMenu);
-				const settled =
-					distanceFactor *
-					Math.max(
-						(stacked ? 4.18 : 2.34) * stature(subject.id),
-						(stacked ? 1.38 : 2.2) / camera.aspect
-					);
-				distance = MathUtils.lerp(distance, settled, framingMenu);
-				yaw = MathUtils.lerp(yaw, subject.facing * 0.74, framingMenu);
-				elevation = MathUtils.lerp(elevation, -0.23, framingMenu);
+				const lens = victoryLens(subject.id, camera.aspect);
+				y = MathUtils.lerp(y, lens.center, framingMenu);
+				distance = MathUtils.lerp(distance, lens.field * distanceFactor, framingMenu);
+				yaw = MathUtils.lerp(yaw, subject.facing * lens.yaw, framingMenu);
+				elevation = MathUtils.lerp(elevation, lens.elevation, framingMenu);
 			}
 			camera.setViewOffset(
 				width,
