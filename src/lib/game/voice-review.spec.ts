@@ -1,5 +1,39 @@
 import { expect, test } from 'vitest';
-import { maxNote, readNotes, readPicks, retakes, report } from './voice-review';
+import { ids } from './types';
+import {
+	defaultVariant,
+	lines,
+	maxNote,
+	readNotes,
+	readPicks,
+	retakes,
+	report,
+	reviewKey,
+	type Picks
+} from './voice-review';
+
+test('the game defaults to the eleven approved retakes and keeps every other original', () => {
+	const release: Picks = {};
+	for (const id of ids) {
+		for (const line of lines) {
+			const variant = defaultVariant({ id, line });
+			if (variant !== 0) release[reviewKey({ id, line })] = variant;
+		}
+	}
+	expect(release).toEqual({
+		'rostam/rival': 2,
+		'zahak/intro': 1,
+		'zahak/rival': 3,
+		'zahak/win': 1,
+		'ibn-sina/intro': 1,
+		'ibn-sina/rival': 1,
+		'anahita/intro': 2,
+		'div-e-sepid/super': 2,
+		'div-e-sepid/win': 1,
+		'sudabeh/super': 1,
+		'sudabeh/win': 3
+	});
+});
 
 test('blank flags count and the original Persian text is attached by fighter and cue', () => {
 	const notes = readNotes({

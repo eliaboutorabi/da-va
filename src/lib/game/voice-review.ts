@@ -18,17 +18,17 @@ export const variantNames = ['قبلی', 'برداشت ۱', 'برداشت ۲', '
 // 0 always means the original file. Keep take numbers stable for saved
 // preferences and editorial notes, even if the release choice changes.
 const editions: Partial<Record<Key, { count: Variant; release: Variant }>> = {
-	'rostam/rival': { count: 2, release: 1 },
+	'rostam/rival': { count: 2, release: 2 },
 	'zahak/intro': { count: 2, release: 1 },
-	'zahak/rival': { count: 3, release: 2 },
+	'zahak/rival': { count: 3, release: 3 },
 	'zahak/win': { count: 2, release: 1 },
 	'ibn-sina/intro': { count: 2, release: 1 },
 	'ibn-sina/rival': { count: 2, release: 1 },
-	'anahita/intro': { count: 2, release: 1 },
-	'div-e-sepid/super': { count: 3, release: 3 },
-	'div-e-sepid/win': { count: 2, release: 2 },
+	'anahita/intro': { count: 2, release: 2 },
+	'div-e-sepid/super': { count: 3, release: 2 },
+	'div-e-sepid/win': { count: 2, release: 1 },
 	'sudabeh/super': { count: 3, release: 1 },
-	'sudabeh/win': { count: 3, release: 1 }
+	'sudabeh/win': { count: 3, release: 3 }
 };
 export const defaultVariant = (take: Take): Variant => editions[reviewKey(take)]?.release ?? 0;
 export function takeNumbers(take: Take) {

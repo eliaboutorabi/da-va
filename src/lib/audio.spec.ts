@@ -24,6 +24,9 @@ test('the six recorded fighters have a complete set of four takes', () => {
 function recordings(unavailable?: string) {
 	const requests: string[] = [];
 	const played: string[] = [];
+	const impulses: Float32Array[][] = [];
+	const effects: { start: number; stop?: number }[] = [];
+	const disconnect = vi.fn();
 	vi.stubGlobal('document', new EventTarget());
 	vi.stubGlobal('fetch', (url: string) => {
 		if (url.includes('/fa/')) requests.push(url);
@@ -35,8 +38,22 @@ function recordings(unavailable?: string) {
 		class {
 			state = 'running';
 			currentTime = 0;
+			sampleRate = 48000;
+			createBuffer(count: number, length: number) {
+				const channels = Array.from({ length: count }, () => new Float32Array(length));
+				impulses.push(channels);
+				return { getChannelData: (index: number) => channels[index] };
+			}
+			createBiquadFilter = () => ({ frequency: {}, Q: {}, connect });
+			createConvolver = () => ({ connect });
 			createGain = () => ({
-				gain: { setTargetAtTime() {}, setValueAtTime() {}, linearRampToValueAtTime() {} },
+				gain: {
+					setTargetAtTime() {},
+					setValueAtTime() {},
+					linearRampToValueAtTime() {},
+					cancelScheduledValues() {}
+				},
+				disconnect,
 				connect
 			});
 			createDynamicsCompressor = () => ({
@@ -59,19 +76,101 @@ function recordings(unavailable?: string) {
 				playbackRate: {},
 				buffer: { url: '' },
 				onended: () => {},
-				start() {
+				effect: undefined as (typeof effects)[number] | undefined,
+				start(when = 0) {
 					if (this.buffer.url.includes('/fa/')) {
 						played.push(this.buffer.url);
 						queueMicrotask(this.onended);
+					} else if (this.buffer.url.includes('effects.mp3')) {
+						this.effect = { start: when };
+						effects.push(this.effect);
 					}
 				},
-				stop() {}
+				stop(when = 0) {
+					if (this.effect) this.effect.stop = when;
+				}
 			});
 			close() {}
 		}
 	);
-	return { audio: new GameAudio(), requests, played };
+	return { audio: new GameAudio(), requests, played, impulses, effects, disconnect };
 }
+
+test('changing auditions detaches the outgoing echo after a short fade', async () => {
+	vi.useFakeTimers();
+	const { audio, disconnect } = recordings();
+	await audio.preview('rostam', 'super');
+	await audio.preview('zahak', 'super');
+	expect(disconnect).not.toHaveBeenCalled();
+	vi.advanceTimersByTime(50);
+	expect(disconnect).toHaveBeenCalledOnce();
+	audio.dispose();
+	vi.advanceTimersByTime(50);
+	expect(disconnect).toHaveBeenCalledTimes(2);
+});
+
+test('a muted line cannot start late after sound returns', async () => {
+	const { audio, played } = recordings();
+	const opening = audio.prepare('rostam', 'zahak');
+	audio.setScene('fight');
+	const match = createMatch('rostam', 'zahak');
+	audio.motion(match);
+	audio.setMuted(true);
+	audio.setMuted(false);
+	await opening;
+	await Promise.resolve();
+	expect(played).toEqual([]);
+	match.phaseFrame = Math.ceil(FIRST_INTRO_FRAMES * 0.41);
+	audio.motion(match);
+	await Promise.resolve();
+	expect(played).toHaveLength(1);
+	expect(played[0]).toContain('/zahak/intro');
+	audio.dispose();
+});
+
+test('pausing a super and skipping a rematch cancel even the delayed impacts', async () => {
+	const { audio, effects } = recordings();
+	await audio.prepare('rostam', 'zahak');
+	audio.setScene('fight');
+	audio.play('super', 0, 'rostam');
+	expect(effects.some((part) => part.start > 0.3)).toBe(true);
+	audio.setScene('pause');
+	for (const part of effects) expect(part.stop).toBeLessThan(0.06);
+
+	audio.setScene('fight');
+	effects.length = 0;
+	audio.play('confirm');
+	await audio.prepare('rostam', 'zahak');
+	expect(effects.some((part) => part.start > 0.4 && part.stop === undefined)).toBe(true);
+	audio.setScene('fight');
+	for (const part of effects) expect(part.stop).toBeLessThan(0.06);
+	audio.dispose();
+});
+
+test('voice reflections follow the arena, extend on supers, and can be bypassed', async () => {
+	const { audio, impulses, played } = recordings();
+	audio.setEcho(true, 'damavand');
+	await audio.preview('rostam', 'intro');
+	await audio.preview('zahak', 'rival');
+	expect(impulses).toHaveLength(1);
+	const [left, right] = impulses[0];
+	const first = (samples: Float32Array) => samples.findIndex((x) => x !== 0);
+	expect(first(left)).toBeGreaterThan(0);
+	expect(right[first(left)]).not.toBe(left[first(left)]);
+	await audio.preview('rostam', 'super');
+	const [power] = impulses[1];
+	expect(power.length).toBeGreaterThan(left.length);
+	const energy = (samples: Float32Array) => samples.reduce((n, x) => n + x * x, 0);
+	expect(energy(power)).toBeGreaterThan(energy(left));
+	audio.setEcho(true, 'forge');
+	await audio.preview('rostam', 'intro');
+	expect(first(impulses[2][0])).toBeLessThan(first(left));
+	audio.setEcho(false, 'forge');
+	await audio.preview('rostam', 'super');
+	expect(impulses).toHaveLength(3);
+	expect(played).toHaveLength(5);
+	audio.dispose();
+});
 
 test('a match warms one chosen take per cue and shares the preview cache', async () => {
 	const { audio, requests, played } = recordings();
@@ -169,7 +268,7 @@ function speech(voices: { lang: string; localService: boolean }[]) {
 		speak: vi.fn<(line: SpeechSynthesisUtterance) => void>(),
 		cancel: vi.fn()
 	});
-	vi.stubGlobal('document', { hidden: false });
+	vi.stubGlobal('document', Object.assign(new EventTarget(), { hidden: false }));
 	vi.stubGlobal('speechSynthesis', synth);
 	vi.stubGlobal(
 		'SpeechSynthesisUtterance',
@@ -182,6 +281,35 @@ function speech(voices: { lang: string; localService: boolean }[]) {
 	);
 	return synth;
 }
+
+test('an unrecorded fighter can use a local Persian voice from a later partial voice list', async () => {
+	const voices: { lang: string; localService: boolean }[] = [];
+	const { audio, requests, played } = recordings();
+	const synth = speech(voices);
+	await audio.prepare('kaveh', 'zahak');
+	audio.setScene('fight');
+	const match = createMatch('kaveh', 'zahak');
+	audio.motion(match);
+	voices.push({ lang: 'fa-IR', localService: false }, { lang: 'ar', localService: true });
+	synth.dispatchEvent(new Event('voiceschanged'));
+	expect(synth.speak).not.toHaveBeenCalled();
+	const voice = { lang: 'fa-IR', localService: true };
+	voices.push(voice);
+	synth.dispatchEvent(new Event('voiceschanged'));
+	synth.dispatchEvent(new Event('voiceschanged'));
+	expect(synth.speak).toHaveBeenCalledOnce();
+	expect(synth.speak).toHaveBeenCalledWith(
+		expect.objectContaining({ voice, text: dialogue.kaveh.rival })
+	);
+	expect(requests.some((path) => path.includes('/kaveh/'))).toBe(false);
+	match.phaseFrame = Math.ceil(FIRST_INTRO_FRAMES * 0.41);
+	audio.motion(match);
+	// Kaveh has no opening file to await. Let the opponent's decode finish.
+	await new Promise((resolve) => setTimeout(resolve, 0));
+	expect(synth.cancel).toHaveBeenCalledOnce();
+	expect(played[0]).toContain('/zahak/rival');
+	audio.dispose();
+});
 
 test('both intro captions follow the camera cuts even when muted', () => {
 	const synth = speech([{ lang: 'fa-IR', localService: true }]);
