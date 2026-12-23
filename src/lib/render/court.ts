@@ -401,10 +401,10 @@ function chest(b: Sculpt, id: CourtId) {
 				j ? { n: 28, folds: form } : { n: 48, cuts: 2, folds: form }
 			);
 	if (j) {
-		// A dark muscled cuirass sets off the gold of the winged sun.
+		// A lapis coat follows the breastplate under the winged sun.
 		const plate = tailor(
 			b,
-			alloys.courtDeep,
+			p.base,
 			[
 				[12, 18, 13],
 				[18, 18.5, 13.3],
@@ -629,7 +629,7 @@ export function torso(id: CourtId) {
 			hem = j ? 25.6 : m ? 24 : 23;
 		const skirt = tailor(
 			b,
-			j ? p.trim : p.base,
+			p.base,
 			[
 				[-length, hem, hem * 0.78],
 				[-length * 0.4, hem - 1, hem * 0.73],
@@ -1098,7 +1098,7 @@ export function thigh(id: CourtId) {
 			flare = j ? 17.4 : m ? 16.2 : 16.6;
 		const coat = tailor(
 			b,
-			p.trim,
+			j ? p.base : p.trim,
 			[
 				[hem, flare, flare + 0.4],
 				[hem * 0.8, flare * 0.94, flare * 0.96],

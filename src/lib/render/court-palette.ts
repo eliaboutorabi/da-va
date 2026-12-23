@@ -27,7 +27,7 @@ export const courtPalettes = {
 		skin: '#ce865d',
 		base: '#561442',
 		trim: '#ae2148',
-		pants: '#e99a91',
+		pants: '#742847',
 		gem: '#f43b51',
 		build: 0.89
 	}

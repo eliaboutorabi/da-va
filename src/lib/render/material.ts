@@ -87,8 +87,9 @@ export function fighterMaterial(id?: FighterId) {
 					`
 				#include <normal_fragment_maps>
 				vec3 base = diffuseColor.rgb;
-				float glint = step(2.5,finishId);
-				float metal = step(1.5,finishId)-glint;
+				float silk = step(3.5,finishId);
+				float glint = step(2.5,finishId)-silk;
+				float metal = step(1.5,finishId)-step(2.5,finishId);
 				float skin = step(.5,finishId)-step(1.5,finishId);
 				vec2 uv = localPoint.xy + localPoint.z * vec2(.53,.72);
 				vec4 fine = texture2D(grain,uv*.026) - .5;
@@ -153,18 +154,20 @@ export function fighterMaterial(id?: FighterId) {
 				shader.fragmentShader.replace(
 					'#include <lights_phong_fragment>',
 					`
-    // Sample at centimetre scale, in the unposed part's frame.
-                // Using the original coordinates keeps jacquard aligned during a kick.
-                vec2 st = vec2(localPoint.x + .68*localPoint.z,localPoint.y);
-                float yarn = (texture2D(weave,st * clothScale.xy).r - clothScale.z)*clothReady;
-                float pits = (texture2D(steelMap,uv*.035).r - .396)*steelReady;
-                float woven = 1.-step(.5,finishId);
-                float detail = yarn * woven + pits * metal;
-                diffuseColor.rgb*=clamp(1. + 2.35*detail,.52,1.52);
-                vec3 bevel = vec3(-dFdx(detail),-dFdy(detail),0.);
-                normal = normalize(normal + bevel*min(1., abs(normal.z)*1.6));
-    #include <lights_phong_fragment>
-    `
+				// Use the unposed part so the embroidery follows the sleeves and coat.
+				vec2 st = vec2(localPoint.x + .68*localPoint.z,localPoint.y);
+				float yarn = (texture2D(weave,st * clothScale.xy * (1.-.28*silk)).r - clothScale.z)*clothReady;
+				float pits = (texture2D(steelMap,uv*.035).r - .396)*steelReady;
+				float detail = yarn * (1.-step(.5,finishId)+silk) + pits * metal;
+				diffuseColor.rgb*=clamp(1. + 2.35*detail,.52,1.52);
+				// Gilt threads pick up the light along the raised vines. The
+				// mip chain naturally fades the pattern at combat distance.
+				float goldThread = silk * smoothstep(.018,.135,yarn);
+				diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.85,.45,.09),.74*goldThread);
+				vec3 bevel = vec3(-dFdx(detail),-dFdy(detail),0.);
+				normal = normalize(normal + bevel*min(1., abs(normal.z)*1.6));
+				#include <lights_phong_fragment>
+				`
 				);
 		}
 	};

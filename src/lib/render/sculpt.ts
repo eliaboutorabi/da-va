@@ -7,6 +7,7 @@ import {
 	MeshPhongMaterial,
 	Vector3
 } from 'three';
+import { courtPalettes } from './court-palette';
 import { palettes } from './costume';
 
 // Assign the finish before shading. Once baked, the same shade of ochre
@@ -46,6 +47,18 @@ export const highlights = {
 };
 const radiant = new Set(Object.values(highlights));
 const metal = new Set(Object.values(alloys));
+// Tag only silks that carry a woven gold pattern. Trousers, hair and
+// leather can be just as dark, so brightness cannot distinguish them.
+const brocade = new Set([
+	...Object.values(courtPalettes).flatMap(({ base, trim }) => [base, trim]),
+	palettes.anahita.trim,
+	palettes.sudabeh.base,
+	palettes.sudabeh.trim,
+	palettes['ibn-sina'].base,
+	palettes['ibn-sina'].trim,
+	palettes.gordafarid.trim,
+	palettes.zahak.trim
+]);
 const skin = new Set(Object.values(palettes).map((p) => p.skin));
 
 export type V3 = [number, number, number];
@@ -69,7 +82,15 @@ export class Sculpt {
 		capped = true
 	) {
 		const start = this.points.length / 3;
-		const finish = skin.has(ink) ? 1 : metal.has(ink) ? 2 : radiant.has(ink) ? 3 : 0;
+		const finish = skin.has(ink)
+			? 1
+			: metal.has(ink)
+				? 2
+				: radiant.has(ink)
+					? 3
+					: brocade.has(ink)
+						? 4
+						: 0;
 		const vertices = (count + (capped ? 2 : 0)) * n;
 		for (let i = 0; i < vertices; i++) this.finishes.push(finish);
 		const c = new Color(ink),
