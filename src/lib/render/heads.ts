@@ -2685,4 +2685,18 @@ export function head(id: FighterId): Sculpt {
 	}
 }
 
-export { Bust, manFace, curve, ears, creases, Relief, across, flesh, on };
+export {
+	Bust,
+	manFace,
+	curve,
+	ears,
+	creases,
+	Relief,
+	across,
+	flesh,
+	on,
+	heroFace,
+	lips,
+	beard,
+	moustache
+};

@@ -68,12 +68,23 @@ const selected: Picks = {
 export const defaultVariant = (take: Take): Variant =>
 	selected[reviewKey(take)] ?? ballotBase(take);
 
+// Only fighters with delivered alternate performances have voting cards.
+const auditionCast = new Set<FighterId>([
+	'rostam',
+	'zahak',
+	'gordafarid',
+	'ibn-sina',
+	'kaveh',
+	'anahita',
+	'div-e-sepid',
+	'sudabeh'
+]);
 export function takeNumbers(take: Take) {
 	const edition = editions[reviewKey(take)];
 	const numbers: Variant[] = ([0, 1, 2, 3] as const).slice(0, 1 + (edition?.count ?? 0));
 	// The audition keeps the same number even when there is no third retake.
 	if (edition?.audition) numbers.push(eleven);
-	numbers.push(5, 6);
+	if (auditionCast.has(take.id)) numbers.push(5, 6);
 	if (edition?.extra) numbers.push(7, 8);
 	return numbers;
 }
@@ -86,6 +97,8 @@ export function noteKey(take: Take, variant: Variant) {
 }
 export type Notes = Partial<Record<ReturnType<typeof noteKey>, string>>;
 export const allLines = ids.flatMap((id) => lines.map((line) => ({ id, line })));
+
+export const ballotLines = allLines.filter((take) => takeNumbers(take).some((v) => v >= eleven));
 
 export function readPicks(value: unknown): Picks {
 	const picks: Picks = {};

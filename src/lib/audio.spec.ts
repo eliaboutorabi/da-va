@@ -1,6 +1,6 @@
 import { afterEach, expect, test, vi } from 'vitest';
 import { GameAudio, hasRecording, jawTrack, variants } from './audio';
-import { createMatch, FIRST_INTRO_FRAMES, FPS } from './game/combat';
+import { createMatch, FIRST_INTRO_FRAMES, FPS, SUPER_FREEZE } from './game/combat';
 import { dialogue } from './game/dialogue';
 import { ids } from './game/types';
 import { defaultVariant, lines, takeNumbers } from './game/voice-review';
@@ -23,7 +23,7 @@ test.each(ids)('%s has the original and every published take for all four cues',
 		expect(
 			takes.filter((n) => n >= 5),
 			line
-		).toEqual(extra ? [5, 6, 7, 8] : [5, 6]);
+		).toEqual(ids.indexOf(id) >= 8 ? [] : extra ? [5, 6, 7, 8] : [5, 6]);
 	}
 });
 
@@ -34,7 +34,7 @@ function recordings(unavailable?: string, duration = 1) {
 	const played: string[] = [];
 	const timing: { start: number; rate: number }[] = [];
 	const impulses: Float32Array[][] = [];
-	const effects: { start: number; stop?: number }[] = [];
+	const effects: { start: number; stop?: number; plucked?: boolean }[] = [];
 	const disconnect = vi.fn();
 	vi.stubGlobal('document', new EventTarget());
 	vi.stubGlobal('fetch', (url: string) => {
@@ -87,7 +87,10 @@ function recordings(unavailable?: string, duration = 1) {
 				onended: () => {},
 				effect: undefined as (typeof effects)[number] | undefined,
 				start(when = 0) {
-					if (this.buffer.url.includes('/fa/')) {
+					if (!this.buffer.url) {
+						this.effect = { start: when, plucked: true };
+						effects.push(this.effect);
+					} else if (this.buffer.url.includes('/fa/')) {
 						played.push(this.buffer.url);
 						timing.push({ start: when, rate: this.playbackRate.value });
 						queueMicrotask(this.onended);
@@ -157,6 +160,19 @@ test('pausing a super and skipping a rematch cancel even the delayed impacts', a
 	audio.dispose();
 });
 
+test('Barbad plucks seven notes with a rest after the fourth and stops every string on pause', async () => {
+	const { audio, effects } = recordings();
+	await audio.prepare('barbad', 'fatemeh-khanum');
+	audio.setScene('fight');
+	audio.play('super', 0, 'barbad');
+	const notes = effects.filter((e) => e.plucked);
+	expect(notes.map(({ start }) => Math.round(start * FPS) - SUPER_FREEZE)).toEqual([
+		16, 21, 26, 31, 43, 46, 49
+	]);
+	audio.setScene('pause');
+	for (const note of notes) expect(note.stop).toBeLessThan(0.06);
+	audio.dispose();
+});
 test('voice reflections follow the arena, extend on supers, and can be bypassed', async () => {
 	const { audio, impulses, played } = recordings();
 	audio.setEcho(true, 'damavand');
@@ -271,7 +287,7 @@ test('touring the gallery evicts old auditions but keeps the prepared match play
 	audio.setPicks({ 'kaveh/rival': 5 });
 	await audio.prepare('kaveh', 'zahak');
 	const opening = './audio/fa/kaveh/rival-5.mp3';
-	for (const id of ids) {
+	for (const id of ids.slice(0, 8)) {
 		for (const line of lines) await audio.preview(id, line, 6);
 	}
 	const count = requests.length;

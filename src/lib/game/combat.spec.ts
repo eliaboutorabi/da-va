@@ -872,3 +872,141 @@ describe('Air recovery', () => {
 		expect(early.fighters[1].meter).toBeGreaterThanOrEqual(AIR_RECOVERY_COST);
 	});
 });
+
+describe('Court and creature signatures', () => {
+	it('Jamshid records a point, not the opponent, and consumes the star after one beam', () => {
+		for (const leave of [true, false]) {
+			const m = duel('jamshid', 1.25);
+			const [king, foe] = m.fighters;
+			ticks(m, 7, special, punch);
+			const star = foe.x;
+			expect(king.mark).toBe(star);
+			ticks(m, 40, none, leave ? presses({ right: true }) : none);
+			expect(king.mark).toBe(star);
+			ticks(m, 52, forward);
+			expect(king.mark).toBeUndefined();
+			expect(foe.health).toBe(
+				100 - moves.jamshid.special.damage - moves.jamshid.forward.damage - (leave ? 0 : 5)
+			);
+		}
+	});
+
+	it('Akvan stops mid-run and sends a moving double that can still be guarded', () => {
+		const m = duel('akvan', 2.55);
+		ticks(m, 1, special, guard);
+		ticks(m, 8, none, guard);
+		const [div, foe] = m.fighters;
+		expect(div.beat).toBe('tap');
+		ticks(m, 1, special, guard);
+		const stop = div.x;
+		const shadow = div.zone!.x;
+		ticks(m, 3, none, guard);
+		expect(div.zone!.x).toBeGreaterThan(shadow);
+		ticks(m, 28, none, guard);
+		expect(div.x).toBe(stop);
+		expect(div.zone).toBeUndefined();
+		expect(foe.health).toBe(99);
+	});
+
+	it('Barbad echoes only on a second tap and pauses after the fourth mode', () => {
+		const m = duel('barbad', 2);
+		ticks(m, 1, special);
+		ticks(m, 9);
+		ticks(m, 45, special);
+		expect(m.fighters[0].combo).toBe(2);
+		const score = duel('barbad', 2);
+		score.fighters[0].meter = 100;
+		const beats: number[] = [];
+		for (let i = 0; i < 110; i++) {
+			ticks(score, 1, presses({ super: true }));
+			if (score.events.some((e) => e.type === 'heavy')) beats.push(score.fighters[0].age);
+		}
+		expect(beats.map((t) => t - beats[0])).toEqual([0, 5, 10, 15, 27, 30, 33]);
+	});
+
+	it('Fatemeh can skip the slipper past a duck and loses her tea break to a sweep', () => {
+		const m = duel('fatemeh-khanum', 2);
+		ticks(m, 10, forward, duck);
+		expect(m.fighters[0].beat).toBe('release');
+		ticks(m, 35, none, duck);
+		expect(m.fighters[1].health).toBe(96);
+		const sweep = duel('fatemeh-khanum');
+		ticks(sweep, 12, special, presses({ down: true, kick: true }));
+		expect(sweep.fighters[0].knocked).toBe(true);
+	});
+
+	it('Ezhdeha extends only the last ember and trips with the tip of the tail', () => {
+		for (const release of [false, true]) {
+			const m = duel('ezhdeha', 2.72);
+			ticks(m, 12, special);
+			ticks(m, 10, release ? none : special);
+			expect(m.fighters[1].health).toBe(100);
+			ticks(m, 6, release ? none : special);
+			expect(m.fighters[1].health < 100).toBe(release);
+		}
+		for (const spacing of [1.5, 2.72]) {
+			const m = duel('ezhdeha', spacing);
+			ticks(m, 20, forward);
+			expect(m.fighters[1].knocked).toBe(spacing > 2);
+		}
+	});
+
+	it('Rudabeh vaults on release and throws through a standing guard', () => {
+		const m = duel('rudabeh', 2);
+		ticks(m, 12, forward);
+		ticks(m, 12);
+		expect(m.fighters[0].x - m.fighters[1].x).toBeGreaterThan(1.1);
+		const bind = duel('rudabeh', 2.4);
+		bind.fighters[0].meter = 100;
+		ticks(bind, 65, presses({ super: true }), guard);
+		expect(bind.fighters[0].x).toBeGreaterThan(bind.fighters[1].x);
+		expect(bind.fighters[0].meter).toBe(0);
+		expect(bind.fighters[1].health).toBe(77);
+	});
+
+	it('Simurgh quills change height independently and a timed dive reopens aerial attacks', () => {
+		const fan = duel('simurgh', 2);
+		ticks(fan, 42, special, duck);
+		expect(fan.fighters[0].combo).toBe(2);
+		const m = duel('simurgh', 2);
+		ticks(m, 1, forward);
+		ticks(m, 10);
+		ticks(m, 5, special);
+		expect(m.fighters[0]).toMatchObject({ action: 'forward', airborne: true });
+		ticks(m, m.freeze + 5);
+		expect(m.fighters[0]).toMatchObject({ action: 'jump', airborne: true });
+		ticks(m, 1, kick);
+		expect(m.fighters[0]).toMatchObject({ action: 'kick', airborne: true });
+	});
+
+	it('Manticore only vaults after a barb has marked the prey and consumes the mark', () => {
+		for (const marked of [false, true]) {
+			const m = duel('manticore', 1.5);
+			ticks(m, 57, special, marked ? none : duck);
+			const [hunter, prey] = m.fighters;
+			expect(hunter.mark).toBe(marked ? prey.x : undefined);
+			ticks(m, 1);
+			ticks(m, 1, forward);
+			ticks(m, 10);
+			expect(hunter.mark).toBeUndefined();
+			expect(hunter.beat).toBe(marked ? 'tap' : undefined);
+			ticks(m, 10, special);
+			expect(hunter.x > prey.x).toBe(marked);
+			if (marked) expect(hunter.x - prey.x).toBeGreaterThan(1.1);
+		}
+	});
+
+	it('the eruption travels out while venom rain sweeps in', () => {
+		const impact = (id: FighterId, spacing: number) => {
+			const m = duel(id, spacing);
+			m.fighters[0].meter = 100;
+			for (let t = 0; t < 80; t++) {
+				ticks(m, 1, presses({ super: true }));
+				if (m.fighters[1].health < 100) return t;
+			}
+			throw new Error('No wave contact');
+		};
+		expect(impact('ezhdeha', 1.3)).toBeLessThan(impact('ezhdeha', 3.9));
+		expect(impact('manticore', 1.3)).toBeGreaterThan(impact('manticore', 3.9));
+	});
+});

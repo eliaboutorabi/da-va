@@ -21,11 +21,13 @@ async function advance(page: Page, milliseconds: number) {
 	}
 }
 
-test('all eight fighters can be selected and have a guide for their attacks', async ({ page }) => {
+test('all sixteen fighters can be selected and have a guide for their attacks', async ({
+	page
+}) => {
 	await openSelection(page);
 	await page.getByRole('button', { name: 'دونفره' }).click();
 	const grid = page.locator('.roster');
-	await expect(grid.getByRole('button')).toHaveCount(8);
+	await expect(grid.getByRole('button')).toHaveCount(16);
 	await expect
 		.poll(() =>
 			grid
@@ -35,14 +37,18 @@ test('all eight fighters can be selected and have a guide for their attacks', as
 						images.filter((img) => img instanceof HTMLImageElement && img.naturalWidth > 0).length
 				)
 		)
-		.toBe(8);
+		.toBe(16);
 
 	const guide = page.getByRole('dialog', { name: 'راهنمای بازی و فنون' });
 	const pairs = [
 		['kaveh', 'anahita'],
 		['div-e-sepid', 'sudabeh'],
 		['gordafarid', 'ibn-sina'],
-		['zahak', 'rostam']
+		['zahak', 'rostam'],
+		['jamshid', 'akvan'],
+		['barbad', 'fatemeh-khanum'],
+		['ezhdeha', 'simurgh'],
+		['rudabeh', 'manticore']
 	] as const;
 	for (const pair of pairs) {
 		for (const [side, id] of pair.entries()) {
@@ -272,7 +278,7 @@ test('voice gallery plays local Persian recordings and interrupts a playlist on 
 	await page.goto('/?voices=all');
 	const gallery = page.getByRole('dialog', { name: 'صدای مبارزان' });
 	await expect(gallery).toBeVisible();
-	await expect(gallery.locator('.voice-row button')).toHaveCount(32);
+	await expect(gallery.locator('.voice-row button')).toHaveCount(64);
 	const clip = page.waitForResponse((r) => r.url().endsWith('/audio/fa/rostam/intro.mp3'));
 	await gallery.getByText('پخش همه').click();
 	expect((await clip).ok()).toBe(true);
@@ -322,7 +328,7 @@ test('auditioning takes keeps flags separate and only the chosen take plays afte
 	const gallery = page.locator('dialog.gallery');
 	const next = gallery.getByRole('button', { name: 'جملهٔ بعدی' });
 	const zahak = gallery.getByRole('button', { name: 'ورود ' + roster.zahak.name, exact: true });
-	await expect(gallery.locator('.take-nav')).toContainText('۲ از ۳۲');
+	await expect(gallery.locator('.take-nav')).toContainText('۲ از ۶۴');
 	await expect(gallery.locator('.line-display')).toContainText(dialogue.rostam.rival);
 	await next.click();
 	await expect(gallery.locator('.line-display')).toContainText(dialogue.rostam.super);
@@ -595,4 +601,48 @@ test('Sudabeh’s re-recordings keep the previous vote and note while a trial sk
 	expect(await page.evaluate(() => localStorage.getItem('dava:voice-picks:1'))).toBe(
 		JSON.stringify(saved)
 	);
+});
+
+test('the lower row opens on the requested performance, and notes stay with its file', async ({
+	page
+}) => {
+	await page.goto('/?voices=simurgh/super');
+	const gallery = page.locator('dialog.gallery');
+	await expect(gallery.locator('.line-display')).toContainText(dialogue.simurgh.super);
+	await expect(gallery.locator('.compare')).toHaveCount(0);
+	await gallery.locator('.flag').click();
+	await gallery.locator('.note').fill('تکیه روی قاف');
+	const loaded = page.waitForResponse((r) => r.url().endsWith('/audio/fa/simurgh/win.mp3'));
+	await gallery.getByRole('button', { name: 'جملهٔ بعدی' }).click();
+	expect((await loaded).ok()).toBe(true);
+	await expect(gallery.locator('.line-display')).toContainText(dialogue.simurgh.win);
+	await expect(gallery.locator('.note')).toHaveCount(0);
+	await page.reload();
+	await expect(gallery.locator('.note')).toHaveValue('تکیه روی قاف');
+});
+
+test('both keyboard players can switch rows and use the timed follow-up in training', async ({
+	page
+}) => {
+	await openSelection(page, { freeze: true });
+	await page.getByRole('button', { name: 'تمرین' }).click();
+	await page.keyboard.press('s');
+	await page.keyboard.press('ArrowDown');
+	await page.keyboard.press('d');
+	await page.keyboard.press('d');
+	await expect(page.locator('.fighter .name')).toHaveText([
+		roster.barbad.name,
+		roster['fatemeh-khanum'].name
+	]);
+	await page.getByRole('button', { name: 'نبرد', exact: true }).click();
+	await expect(page.locator('.overlay')).toHaveCount(0, { timeout: 15000 });
+	await expect(page.locator('.entry strong')).toHaveText(roster.barbad.name);
+	await page.getByRole('button', { name: /رد کردن معرفی/ }).click();
+	await advance(page, 100);
+	await page.keyboard.press('h');
+	await advance(page, 150);
+	await expect(page.locator('.side0 .prompt')).toContainText('دوباره بزن');
+	await page.keyboard.press('h');
+	await advance(page, 630);
+	await expect(page.locator('.side0 .chain')).toContainText(/۲\s*ضربه/);
 });

@@ -1,7 +1,7 @@
 import { dialogue } from './dialogue.ts';
 import { roster } from './roster.ts';
 import {
-	allLines,
+	ballotLines,
 	ballotBase,
 	eleven,
 	lineNames,
@@ -39,7 +39,7 @@ function isVote(take: Take, vote: unknown): vote is Vote {
 export function readVotes(raw: unknown): Votes {
 	const votes: Votes = {};
 	if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return votes;
-	for (const take of allLines) {
+	for (const take of ballotLines) {
 		const key = reviewKey(take);
 		if (!Object.hasOwn(raw, key)) continue;
 		const entry = (raw as Record<string, unknown>)[key];
@@ -60,7 +60,7 @@ export function readVotes(raw: unknown): Votes {
 // choices and retake flags are stored independently.
 export function voteEntries(raw: unknown) {
 	const votes = readVotes(raw);
-	return allLines.flatMap((take) => {
+	return ballotLines.flatMap((take) => {
 		const key = reviewKey(take);
 		const entry = votes[key];
 		if (!entry) return [];
@@ -102,7 +102,7 @@ export function voteReport(votes: Votes): string {
 // choices. The complete review is always available via download.
 export function ballotReport(votes: Votes, notes: Notes) {
 	const comments: Notes = {};
-	for (const take of allLines) {
+	for (const take of ballotLines) {
 		for (const v of takeNumbers(take)) {
 			if (v !== ballotBase(take) && v < eleven) continue;
 			const key = noteKey(take, v);
@@ -117,7 +117,7 @@ export function ballotReport(votes: Votes, notes: Notes) {
 // existing playback setting.
 export function trialPicks(votes: Votes, notes: Notes): Picks {
 	const picks: Picks = {};
-	for (const take of allLines) {
+	for (const take of ballotLines) {
 		const key = reviewKey(take);
 		const vote = votes[key]?.vote;
 		if (!vote || vote === 'neither' || !isVote(take, vote)) continue;

@@ -1,4 +1,5 @@
 import { createMatch, type Battle } from './combat';
+import { moves } from './moves';
 import { neutral, type Controls, type FighterId } from './types';
 
 const partners = [
@@ -11,7 +12,8 @@ const partners = [
 	['Jump kick', 'لگد پرشی'],
 	['Launcher', 'پرتاب به هوا'],
 	['Running mix-up', 'خیز و ضربه'],
-	['Dodge and punish', 'جا خالی و پاسخ']
+	['Dodge and punish', 'جا خالی و پاسخ'],
+	['Signature', 'زمان‌بندیِ ویژه']
 ] as const;
 export const drills = partners.map(([mode]) => mode);
 export const drillNames = partners.map(([, name]) => name);
@@ -34,6 +36,24 @@ export function spar(m: Battle, mode: Drill, pad: Controls) {
 	const away = toward === 'left' ? 'right' : 'left';
 	const beat = m.phaseFrame % 90;
 
+	if (mode === 'Signature') {
+		// Alternate neutral and advancing specials. A counter has nothing
+		// to catch against an idle player, so demonstrate the attack instead.
+		const { special, forward } = moves[rival.id];
+		if (rival.move?.beat) {
+			const respond = rival.timing > 0 && rival.timing <= 0.5;
+			input.special = rival.move.beat === 'tap' ? respond : !respond && !rival.perfect;
+		} else if (!rival.duration && !rival.airborne) {
+			const advance = special.counter || rival.mark !== undefined || m.phaseFrame % 180 === 0;
+			const move = advance ? forward : special;
+			if (distance > Math.min(1.8, move.reach + (move.advance ?? 0))) input[toward] = true;
+			else if (!beat) {
+				input.special = true;
+				input[toward] = !!advance;
+			}
+		}
+		return input;
+	}
 	if (mode === 'Jump kick' && rival.action === 'jump') {
 		input.kick = !rival.recovering && rival.vy <= 0;
 		return input;

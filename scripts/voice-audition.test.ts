@@ -73,13 +73,13 @@ await test('preview lists all six prompts offline and only one valid render targ
 	assert.equal(existsSync(folder), false);
 });
 
-await test('all 78 stock performances are individually addressable offline by published ID', async (t) => {
+await test('all 110 stock performances are individually addressable offline by published ID', async (t) => {
 	const { local, folder, calls } = await fixture(t);
 	Object.defineProperty(local.env, 'ELEVENLABS_API_KEY', {
 		get: () => assert.fail('Unexpected credential lookup')
 	});
 	const rows = (await audition(['preview', '--catalog'], local)).split('\n').slice(1);
-	assert.equal(rows.length, 78);
+	assert.equal(rows.length, 110);
 	const fighters = [
 		'rostam',
 		'zahak',
@@ -88,11 +88,19 @@ await test('all 78 stock performances are individually addressable offline by pu
 		'kaveh',
 		'anahita',
 		'div-e-sepid',
-		'sudabeh'
+		'sudabeh',
+		'jamshid',
+		'akvan',
+		'barbad',
+		'fatemeh-khanum',
+		'ezhdeha',
+		'rudabeh',
+		'simurgh',
+		'manticore'
 	];
 	for (const fighter of fighters) {
 		for (const cue of ['intro', 'rival', 'super', 'win']) {
-			const variants = ['5', '6'];
+			const variants = fighters.indexOf(fighter) < 8 ? ['5', '6'] : ['0'];
 			if (fighter === 'kaveh' || fighter === 'gordafarid') variants.push('0');
 			if (['rostam/rival', 'anahita/intro', 'sudabeh/win'].includes(fighter + '/' + cue))
 				variants.push('7', '8');

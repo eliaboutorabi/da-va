@@ -4,7 +4,7 @@
 
 [بازی در مرورگر](https://eliaboutorabi.github.io/da-va/) · [صدای مبارزان](https://eliaboutorabi.github.io/da-va/?voices=1) · [طرح‌های اولیه](docs/concepts/README.md) · [میدان‌های نبرد](docs/arenas.md) · [مدل‌سازی](docs/modeling.md) · [منابع تصویری](docs/game-art-ii.md)
 
-از میان هشت مبارز، یکی را انتخاب کن و در دامنهٔ دماوند، تخت جمشید، باغِ اصفهان یا کورهٔ کاوه به میدان برو. برای بازی به مرورگری با WebGL 2 نیاز داری. نصب بازی لازم نیست.
+از میان شانزده مبارز، یکی را انتخاب کن و در دامنهٔ دماوند، تخت جمشید، باغِ اصفهان یا کورهٔ کاوه به میدان برو. برای بازی به مرورگری با WebGL 2 نیاز داری. نصب بازی لازم نیست.
 
 - **تک‌نفره** — در یکی از سه سطح آسان، معمولی یا دشوار به مصاف رایانه برو.
 - **دونفره** — با یک دوست روی همان دستگاه بازی کن. دو دسته یا یک صفحه‌کلید مشترک کافی است.
@@ -16,9 +16,9 @@
 
 ## انتخاب مبارز و میدان
 
-با `A` و `D` مبارز اول و با پیکان‌های چپ و راست حریف را انتخاب کن. با `Q` به میدان قبلی و با `E` به میدان بعدی برو. برای شروع روی «نبرد» بزن یا `Enter` را فشار بده. برای رد کردن نمایش میدان یا معرفی مبارزان، در همان بخش `Enter` بزن.
+با `W A S D` مبارز اول و با پیکان‌ها حریف را انتخاب کن. برای تغییر ردیف، بالا یا پایین را بزن. با `Q` به میدان قبلی و با `E` به میدان بعدی برو. برای شروع روی «نبرد» بزن یا `Enter` را فشار بده. برای رد کردن نمایش میدان یا معرفی مبارزان، در همان بخش `Enter` بزن.
 
-اگر از دسته استفاده می‌کنی، برای اتصال هر دسته یکی از دکمه‌هایش را بزن. با جهت‌های چپ و راست مبارز را عوض کن. اگر یک دسته داری، با `RB` بین دو طرف جابه‌جا شو. با `LB` حالت بازی، با `Y` درجهٔ سختی و با `B` میدان را عوض کن. برای شروع و رد کردن معرفی از `A` استفاده کن.
+اگر از دسته استفاده می‌کنی، برای اتصال هر دسته یکی از دکمه‌هایش را بزن. با دکمه‌های جهت‌دار بین دو ردیف مبارزان جابه‌جا شو. اگر یک دسته داری، با `RB` بین دو طرف جابه‌جا شو. با `LB` حالت بازی، با `Y` درجهٔ سختی و با `B` میدان را عوض کن. برای شروع و رد کردن معرفی از `A` استفاده کن.
 
 در صفحهٔ انتخاب، «راهنما» را با `C` یا دکمهٔ `X` دسته باز کن. در بخش «حرکات» فن‌های دو مبارز انتخاب‌شده و در بخش «فنون» روش اجرای ضربه‌های مشترک را ببین.
 
@@ -40,7 +40,7 @@
 
 ## اولین تمرین
 
-پس از معرفی، با `Q` یا دکمهٔ `View` دسته، یکی از ده تمرین را انتخاب کن. با `Backspace` یا دکمهٔ `B`، دو مبارز را دوباره در فاصلهٔ نزدیک قرار بده. بازیکن دوم هم می‌تواند در هر تمرین کنترل حریف را به دست بگیرد.
+پس از معرفی، با `Q` یا دکمهٔ `View` دسته، یکی از یازده تمرین را انتخاب کن. با `Backspace` یا دکمهٔ `B`، دو مبارز را دوباره در فاصلهٔ نزدیک قرار بده. بازیکن دوم هم می‌تواند در هر تمرین کنترل حریف را به دست بگیرد.
 
 ۱. در حالت «آزاد» از نزدیک دو مشت و یک لگد بزن. بعد از برخورد، تا حلقه روشن است دکمهٔ ویژه را بزن. برای بازیکن اول ترتیب کلیدها `F`، `F`، `G` و `H` است. می‌توانی پس از همان مشت اول هم ویژه بزنی.
 
@@ -64,34 +64,51 @@
 - **پرتاب از نزدیک** — مشت و لگد را هم‌زمان بزن. برای رهایی از پرتاب عادی حریف هم همین دو دکمه را با هم بزن.
 - **گریز هوایی** — اگر به هوا پرتاب شدی، با ۲۰ واحد نیرو دکمهٔ دفاع را بزن و با جهت، مسیر فرود را انتخاب کن. اگر زمین خوردی، هنگام برخاستن یک جهت را نگه دار تا غلت بزنی.
 
+در تمرین «زمان‌بندیِ ویژه» حریف فن‌های خودش را اجرا می‌کند. وقتی «دوباره بزن» را دیدی، ویژه را یک بار دیگر فشار بده. برای «رها کن» دکمه را از شروع فن نگه دار و در فرصت کوتاهی که حلقه روشن است رها کن.
+
 ## حرکات مبارزان
 
 دکمهٔ ویژه را به‌تنهایی یا همراه با جلو یا پایین بزن. با پر شدن نوار نیرو، ضربهٔ نهایی آماده است.
 
-| مبارز    | ویژه        | جلو + ویژه | پایین + ویژه | نهایی         |
-| -------- | ----------- | ---------- | ------------ | ------------- |
-| رستم     | سپر خورشید  | یورش شیر   | زمین‌لرزه    | هفت‌خوان      |
-| ضَحّاک     | نیش مار     | حلقهٔ مار   | خیزش افعی    | دو نیشِ تاریکی |
-| گُردآفرید | پاشنهٔ شاهین | دروگر      | بازگشت شاهین | آسمان‌شکن     |
-| ابن‌سینا | آینهٔ اختران | مِه بنفش    | کیمیا        | نبض حیات      |
-| کاوه     | سندان       | پتک گداخته | دمِ کوره      | خیزش کاوه     |
-| آناهیتا  | گام رود     | گرداب      | خروش چشمه    | چهار رود      |
-| دیو سپید | چنگ غار     | کولاک      | بهمن         | کوه‌شکن       |
-| سودابه   | دام مخمل    | بوسهٔ آینه  | سراب ابریشم  | آزمون آتش     |
+| مبارز      | ویژه         | جلو + ویژه     | پایین + ویژه | نهایی         |
+| ---------- | ------------ | -------------- | ------------ | ------------- |
+| رستم       | سپر خورشید   | یورش شیر       | زمین‌لرزه    | هفت‌خوان      |
+| ضَحّاک       | نیش مار      | حلقهٔ مار       | خیزش افعی    | دو نیشِ تاریکی |
+| گُردآفرید   | پاشنهٔ شاهین  | دروگر          | بازگشت شاهین | آسمان‌شکن     |
+| ابن‌سینا   | آینهٔ اختران  | مِه بنفش        | کیمیا        | نبض حیات      |
+| کاوه       | سندان        | پتک گداخته     | دمِ کوره      | خیزش کاوه     |
+| آناهیتا    | گام رود      | گرداب          | خروش چشمه    | چهار رود      |
+| دیو سپید   | چنگ غار      | کولاک          | بهمن         | کوه‌شکن       |
+| سودابه     | دام مخمل     | بوسهٔ آینه      | سراب ابریشم  | آزمون آتش     |
+| جمشید      | جامِ جهان‌بین | نیزهٔ خورشید    | تاجِ زرین     | نوروز         |
+| اَکوان دیو  | گامِ فریب     | پشتِ دست        | شاخِ دیو      | آسمان‌دزد     |
+| باربَد      | پژواک        | ضربِ شکسته      | اوج          | هفت خسروانی   |
+| فاطمه خانم | زنگِ چای      | دمپاییِ ملوکانه | پا روی دُم    | غیظِ همایونی   |
+| اژدها      | نَفَسِ آتشین    | دُمِ گداخته      | پولکِ آهنین   | شکافِ دوزخ     |
+| رودابه     | کمندِ گیسو    | پرش از برج     | گرهٔ ابریشم   | بندِ گل سرخ    |
+| سیمرغ      | بارشِ پَر      | فرودِ چنگال     | پس‌باد       | کوهِ قاف       |
+| مَردخوار    | تیرِ زهرآگین  | خیزِ شکار       | نیشِ کمین     | بارانِ زهر     |
+
+برای شنیدن گفت‌وگوهای ویژهٔ ردیف دوم این حریف‌ها را روبه‌روی هم بگذار.
+
+- جمشید و اَکوان دیو
+- باربَد و فاطمه خانم
+- اژدها و سیمرغ
+- رودابه و مَردخوار
 
 ![کاوه در نبرد با دیو سپید، هنگام اجرای «خیزش کاوه»](docs/screenshots/uprising.webp)
 
-**صدا و زیرنویس** — بعضی مرورگرها برای پخش صدا به یک کلیک یا فشردن یک کلید نیاز دارند. با `M` صدا را قطع و وصل کن. در بخش «صداها» می‌توانی هر یک از ۳۲ جملهٔ ضبط‌شده را جداگانه یا همه را پشت سر هم بشنوی. برای شنیدن گفت‌وگوی رقیبان، رستم را روبه‌روی دیو سپید یا آناهیتا را روبه‌روی ابن‌سینا بگذار. کاوه و گردآفرید هم برای هر چهار موقعیت صدای ضبط‌شده دارند. حتی وقتی صدا قطع است، زیرنویس فارسی نمایش داده می‌شود.
+**صدا و زیرنویس** — بعضی مرورگرها برای پخش صدا به یک کلیک یا فشردن یک کلید نیاز دارند. با `M` صدا را قطع و وصل کن. در بخش «صداها» می‌توانی هر یک از ۶۴ جملهٔ ضبط‌شده را جداگانه یا همه را پشت سر هم بشنوی. برای شنیدن گفت‌وگوی رقیبان، رستم را روبه‌روی دیو سپید یا آناهیتا را روبه‌روی ابن‌سینا بگذار. کاوه و گردآفرید هم برای هر چهار موقعیت صدای ضبط‌شده دارند. حتی وقتی صدا قطع است، زیرنویس فارسی نمایش داده می‌شود.
 
 **پژواک** — در بخش «صداها» با کلید «پژواک» همان جمله را با یا بدون بازتاب صدا بشنو. این تنظیم در نبرد هم اعمال می‌شود. هر میدان طنین خودش را دارد و پژواکِ فن نهایی طولانی‌تر است.
 
-**رأی‌گیری الون‌لبز ۴** — در «صداها» مبارز و موقعیت را انتخاب کن. «مقایسه» ابتدا نسخهٔ مبنا، سپس اجرای آزمایشی قبلی (اگر باشد) و بعد اجراهای تازه را پخش می‌کند. برای هر ۳۲ جمله دست‌کم دو اجرای تازه داریم. برای [رویارویی رستم](https://eliaboutorabi.github.io/da-va/?voices=rostam/rival)، [ورود آناهیتا](https://eliaboutorabi.github.io/da-va/?voices=anahita/intro) و [پیروزی سودابه](https://eliaboutorabi.github.io/da-va/?voices=sudabeh/win) هر کدام چهار اجرای تازه هست.
+**رأی‌گیری الون‌لبز ۴** — در «صداها» مبارز و موقعیت را انتخاب کن. «مقایسه» ابتدا نسخهٔ مبنا، سپس اجرای آزمایشی قبلی (اگر باشد) و بعد اجراهای تازه را پخش می‌کند. برای هر یک از ۳۲ جملهٔ ردیف اول دست‌کم دو اجرای تازه داریم. صدای مبارزان ردیف دوم را در «همهٔ صداها» بشنو و اگر لازم است روی آن یادداشت بگذار. برای [رویارویی رستم](https://eliaboutorabi.github.io/da-va/?voices=rostam/rival)، [ورود آناهیتا](https://eliaboutorabi.github.io/da-va/?voices=anahita/intro) و [پیروزی سودابه](https://eliaboutorabi.github.io/da-va/?voices=sudabeh/win) هر کدام چهار اجرای تازه هست.
 
 با «رأی بده» اجرای دلخواهت را مشخص کن یا «هیچ‌کدام» را بزن. با مداد کنار هر اجرا می‌توانی دربارهٔ تلفظ یا لحن همان اجرا یادداشت بگذاری. «بعدیِ بدون رأی» تو را به جمله‌ای می‌برد که هنوز به آن رأی نداده‌ای. رأی‌ها در همین مرورگر می‌مانند. برای شنیدن یک اجرا در نبرد، «برای بازی» را هم بزن. با «کپی رأی‌ها» فقط رأی‌ها و یادداشت‌های مربوط به اجراهای همین بخش را بفرست. دکمهٔ دانلود فهرست کامل را ذخیره می‌کند.
 
 **آزمایش رأی‌ها در بازی** — با دکمهٔ آزمایش، اجراهایی را که به آن‌ها رأی داده‌ای در نبرد بشنو. اگر اجرای برگزیده علامت اصلاح داشته باشد، یا هنوز رأی نداده باشی، صدای آن جمله تغییر نمی‌کند. این آزمایش موقتی است. با «پایان آزمایش»، بارگذاری دوبارهٔ صفحه یا انتخاب یک صدای شخصی، آزمایش تمام می‌شود.
 
-**انتخاب صدا** — در «همهٔ صداها» با پیکان‌ها بین ۳۲ جمله جابه‌جا شو. «مقایسه» برداشت‌های تازهٔ همان جمله را پشت سر هم پخش می‌کند. با «قبلی» نسخهٔ پیشین را بشنو. دکمهٔ برداشت دلخواهت را بزن و «انتخاب برای بازی» را بزن تا آن را در نبرد بعدی بشنوی. «لغو انتخاب» صدای پیش‌فرض را برمی‌گرداند.
+**انتخاب صدا** — در «همهٔ صداها» با پیکان‌ها بین ۶۴ جمله جابه‌جا شو. «مقایسه» برداشت‌های تازهٔ همان جمله را پشت سر هم پخش می‌کند. با «قبلی» نسخهٔ پیشین را بشنو. دکمهٔ برداشت دلخواهت را بزن و «انتخاب برای بازی» را بزن تا آن را در نبرد بعدی بشنوی. «لغو انتخاب» صدای پیش‌فرض را برمی‌گرداند.
 
 **بازبینی صدا** — برای هر برداشت می‌توانی «نیاز به اصلاح» را بزنی و تلفظ درست را بنویسی. انتخاب‌ها و یادداشت‌ها در همان مرورگر ذخیره می‌شوند. با «کپی فهرست» یا دکمهٔ دانلود، فهرست را برای بازخوانی بفرست. در نسخهٔ محلی، «ثبت در رایانه» یک نسخه از فهرست را روی همین دستگاه ذخیره می‌کند.
 
@@ -131,7 +148,7 @@ BASE_PATH=/da-va npm run preview
 
 - [Combat](src/lib/game/combat.ts) runs at 60 ticks per second independently of the browser refresh rate. The [clock](src/lib/game/clock.ts) carries fractional time forward and limits catch-up, following the [fixed timestep pattern](https://new.gafferongames.com/post/fix_your_timestep/). A seeded [CPU](src/lib/game/cpu.ts) reacts to visible poses and emits the same actions as a player.
 - [Input](src/lib/game/input.ts) combines two keyboard layouts, touch buttons for P1 and two standard controllers via the [Gamepad API](https://developer.mozilla.org/en-US/docs/Web/API/Gamepad_API/Using_the_Gamepad_API). Losing a controller pauses the match.
-- [Three.js fighters](src/lib/render/fighter.ts) share a two-segment inverse kinematics rig. [Geometry is combined](https://threejs.org/manual/pages/optimize-lots-of-objects.html) per moving part. The [hands](scripts/hands/README.md) use four poses baked from a CC0 hand rig. A single mesh at each wrist blends between a fist, a partial curl and an open palm. Kaveh has a dedicated hammer grip. The arena adjusts shadow cost and render resolution under sustained load. [Camera cuts and lighting](src/lib/render/direction.ts) follow the combat clock. Stage meshes and shaders handle fire and erupted stone. A separate canvas draws trails, sparks, pressure waves and traps.
-- [Audio](src/lib/audio.ts) mixes two local instrumental tracks and 48 sound cues. [Persian dialogue](src/lib/game/dialogue.ts) has captions even when the game is muted. All eight fighters have four recorded lines each in `static/audio/fa/<id>/{intro,rival,super,win}.mp3`. The 134 recordings include the original 24 Sound lines and 26 retakes, six first-round Eleven v4 auditions, eight new v4 defaults for Kaveh and Gordafarid, and 70 further v4 performances. The release uses 17 newly selected takes and retains the previous recording for the other 15 cues. Each ballot keeps the original comparison take fixed. Personal selections still take priority during matches. The numbered MP3 suffix matches the [review menu](src/lib/game/voice-review.ts). Each match loads only the chosen or default take for each cue it needs. Only the final MP3s are public. The [menu mixer](src/lib/menu-audio.ts) layers different cues for fighters, modes, arenas and the opening shot. The [arena echo](src/lib/echo.ts) gives each space its own reflections, with a longer return for supers. The mixer uses local recordings when available and derives jaw movement from the decoded voice. It falls back to an installed Persian voice exposed by the browser. Without either, captions remain available. No runtime keys are required.
+- [Three.js fighters](src/lib/render/fighter.ts) share a two-segment inverse kinematics rig. [Geometry is combined](https://threejs.org/manual/pages/optimize-lots-of-objects.html) per moving part. The [hands](scripts/hands/README.md) use four poses baked from a CC0 hand rig. A single mesh at each wrist blends between a fist, a partial curl and an open palm. Kaveh, Jamshid and Fatemeh use a grip for handheld props. The [second row portraits](docs/game-art-iii.md) reference the original character sheets. The arena adjusts shadow cost and render resolution under sustained load. [Camera cuts and lighting](src/lib/render/direction.ts) follow the combat clock. Stage meshes and shaders handle fire and erupted stone. A separate canvas draws trails, sparks, pressure waves and traps.
+- [Audio](src/lib/audio.ts) mixes two local instrumental tracks and 48 sound cues. [Persian dialogue](src/lib/game/dialogue.ts) has captions even when the game is muted. All sixteen fighters have four recorded lines each in `static/audio/fa/<id>/{intro,rival,super,win}.mp3`. The 166 recordings include the original 24 Sound lines and 26 retakes, six first-round Eleven v4 auditions, eight new v4 defaults for Kaveh and Gordafarid, 70 further v4 performances, and 32 first takes for the second row. For the first row, the release uses 17 newly selected takes and retains the previous recording for the other 15 cues. Each ballot keeps the original comparison take fixed. Personal selections still take priority during matches. The numbered MP3 suffix matches the [review menu](src/lib/game/voice-review.ts). Each match loads only the chosen or default take for each cue it needs. Only the final MP3s are public. The [menu mixer](src/lib/menu-audio.ts) layers different cues for fighters, modes, arenas and the opening shot. The [arena echo](src/lib/echo.ts) gives each space its own reflections, with a longer return for supers. The mixer uses local recordings when available and derives jaw movement from the decoded voice. It falls back to an installed Persian voice exposed by the browser. Without either, captions remain available. No runtime keys are required.
 
 This prototype requires WebGL 2. Multiplayer is local. Most of the models are procedural and some cloth or armor may intersect during moves. Controller tests simulate standard gamepads. Physical pads and lower-end hardware still need hands-on testing.

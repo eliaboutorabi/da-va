@@ -1,4 +1,6 @@
-import { FIRST_INTRO_FRAMES, FPS } from './game/combat';
+import { barbat } from './barbat';
+import { moves } from './game/moves';
+import { FIRST_INTRO_FRAMES, FPS, SUPER_FREEZE } from './game/combat';
 import { ArenaEcho, type Venue } from './echo';
 import { MenuAudio, type MenuSound } from './menu-audio';
 import { dialogue, openingLine } from './game/dialogue';
@@ -144,6 +146,78 @@ const reflections: Partial<Record<Cue, number>> = {
 	drop: 0.36
 };
 const profile = {
+	jamshid: {
+		pitch: 0.94,
+		vocal: 'low',
+		special: 'mirror',
+		forward: 'surge',
+		down: 'steel',
+		super: 'gong',
+		contact: 'shimmer'
+	},
+	akvan: {
+		pitch: 0.81,
+		vocal: 'low',
+		special: 'rush',
+		forward: 'whip',
+		down: 'pull',
+		super: 'rumble',
+		contact: 'smite'
+	},
+	barbad: {
+		pitch: 1.06,
+		vocal: 'low',
+		special: 'shimmer',
+		forward: 'arc',
+		down: 'mirror',
+		super: 'shimmer',
+		contact: 'steel'
+	},
+	'fatemeh-khanum': {
+		pitch: 0.96,
+		vocal: 'high',
+		special: 'hiss',
+		forward: 'swipe',
+		down: 'smite',
+		super: 'spray',
+		contact: 'clash'
+	},
+	ezhdeha: {
+		pitch: 0.72,
+		vocal: 'low',
+		special: 'ember',
+		forward: 'whip',
+		down: 'brace',
+		super: 'forge',
+		contact: 'ember'
+	},
+	rudabeh: {
+		pitch: 1.09,
+		vocal: 'high',
+		special: 'whip',
+		forward: 'rush',
+		down: 'pull',
+		super: 'mirror',
+		contact: 'whip'
+	},
+	simurgh: {
+		pitch: 0.93,
+		vocal: 'high',
+		special: 'swipe',
+		forward: 'rush',
+		down: 'gale',
+		super: 'gale',
+		contact: 'surge'
+	},
+	manticore: {
+		pitch: 0.78,
+		vocal: 'low',
+		special: 'rattle',
+		forward: 'rush',
+		down: 'hiss',
+		super: 'arc',
+		contact: 'rattle'
+	},
 	rostam: {
 		pitch: 0.9,
 		vocal: 'low',
@@ -1003,6 +1077,26 @@ export class GameAudio {
 					this.clip('shock', 0, 0.57, 0.99, 0.36, 2.18);
 					this.clip(style.super, pan, 0.67, weight, 0.08);
 					if (id === 'zahak') this.clip('rattle', -pan, 0.52, 0.72, 0.36);
+					if (id === 'jamshid') this.clip('surge', -pan, 0.34, 1.15, 0.28);
+					if (id === 'akvan' || id === 'ezhdeha') this.clip('rumble', -pan, 0.36, 0.81, 0.31);
+					if (id === 'barbad') {
+						const phrase = moves.barbad.super;
+						const pitches = [1, 1.09, 1.19, 1.33, 1.5, 1.33, 2];
+						// The short rest after the fourth beat is part of the move.
+						phrase.score?.forEach(([tick], i) =>
+							this.clip(
+								'barbat',
+								i % 2 ? pan : -pan,
+								0.52,
+								pitches[i],
+								(SUPER_FREEZE + phrase.startup + tick) / FPS
+							)
+						);
+					}
+					if (id === 'fatemeh-khanum') this.clip('hiss', -pan, 0.32, 1.2, 0.28);
+					if (id === 'rudabeh') this.clip('whip', -pan, 0.36, 0.77, 0.26);
+					if (id === 'simurgh') this.clip('surge', -pan, 0.3, 0.74, 0.28);
+					if (id === 'manticore') this.clip('rattle', -pan, 0.34, 0.79, 0.25);
 					if (id === 'anahita') this.clip('tide', -pan, 0.32, 1.14, 0.42);
 					if (id === 'div-e-sepid') this.clip('frost', -pan, 0.45, 0.86, 0.29);
 					if (id === 'sudabeh') this.clip('mirror', -pan, 0.41, 1.12, 0.18);
@@ -1012,6 +1106,12 @@ export class GameAudio {
 					this.clip(style[signature], pan, 0.36, weight, 0, 0.82, 1.1);
 					if (signature === 'forward') this.clip('rush', pan, 0.17, weight);
 					if (signature === 'down') this.clip('grit', pan, 0.25, weight);
+					if (id === 'barbad') {
+						const move = moves.barbad[signature];
+						this.clip('barbat', pan, 0.48, signature === 'forward' ? 0.75 : 1, move.startup / FPS);
+						if (move.interval)
+							this.clip('barbat', -pan, 0.44, 1.5, (move.startup + move.interval) / FPS);
+					}
 					if (id === 'kaveh' && actor?.heat) this.clip('ember', pan, 0.26, 1.17);
 					this.exert(id, pan, false);
 				}
@@ -1035,16 +1135,16 @@ export class GameAudio {
 	}
 
 	private clip(
-		cue: Cue,
+		cue: Cue | 'barbat',
 		pan: number,
 		volume: number,
 		rate: number,
 		delay = 0,
 		tail?: number,
-		send = reflections[cue]
+		send = cue === 'barbat' ? 0.6 : reflections[cue]
 	) {
 		const ctx = this.context;
-		const buffer = this.banks.get('effects');
+		const buffer = ctx && cue === 'barbat' ? barbat(ctx) : this.banks.get('effects');
 		if (!ctx || !buffer || !this.bed) return;
 		if (!this.combat) {
 			this.combat = ctx.createGain();
@@ -1066,7 +1166,7 @@ export class GameAudio {
 		} else {
 			gain.connect(this.combat);
 		}
-		const [start, length] = cues[cue];
+		const [start, length] = cue === 'barbat' ? [0, 1] : cues[cue];
 		const when = ctx.currentTime + delay;
 		source.start(when, start, length);
 		if (tail && tail < length / rate) {

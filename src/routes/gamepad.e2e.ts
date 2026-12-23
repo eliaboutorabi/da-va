@@ -45,6 +45,12 @@ test('two gamepads select fighters, trade hits and keep their slots after a disc
 		'aria-pressed',
 		'true'
 	);
+	await pad(0, { button: 13 });
+	await pad(1, { button: 13 });
+	await expect(page.locator('.fighter.side0 .name')).toContainText('جمشید');
+	await expect(page.locator('.fighter.side1 .name')).toContainText('فاطمه خانم');
+	await pad(0, { button: 12 });
+	await pad(1, { button: 12 });
 	await pad(1, { button: 14 }); // P2 D-pad left
 	await expect(page.locator('.fighter.side1 .name')).toContainText('ابن‌سینا');
 	await pad(1);

@@ -19,7 +19,8 @@ test('the original drills retain their order before new encounters', () => {
 		'لگد پرشی',
 		'پرتاب به هوا',
 		'خیز و ضربه',
-		'جا خالی و پاسخ'
+		'جا خالی و پاسخ',
+		'زمان‌بندیِ ویژه'
 	]);
 });
 
@@ -46,11 +47,25 @@ test.each(drills)('practice partner obeys %s using normal combat controls', (mod
 		'Jump kick': 'jump',
 		Launcher: 'uppercut',
 		'Running mix-up': 'dash',
-		'Dodge and punish': 'roundhouse'
+		'Dodge and punish': 'roundhouse',
+		Signature: 'special'
 	};
 	expect(actions.has(expected[mode])).toBe(true);
 	if (mode !== 'Free' && !mode.endsWith('guard')) expect(lowest).toBeLessThan(100);
 });
+
+test.each(['barbad', 'fatemeh-khanum', 'ezhdeha', 'rudabeh', 'simurgh', 'manticore'] as const)(
+	'%s demonstrates the timed special with ordinary press and release inputs',
+	(id) => {
+		const m = practicePair('rostam', id);
+		let timed = false;
+		for (let i = 0; i < 240; i++) {
+			practise(m, 'Signature');
+			if (m.events.some((e) => e.type === 'perfect' && e.side === 1)) timed = true;
+		}
+		expect(timed).toBe(true);
+	}
+);
 
 test.each(ids)('%s can rehearse a backstep and returning punch in either corner', (id) => {
 	for (const side of [1, -1]) {

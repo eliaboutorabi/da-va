@@ -1,4 +1,6 @@
 import type { Arena } from '../game/arenas';
+import { isSignature, moves, riposte } from '../game/moves';
+import { quill, ribbon, rosette, samovar, slipper } from './motifs';
 import { roster } from '../game/roster';
 import type { FighterState, FighterId, GameEvent, Match } from '../game/types';
 import { ease, unit, type Shot } from './direction';
@@ -272,6 +274,475 @@ function trap(c: Paint, x: number, r: number, life: number, id: FighterId) {
 	c.restore();
 }
 
+const harmonies = ['#63d6ff', '#79ffab', '#ffde54', '#ff8b42', '#ff5496', '#b696ff', '#fff9cf'];
+
+// Marks live in world space: the solar seal stays put, but the hunter's
+// sigil follows its quarry. A running double outlasts its caster's pose.
+function marker(c: Paint, f: FighterState) {
+	const { id, mark, zone, time: t } = f,
+		tint = roster[id].color;
+	if (mark !== undefined) {
+		c.save();
+		c.translate(mark, 0.035);
+		const sun = id === 'jamshid';
+		const radius = sun ? 0.52 : 0.31;
+		ripple(c, tint, 0, 0, radius, 0.16, 0);
+		bloom(c, 0, 0, radius, 0.21, tint, 0.65);
+		if (sun) {
+			const y = 0.27 + Math.sin(t * 4) * 0.028;
+			rosette(c, 0, y, 0.21, t * 0.5, tint);
+			flare(c, 0, y, 0.14, tint);
+			if (f.action === 'forward') {
+				const move = moves.jamshid.forward;
+				const age = f.progress * (move.startup + move.active + move.recovery) - move.startup;
+				const rise = ease(age / 11);
+				ribbon(c, tint, 0, y, 0, 0.27 + rise * 1.36, 0, 0.04);
+				flare(c, 0, 0.27 + rise * 1.36, rise * 0.25, tint);
+			}
+		} else {
+			for (let i = -1; i <= 1; i++)
+				quill(c, i * 0.087, 0.08 + Math.abs(i) * 0.041, -Math.PI * 0.5 - i * 0.35, 0.214, true);
+		}
+		c.restore();
+	}
+	if (!zone) return;
+	if (id !== 'akvan') return trap(c, zone.x, zone.radius, zone.life, id);
+	c.save();
+	c.translate(zone.x, 0);
+	c.scale(f.facing, 1);
+	c.globalAlpha = unit(zone.life * 14);
+	for (let i = 0; i < 14; i++) {
+		const [a, b, d] = samples[i];
+		bloom(c, 0.4 * b - 0.4, 0.1 + a * 1.44, 0.24 + d * 0.5, 0.4, tint, 0.21);
+	}
+	for (const s of [-1, 1]) {
+		ribbon(c, tint, 0, 1.36, s * 0.29, 2.01, 0.14 * s, 0.125 * s);
+		ribbon(c, white, s * 0.012, 1.58, s * 0.134, 1.625, -0.021, 0.038);
+	}
+	ribbon(c, gold, -1.19, 0.74, 0.23, 1.06, -0.15, 0.054);
+	spray(c, 0, 0.45, tint, 1 - zone.life * 4, 34, -1.04, 0.49, 0.85, 1);
+	c.restore();
+}
+
+// Measure motion in combat ticks. A trail arrives on the active tick and
+// stays there during hitstop, even when a move has several separate beats.
+function signature(c: Paint, f: FighterState, gap: number, tint: string) {
+	const { action, id, progress: p, time: t, perfect } = f;
+	if (!isSignature(action)) return false;
+	const base = moves[id][action];
+	const move = base.counter && perfect ? riposte : base;
+	const tick = p * (move.startup + move.active + move.recovery);
+	const age = tick - move.startup;
+	const power = action === 'super',
+		down = action === 'down',
+		forward = action === 'forward';
+	const floor = 0.055 - f.y;
+	const end = Math.max(0.65, Math.min(gap - 0.09, move.reach));
+	const cast = ease((age + 10) / 10);
+	const fade = unit((1 - p) * 3.1);
+	const wave = unit((age + 1) / 21);
+	const x = 0.23 + (end - 0.23) * cast;
+	const reach = move.reach;
+	c.globalAlpha = unit(tick / 4) * fade;
+	switch (id) {
+		case 'jamshid': {
+			if (power) {
+				// Nowruz rises from beneath the throne in two distinct bands.
+				const lift = 0.18 + 1.43 * ease((age + 1) / 13);
+				rosette(c, -0.04, 0.89, 1.32 * cast, t * 0.47, tint, 24, 0.65);
+				bloom(c, 0, 0.14, 1.29, 0.21, tint, 0.51);
+				for (let i = 0; i < 3; i++)
+					ripple(c, gold, 0, -0.04 - i * 0.064, 0.72 - i * 0.067, 0.11, 0);
+				for (let i = 0; i < 2; i++) {
+					const u = ease((age + 10 - i * 12) / 10);
+					if (!u) continue;
+					const y = floor + 0.15 + i * 1.42;
+					c.globalAlpha = fade * unit((14 + i * 12 - age) / 9);
+					ribbon(c, tint, -0.4, y, reach * u, y, 0.117 - i * 0.24, 0.21);
+					bloom(c, (reach * u) / 2, y, reach * u * 0.7, 0.24, tint, 0.52);
+					spray(c, end, y, tint, (age - i * 12) / 19, 63, 0.38, 0.58, 1.17, 0.95);
+				}
+				flare(c, 0.4, floor + lift, 0.61 * cast, tint);
+			} else if (down) {
+				ribbon(c, gold, -0.4, 2.1, x, 2.32 - 1.13 * cast, 0.46, 0.16);
+				rosette(c, x, 2.32 - 1.13 * cast, 0.26, t * 1.6, tint);
+				spray(c, x, 1.18, tint, wave, 42, 0.3, 0.23, 0.85, 1.5);
+			} else {
+				const radius = forward ? 0.24 : 0.53;
+				const cup = forward ? 1.64 : 1.36;
+				rosette(c, 0.57, cup, radius, t * 1.2, tint, 12);
+				flare(c, 0.57, cup, radius * 0.79, tint);
+				if (forward || perfect) {
+					const tip = 0.57 + (reach - 0.57) * ease((age + 6) / 6);
+					c.globalAlpha *= unit((9 - age) / 7);
+					arc(c, tint, 0.57, cup, tip, 1.39, 0, 0.08, t);
+					flare(c, tip, 1.39, 0.29, tint);
+				}
+			}
+			break;
+		}
+		case 'akvan':
+			if (power) {
+				const h = cast * (0.25 + ease(age / 13) * 1.63);
+				ripple(c, tint, end, floor, 0.96 * cast, 0.139, 0);
+				for (let i = 0; i < 7; i++) {
+					const a = t * 13 + i * 2.88,
+						v = (h * i) / 7;
+					ribbon(
+						c,
+						i % 3 ? tint : '#d998ff',
+						end - 0.42 * Math.cos(a),
+						v,
+						end + 0.6 * Math.cos(a),
+						v + 0.36,
+						0.38 * Math.sin(a),
+						0.14
+					);
+					bloom(c, end + 0.41 * Math.cos(a), v, 0.51, 0.4, tint, 0.23);
+				}
+				// Splinters of the lifted earth circle the core of the vortex.
+				for (let i = 0; i < 24; i++) {
+					const [a, b, d] = samples[i],
+						angle = t * 9 + a * tau;
+					const u = end + Math.cos(angle) * (0.35 + d * 0.43);
+					const v = (b * 0.7 + 0.3) * h + (d - 0.5) * 0.14;
+					c.save();
+					c.globalCompositeOperation = 'source-over';
+					c.translate(u, v);
+					c.rotate(angle);
+					c.scale(0.06 + d * 0.081, 0.04 + b * 0.11);
+					c.beginPath();
+					c.moveTo(-1, 0);
+					c.lineTo(-0.27, 0.58);
+					c.lineTo(0.83, 0.21);
+					c.lineTo(0.17, -0.73);
+					c.fillStyle = '#392550';
+					c.fill();
+					c.lineWidth = 0.065;
+					c.strokeStyle = '#e0baff';
+					c.stroke();
+					c.restore();
+				}
+				arc(c, tint, end - 0.34, 0.13, end + 0.23, h, 0.24, 0.14, t, 0.47);
+				ripple(c, tint, end, h, 0.87, 0.19, 0.13 * Math.sin(t * 7));
+				spray(c, end, 0.03, tint, wave, 132, -0.37, 2.62, 1.45, 1.2);
+			} else if (down) {
+				for (const s of [-1, 1])
+					ribbon(c, tint, 0.21, 0.25, x + s * 0.115, 0.2 + cast * 1.93, s * 0.34, 0.126);
+				spray(c, x, 1.46, tint, wave, 52, 0.22, 0.97, 0.95, 1.58);
+			} else if (forward) {
+				for (let i = 0; i < 3; i++)
+					ribbon(
+						c,
+						i ? tint : '#ffd362',
+						-0.54,
+						1.06 + i * 0.29,
+						x,
+						1.65 - i * 0.051,
+						0.4 - i * 0.19,
+						0.1
+					);
+				flare(c, x, 1.58, 0.31 * cast, tint);
+			} else {
+				for (let i = 0; i < 5; i++)
+					ribbon(
+						c,
+						i === 2 ? gold : tint,
+						-1.59,
+						0.12 + i * 0.35,
+						0.47,
+						1 + i * 0.11,
+						Math.sin(t * 8 + i) * 0.14,
+						0.083
+					);
+				spray(c, 0.27, 0.09, tint, p, 66, -1.8, 0.6, 1.12, 0.84);
+			}
+			break;
+		case 'barbad': {
+			const sequence = power ? move.score!.length : down || (perfect && !forward) ? 2 : 1;
+			const y = forward ? 0.27 : 1.19;
+			for (let i = 0; i < sequence; i++) {
+				const offset = power ? move.score![i][0] : down ? i * 5 : i * 11;
+				const a = age - offset;
+				if (a < -12 || a > 12) continue;
+				const u = ease((a + 12) / 12);
+				const color = power ? harmonies[i] : i ? gold : tint;
+				const cx = 0.46 + (end - 0.46) * u;
+				const cy = down ? 0.48 + u * 1.39 : y;
+				c.globalAlpha = unit((a + 12) / 5) * unit((12 - a) / 10) * fade;
+				for (let j = -2; j <= 2; j++)
+					ribbon(
+						c,
+						color,
+						0.3,
+						1.15 + j * 0.051,
+						cx,
+						cy + j * 0.04,
+						Math.sin(t * 15 + j * 0.29) * 0.11,
+						0.019
+					);
+				ripple(
+					c,
+					color,
+					cx,
+					cy,
+					(power ? 0.43 : 0.16) + 0.49 * u,
+					0.29,
+					Math.PI / 2 - (down ? 0.81 : 0.05)
+				);
+				flare(c, cx, cy, power ? 0.34 : 0.23, color);
+				if (power) {
+					bloom(c, cx, cy, 0.26, 0.95, color, 0.44);
+					spray(c, 0.35, 1.23, color, (a + 12) / 24, 32, 1.79, 0.35, 0.79, 0.49);
+				}
+				spray(c, cx, cy, color, (a + 1) / 14, 28, 0.33, 0.38, 0.88, 0.67);
+			}
+			break;
+		}
+		case 'fatemeh-khanum':
+			if (power) {
+				samovar(c, -0.93, 0, 1.85 * ease(tick / 11));
+				for (let i = 0; i < 2; i++) {
+					const q = age - 15 * i;
+					if (q < -12 || q > 20) continue;
+					const u = ease((q + 12) / 12);
+					c.globalAlpha = unit((20 - q) / 17) * fade;
+					for (let j = 0; j < 19; j++) {
+						const [a, b, d] = samples[j],
+							v = u * (0.53 + 0.47 * a);
+						const sx = -0.93 + (end + 0.93) * v,
+							sy = 1.72 + Math.sin(v * 3.14) * 0.74 - v * (0.9 - i * 0.63);
+						bloom(c, sx, sy + (b - 0.5) * 1.13 * v, 0.26 + d * 0.46, 0.37 + a * 0.46, tint, 0.19);
+					}
+					ribbon(
+						c,
+						tint,
+						-0.93,
+						1.72,
+						-0.93 + (end + 0.93) * u,
+						1.72 - u * (0.9 - i * 0.63),
+						0.73 * u,
+						0.14
+					);
+					spray(c, end, 0.89 + i * 0.69, tint, q / 19, 65, 0.22, 0.63, 1.76, 1.18);
+				}
+			} else if (forward) {
+				const skip = perfect ? ease((age - 0.5) / 10.5) : 0;
+				const y = 1.23 + 0.33 * cast + Math.sin(cast * Math.PI) * 0.51 - 1.31 * skip;
+				const u = x + 0.31 * Math.sin(skip * Math.PI);
+				ribbon(c, tint, 0.26, 1.24, u, y, 0.52, 0.081);
+				flare(c, u, y, 0.29, tint);
+				slipper(c, u, y, tick * 0.42);
+				if (skip) ripple(c, tint, x, 0.036, skip * 0.49, 0.16, 0);
+			} else if (down) {
+				ripple(c, tint, 0.53, 0.05, cast * 1.1, 0.13, 0);
+				arc(c, gold, 0.42, 0.69, 0.73, 0.12, -0.11, 0.074, t);
+				spray(c, 0.73, 0.08, tint, wave, 66, 1.28, 0.59, 0.77, 1.33);
+			} else {
+				for (let i = 0; i < 3; i++)
+					arc(c, tint, 0.52, 1.36, 0.31 + i * 0.31, 2.2, 0.14, 0.056, t, 0.13);
+				ripple(c, gold, 0.52, 1.36, 0.31, 0.18, 0.03);
+				if (perfect) spray(c, 0.61, 1.32, tint, p, 60, 1, 0.28, 0.81, 0.94);
+			}
+			break;
+		case 'ezhdeha':
+			if (power) {
+				for (let i = 0; i < 8; i++) {
+					const u = 0.45 + 0.49 * i,
+						q = age - u / move.wave!;
+					if (q < -9 || q > 26) continue;
+					const height = (1.49 + Math.sin(i * 33) * 0.49) * ease((q + 3) / 5) * unit((26 - q) / 19);
+					c.globalAlpha = unit((q + 9) / 6) * fade;
+					ribbon(c, gold, u - 0.53, 0.05, u, 0.04, 0.043 * Math.cos(5 * i), 0.03);
+					bloom(c, u, 0.12, 0.51, 0.22, tint, 0.74);
+					if (height) {
+						const wind = Math.sin(t * 13 + i * 5) * 0.27;
+						for (let j = 0; j < 4; j++) {
+							const [a, b, d] = samples[i * 4 + j];
+							const v = height * (0.56 + 0.47 * b);
+							ribbon(
+								c,
+								j === 1 ? gold : tint,
+								u + (a - 0.5) * 0.33,
+								0,
+								u + wind + (d - 0.5) * 0.5,
+								v,
+								-wind * 0.61,
+								0.05 + 0.12 * d
+							);
+							bloom(c, u + wind * 0.67, v * 0.41, 0.14 + 0.13 * a, v * 0.57, tint, 0.29);
+						}
+						bloom(c, u, 0.21, 0.43, height, tint, 0.7);
+						spray(c, u, 0.08, gold, (q + 3) / 24, 25, 0.18, height + 0.72, 0.71, 1.36);
+					}
+				}
+			} else if (forward) {
+				ribbon(c, tint, -0.83, 0.76, x, 0.19, -0.15, 0.12);
+				ribbon(c, gold, -0.63, 1.12, x, 0.18, -0.24, 0.057);
+				flare(c, x, 0.18, 0.42 * cast, gold);
+				spray(c, x, 0.16, tint, wave, 59, 0.52, 0.87, 0.68, 1.21);
+			} else if (down) {
+				for (let i = 0; i < 5; i++)
+					ribbon(
+						c,
+						i % 2 ? tint : gold,
+						-1.24,
+						0.51 + i * 0.3,
+						x,
+						1.09 + i * 0.054,
+						0.23 - i * 0.12,
+						0.11
+					);
+				spray(c, x, 1.1, tint, wave, 69, 0.7, 0.17, 1.02, 0.73);
+			} else {
+				const edge = perfect ? Math.min(gap, reach + 1.06) : end;
+				const tip = x + (edge - x) * ease(age / 7);
+				for (let i = 0; i < 10; i++) {
+					const [a, b, d] = samples[i],
+						y = 1.28 + (b - 0.5) * cast;
+					ribbon(
+						c,
+						i % 3 ? tint : gold,
+						0.52,
+						1.48,
+						tip,
+						y,
+						Math.sin(t * 15 + a * 6) * 0.15,
+						0.1 + d * 0.1
+					);
+					bloom(
+						c,
+						0.52 + (tip - 0.52) * a,
+						1.48 + (y - 1.48) * a,
+						0.18 + 0.45 * a,
+						0.17 + a * 0.31,
+						tint,
+						0.39
+					);
+				}
+				flare(c, 0.52, 1.48, 0.26, tint);
+				spray(c, 0.52, 1.48, gold, p, 88, tip - 0.27, -0.01, 0.76, 0.6);
+			}
+			break;
+		case 'rudabeh': {
+			const y = down ? 0.21 : forward ? floor : power ? 0.98 : 1.61;
+			const target = forward ? 0.07 : x;
+			const bow = forward ? -0.7 : down ? -0.32 : 0.43;
+			ribbon(c, tint, -0.47, 1.41, target, y, bow, 0.116);
+			arc(c, gold, -0.44, 1.47, target, y, bow, 0.035, t, 0.06);
+			if (forward) ribbon(c, tint, -0.77, 1.91, x, 0.91, 0.4, 0.12);
+			for (let i = 0; i < (power ? 6 : 1); i++) {
+				const cy = power ? 0.23 + 0.28 * i : y;
+				const angle = t * 4.7 + i * 1.53;
+				const r = (power ? 0.6 : 0.44) * cast * (1.26 - 0.47 * ease(age / 9));
+				ripple(c, i % 3 === 2 ? gold : tint, target, cy, r, 0.27, Math.sin(angle) * 0.29);
+				if (power) {
+					ribbon(
+						c,
+						tint,
+						target - r,
+						cy - 0.22,
+						target + r,
+						cy + 0.13,
+						0.17 * Math.cos(angle),
+						0.056
+					);
+					bloom(c, target + r * Math.cos(angle), cy, 0.27, 0.27, tint, 0.37);
+					rosette(
+						c,
+						target + r * Math.cos(angle),
+						cy + 0.13 * Math.sin(angle),
+						0.15,
+						angle,
+						tint,
+						6
+					);
+				}
+			}
+			spray(c, target, y, tint, wave, power ? 128 : 47, -0.27, 0.85, power ? 1.6 : 0.79, 1.4);
+			break;
+		}
+		case 'simurgh':
+			if (power) {
+				for (let i = 0; i < 24; i++) {
+					const q = (i / 24 + t * 0.92) % 1;
+					const angle = t * 8.25 + i * 2.79,
+						r = (0.39 + q * 1.02) * cast;
+					const u = end + Math.sin(angle) * r,
+						y = 0.07 + q * 2.35;
+					c.globalAlpha = fade * Math.sin(q * Math.PI) * cast;
+					if (i % 4 === 0) ripple(c, tint, end, y, r, 0.183, -0.15 + 0.06 * Math.sin(angle));
+					quill(c, u, y, Math.atan2(0.47, Math.cos(angle)), 0.22 + 0.27 * samples[i][0]);
+				}
+				c.globalAlpha = fade * cast;
+				arc(c, tint, end - 0.29, 0, end + 0.36, cast * 2.54, 0.39, 0.18, t, 0.52);
+				spray(c, end, 0.06, tint, wave, 87, 0.11, 2.71, 1.14, 1.21);
+			} else if (forward || down) {
+				for (let i = 0; i < 3; i++) {
+					const u = x - 0.095 * i,
+						y = (down ? 0.79 : 1.07 - f.y) + i * 0.2;
+					ribbon(c, i === 1 ? gold : tint, -0.61, 1.7 + i * 0.13, u, y, down ? -0.42 : 0.49, 0.095);
+					if (down) quill(c, u, y, -0.24, 0.42);
+				}
+				spray(c, x, floor + 0.59, tint, wave, 64, 0.52, 0.81, 0.78, 1);
+			} else {
+				for (let i = 0; i < 3; i++) {
+					const q = age - move.score![i][0],
+						u = ease((q + 11) / 11);
+					if (!u || q >= 9) continue;
+					c.globalAlpha = unit((9 - q) / 8) * fade;
+					const px = 0.35 + (end - 0.35) * u;
+					const py = 1.57 + (0.13 - i * 0.74) * u;
+					ribbon(c, i === 1 ? gold : tint, -0.14, 1.61, px, py, 0.29 - 0.23 * i, 0.063);
+					quill(c, px, py, i === 2 ? 0.19 : -0.28, 0.59);
+					if (i === 2) ripple(c, tint, px, 0.03, 0.41 * u, 0.12, 0);
+				}
+			}
+			break;
+		case 'manticore':
+			if (power) {
+				for (let i = 0; i < 20; i++) {
+					const [delay, spread, length] = samples[i];
+					const u = reach * (1 - i / 21) + (spread - 0.5) * 0.13,
+						a = age - (u - reach) / move.wave! - delay * 4;
+					if (a < -12 || a > 13) continue;
+					const fall = ease((a + 12) / 15),
+						y = 3.46 - 3.41 * fall;
+					c.globalAlpha = unit((13 - a) / 9) * fade;
+					ribbon(c, tint, u + 0.19 + 0.37 * spread, y + 0.85 + 1.62 * length, u, y, -0.04, 0.028);
+					quill(c, u, y, -1.73, 0.41, true);
+					if (a > 0) {
+						bloom(c, u, 0.13, 0.52, 0.6, tint, 0.53);
+						spray(c, u, 0.09, tint, a / 13, 14, -0.18, 0.65, 0.66, 0.98);
+					}
+				}
+			} else if (forward) {
+				for (let i = 0; i < 3; i++)
+					ribbon(c, tint, -0.51 + 0.24 * i, 1.59, x - 0.1 * i, 0.8 - f.y + 0.14 * i, 0.4, 0.089);
+				spray(c, x, 1.04 - f.y, tint, wave, 48, 0.23, 0.67, 0.86, 0.87);
+			} else if (down) {
+				ribbon(c, tint, -0.72, 1.4, x, 0.16, -0.67, 0.107);
+				quill(c, x, 0.16, 0.11, 0.59, true);
+				spray(c, x, 0.17, tint, wave, 36, 0.49, 0.41, 0.77, 0.91);
+			} else {
+				for (let i = 0; i < 3; i++) {
+					const q = age - move.score![i][0],
+						u = ease((q + 10) / 10);
+					if (!u || q >= 8) continue;
+					const px = 0.44 + (end - 0.44) * u,
+						py = 1.71 - (0.04 + i * 0.21) * u;
+					c.globalAlpha = unit((8 - q) / 6) * fade;
+					ribbon(c, tint, 0.46, 1.91, px, py, 0.17 - i * 0.12, 0.05);
+					quill(c, px, py, -0.1 - i * 0.15, 0.58, true);
+				}
+			}
+			break;
+		default:
+			return false;
+	}
+	return true;
+}
+
 function ultimate(c: Paint, f: FighterState, shot: Shot, tint: string, gap: number) {
 	const { progress: p, id, time: t } = f;
 	const build = unit(shot.charging),
@@ -293,6 +764,8 @@ function ultimate(c: Paint, f: FighterState, shot: Shot, tint: string, gap: numb
 		spray(c, x, y, tint, 0.83 - 0.7 * build, 78, 0, 0, 1.36, 0);
 		c.restore();
 	}
+	if (signature(c, f, gap, tint)) return;
+	c.globalAlpha = unit((0.95 - p) * 2.68);
 	if (!release) return;
 	const tail = ease((p - 0.4) / 0.53);
 	const front = release * (3.35 + 0.55 * tail);
@@ -488,6 +961,7 @@ function attack(c: Paint, f: FighterState, shot: Shot, gap: number) {
 		tint = roster[id].color;
 	if (action === 'super') return ultimate(c, f, shot, tint, gap);
 	if (f.chill > 0) bloom(c, 0, 0.15, 0.59, 0.41, '#87d6ff', 0.44);
+	if (signature(c, f, gap, tint)) return;
 	if (action === 'down') return downStrike(c, f, tint);
 	const reach = ease((p - 0.115) / 0.26),
 		life = reach * unit((0.78 - p) * 4);
@@ -646,7 +1120,7 @@ export class Effects {
 		c.globalCompositeOperation = 'lighter';
 		c.setTransform(scale, 0, 0, -scale, originX, groundY);
 		for (const f of m.fighters) {
-			if (f.zone) trap(c, f.zone.x, f.zone.radius, f.zone.life, f.id);
+			if (f.zone || f.mark !== undefined) marker(c, f);
 			c.save();
 			c.translate(f.x, f.y);
 			c.scale(f.facing, 1);

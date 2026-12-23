@@ -10,13 +10,14 @@ export function isSignature(action: Action): action is Signature {
 	return action === 'special' || action === 'forward' || action === 'down' || action === 'super';
 }
 
+export type Height = 'mid' | 'high' | 'low' | 'overhead';
 export type Move = {
 	startup: number;
 	active: number;
 	recovery: number;
 	damage: number;
 	reach: number;
-	height?: 'mid' | 'high' | 'low' | 'overhead';
+	height?: Height;
 	advance?: number;
 	lift?: number;
 	counter?: boolean;
@@ -33,6 +34,11 @@ export type Move = {
 	// tests distance and defense independently. Damage is the total before scaling.
 	pulses?: number;
 	interval?: number;
+	// Unlike linked hits, these strikes play on fixed beats even after a miss.
+	score?: readonly (readonly [tick: number, height?: Height])[];
+	beat?: 'tap' | 'release';
+	// Speed across the stage per tick. Negative waves travel toward the caster.
+	wave?: number;
 };
 
 // Durations in 60 Hz ticks. Distances include the opponent's hurt radius.
@@ -269,6 +275,261 @@ export const moves: Record<FighterId, Record<Signature, Move>> = {
 			evade: [5, 10]
 		},
 		super: { startup: 18, active: 7, recovery: 25, damage: 22, reach: 3.55, pulses: 2, interval: 8 }
+	},
+	jamshid: {
+		special: { ...counter, active: 14, damage: 7 },
+		forward: { startup: 13, active: 4, recovery: 19, damage: 8, reach: 2.84 },
+		down: {
+			startup: 15,
+			active: 5,
+			recovery: 19,
+			damage: 10,
+			reach: 1.78,
+			advance: 0.53,
+			height: 'overhead'
+		},
+		super: {
+			startup: 17,
+			active: 13,
+			recovery: 20,
+			damage: 24,
+			reach: 3.6,
+			lift: 0.096,
+			height: 'low',
+			score: [[0], [12, 'high']]
+		}
+	},
+	akvan: {
+		special: {
+			startup: 16,
+			active: 5,
+			recovery: 17,
+			damage: 9,
+			reach: 1.4,
+			advance: 1.26,
+			beat: 'tap'
+		},
+		forward: { startup: 11, active: 5, recovery: 18, damage: 8, reach: 2.25, height: 'high' },
+		down: {
+			startup: 12,
+			active: 5,
+			recovery: 24,
+			damage: 8,
+			reach: 1.61,
+			advance: 0.19,
+			antiAir: true,
+			launch: 0.106
+		},
+		super: {
+			startup: 20,
+			active: 6,
+			recovery: 23,
+			damage: 25,
+			reach: 3.06,
+			height: 'low',
+			launch: 0.116
+		}
+	},
+	barbad: {
+		special: { startup: 15, active: 4, recovery: 21, damage: 8, reach: 2.88, beat: 'tap' },
+		forward: {
+			startup: 13,
+			active: 5,
+			recovery: 21,
+			damage: 8,
+			reach: 1.52,
+			advance: 0.93,
+			height: 'low'
+		},
+		down: {
+			startup: 11,
+			active: 6,
+			recovery: 22,
+			damage: 7,
+			reach: 1.85,
+			antiAir: true,
+			pulses: 2,
+			interval: 5,
+			launch: 0.064
+		},
+		super: {
+			startup: 16,
+			active: 34,
+			recovery: 19,
+			damage: 21,
+			reach: 3.72,
+			score: [[0], [5], [10], [15], [27], [30], [33]]
+		}
+	},
+	'fatemeh-khanum': {
+		special: { ...counter, active: 12, recovery: 14, damage: 10 },
+		forward: {
+			startup: 16,
+			active: 5,
+			recovery: 21,
+			damage: 8,
+			reach: 2.75,
+			height: 'high',
+			beat: 'release'
+		},
+		down: {
+			startup: 14,
+			active: 5,
+			recovery: 17,
+			damage: 8,
+			reach: 1.59,
+			advance: 0.2,
+			height: 'low'
+		},
+		super: {
+			startup: 17,
+			active: 16,
+			recovery: 21,
+			damage: 24,
+			reach: 3.13,
+			score: [[0], [15, 'overhead']]
+		}
+	},
+	ezhdeha: {
+		special: {
+			startup: 15,
+			active: 8,
+			recovery: 18,
+			damage: 10,
+			reach: 2.09,
+			beat: 'release',
+			score: [[0], [7]]
+		},
+		forward: { startup: 16, active: 5, recovery: 21, damage: 10, reach: 2.94, height: 'low' },
+		down: {
+			startup: 14,
+			active: 5,
+			recovery: 20,
+			damage: 11,
+			reach: 1.48,
+			advance: 0.79,
+			launch: 0.072,
+			armor: true
+		},
+		super: {
+			startup: 13,
+			active: 14,
+			recovery: 22,
+			damage: 23,
+			reach: 4.08,
+			wave: 0.4,
+			pulses: 3,
+			interval: 5
+		}
+	},
+	rudabeh: {
+		special: {
+			startup: 14,
+			active: 4,
+			recovery: 14,
+			damage: 8,
+			reach: 2.87,
+			height: 'high',
+			beat: 'tap'
+		},
+		forward: {
+			startup: 15,
+			active: 5,
+			recovery: 19,
+			damage: 10,
+			reach: 1.59,
+			retreat: [0.4, 6],
+			advance: 1.3,
+			lift: 0.089,
+			height: 'overhead',
+			beat: 'release'
+		},
+		down: { startup: 14, active: 5, recovery: 19, damage: 8, reach: 2.47, height: 'low' },
+		super: {
+			startup: 16,
+			active: 4,
+			recovery: 24,
+			damage: 23,
+			reach: 1.86,
+			advance: 0.81,
+			grab: true
+		}
+	},
+	simurgh: {
+		special: {
+			startup: 14,
+			active: 11,
+			recovery: 20,
+			damage: 9,
+			reach: 2.61,
+			height: 'high',
+			score: [[0], [5, 'mid'], [10, 'low']]
+		},
+		forward: {
+			startup: 14,
+			active: 5,
+			recovery: 19,
+			damage: 9,
+			reach: 1.57,
+			advance: 1.07,
+			lift: 0.084,
+			height: 'overhead',
+			beat: 'tap'
+		},
+		down: {
+			startup: 15,
+			active: 5,
+			recovery: 19,
+			damage: 9,
+			reach: 2.27,
+			retreat: [0.57, 7],
+			advance: 0.1,
+			evade: [3, 10]
+		},
+		super: {
+			startup: 16,
+			active: 7,
+			recovery: 27,
+			damage: 23,
+			reach: 2.93,
+			pulses: 3,
+			interval: 6,
+			launch: 0.117
+		}
+	},
+	manticore: {
+		special: {
+			startup: 12,
+			active: 7,
+			recovery: 21,
+			damage: 9,
+			reach: 2.73,
+			height: 'high',
+			score: [[0], [3], [6]]
+		},
+		forward: {
+			startup: 15,
+			active: 5,
+			recovery: 21,
+			damage: 9,
+			reach: 1.56,
+			advance: 1.31,
+			lift: 0.073,
+			height: 'overhead',
+			beat: 'tap'
+		},
+		down: { startup: 11, active: 4, recovery: 17, damage: 7, reach: 1.78, height: 'low' },
+		super: {
+			startup: 15,
+			active: 16,
+			recovery: 23,
+			damage: 22,
+			reach: 4.55,
+			wave: -0.32,
+			height: 'overhead',
+			pulses: 2,
+			interval: 7
+		}
 	}
 };
 
@@ -280,5 +541,13 @@ export const speeds: Record<FighterId, number> = {
 	kaveh: 0.046,
 	anahita: 0.059,
 	'div-e-sepid': 0.042,
-	sudabeh: 0.054
+	sudabeh: 0.054,
+	jamshid: 0.048,
+	akvan: 0.047,
+	barbad: 0.053,
+	'fatemeh-khanum': 0.05,
+	ezhdeha: 0.043,
+	rudabeh: 0.056,
+	simurgh: 0.057,
+	manticore: 0.055
 };

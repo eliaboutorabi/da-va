@@ -1,0 +1,18 @@
+# Second row selection portraits
+
+Generated with the built-in imagegen tool using each matching character sheet from [the art board](concepts/fighters/README.md) as a reference. The game ships alpha WebP files in `static/art/` and smaller portraits in `static/art/thumb/`.
+
+## Shared prompt
+
+Generate exactly ONE cinematic character select portrait for an original mature Persian fantasy fighting game. 1:1 square transparent alpha cutout, close waist-up three-quarter profile with an upright torso, whole head including horns or headdress in frame near top, eyes at 30% of height. Face clearly looking towards viewer's RIGHT in a dueling pose, large shoulders fill lower frame, crop waist at bottom edge. Dramatic amber edge light from upper right, cold blue fill over deep shadows, realistic proportions, richly textured physically based surfaces, sophisticated premium game key art, highly detailed, forceful. Follow reference for identity, attire and palette only. Mature cinematic realism. Single subject only. No cartoon, sheet layout, type, text, watermark, scenery, ground, borders or extra panels. Subject:
+
+## Subject appended to each prompt
+
+- `jamshid` Jamshid, regal mature Persian king with a commanding gaze, thick salt-and-pepper curls and dark silver-streaked beard, tall gold crenellated crown with lapis, royal blue cloak with gold winged sun clasps, ivory embroidered tunic, lifting his ornate magical golden chalice.
+- `akvan` Akvan Div, huge male mythical div, massive purple indigo shoulders with lavender swirl tattoos, gilded yellow sash, hanging earrings, enormous upcurled ebony hair caught in the wind, luminous blue eyes, two curving ivory tusks from lower jaw, horned brow, powerful demon fighter.
+- `barbad` Barbad the court musician, young adult Persian man with long flowing dark curls and elegantly twisted black moustache, handsome mischievous smile, jade green pillbox cap with peacock feather, emerald and magenta brocade, cradling an ornate carved wooden barbat short-necked pear-shaped lute, fretboard extending towards the right.
+- `fatemeh-khanum` Fatemeh Khanum. Formidable stout adult Qajar Iranian princess with a round face, comically haughty dignified expression, dark conjoined arched brows, dark curls, pink silk scarf, jeweled tiara, gold filigree cobalt blue velvet jacket and pink dress, pearls. Raises a traditional Persian tulip-shaped glass of dark tea on a saucer, little finger extended.
+- `ezhdeha` Ezhdeha, massive upright Persian dragon warrior, draconic head with heavy brows and long jaw, golden swept-back horns, copper-orange fiery mane and glowing lava seams between black volcanic scales, huge scaled shoulders, engraved Persian gilded bronze armor. Snarling.
+- `rudabeh` Rudabeh, strong graceful grown Persian warrior princess, confident angular Iranian features and intent defiant gaze, extraordinarily thick black braid with gold bands, golden circlet of pearls, deep plum coat trimmed with rose-pink silk and gold pomegranate motifs, gold bracers, fist raised.
+- `simurgh` Simurgh, the giant mythical Persian bird, upright warrior, fully avian head with fierce eagle eye and golden hooked beak, ivory orange turquoise sweeping crest, rich plumage of layered ivory and rust scarlet with vibrant teal, gold lapis armor epaulettes over great folded wings. Majestic and imposing.
+- `manticore` Persian Manticore, colossal upright lion-demon warrior with an intimidating humanlike leonine face, glowing emerald eyes, angry eyebrows, long windblown crimson mane, snarling fangs, deep red fur, engraved Persian gold and lapis shoulder armor, segmented scorpion tail with green glass-like stinger arches just behind shoulder.

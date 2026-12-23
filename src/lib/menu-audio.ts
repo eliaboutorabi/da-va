@@ -1,3 +1,4 @@
+import { barbat } from './barbat';
 import type { Cue } from './audio';
 import type { Venue } from './echo';
 import type { FighterId } from './game/types';
@@ -44,19 +45,19 @@ export class MenuAudio {
 
 		// Offset is in the original recording. Length is in playback seconds.
 		function layer(
-			cue: Cue,
+			cue: Cue | 'barbat',
 			volume: number,
 			rate: number,
 			length: number,
 			{ at = 0, offset = 0, pan = side, cutoff }: Layer = {}
 		) {
-			const [start, duration] = cues[cue];
+			const [start, duration] = cue === 'barbat' ? [0, 1] : cues[cue];
 			const end = Math.min(length, (duration - offset) / rate);
 			const skip = Math.max(0, elapsed - at);
 			if (end - skip < 0.015) return;
 			const when = now + Math.max(0, at - elapsed);
 			const source = ctx.createBufferSource();
-			source.buffer = bank;
+			source.buffer = cue === 'barbat' ? barbat(ctx) : bank;
 			source.playbackRate.value = rate;
 			sources.push(source);
 			const amp = ctx.createGain();
@@ -137,6 +138,43 @@ export class MenuAudio {
 		if (!fast) layer('drum', 0.25, 1.45 * pitch, 0.47, { pan: side * 0.25, cutoff: 930 });
 		layer('clash', 0.14, 0.94 * pitch, 0.34, { cutoff: 5500 });
 		switch (name) {
+			case 'jamshid':
+				layer('gong', 0.25, 0.96, 1.25);
+				layer('shimmer', 0.21, 1.2, 0.91, { at: 0.15, pan: -side });
+				break;
+			case 'barbad':
+				for (const [i, rate] of [0.75, 1, 1.09, 1.5].entries())
+					layer('barbat', 0.53, rate, 0.81, {
+						at: 0.084 * i,
+						pan: i % 2 ? side : -side,
+						cutoff: 4350
+					});
+				layer('shimmer', 0.21, 1.41, 0.87, { at: 0.19 });
+				break;
+			case 'akvan':
+				layer('rumble', 0.28, 1.09, 0.65);
+				layer('rush', 0.24, 0.71, 0.84, { at: 0.08, pan: -side });
+				break;
+			case 'fatemeh-khanum':
+				layer('clash', 0.24, 1.58, 0.48, { at: 0.05 });
+				layer('hiss', 0.14, 1.27, 0.69, { at: 0.18, pan: -side });
+				break;
+			case 'ezhdeha':
+				layer('ember', 0.37, 0.8, 0.96);
+				layer('growl', 0.25, 0.69, 0.76, { at: 0.09 });
+				break;
+			case 'rudabeh':
+				layer('whip', 0.27, 0.91, 0.72);
+				layer('mirror', 0.16, 1.3, 0.94, { at: 0.16, pan: -side });
+				break;
+			case 'simurgh':
+				layer('gale', 0.21, 1.16, 0.95);
+				layer('surge', 0.28, 1.42, 0.94, { at: 0.09, pan: -side });
+				break;
+			case 'manticore':
+				layer('growl', 0.33, 0.84, 0.83);
+				layer('rattle', 0.19, 1.34, 0.75, { at: 0.19, pan: -side });
+				break;
 			case 'rostam':
 				layer('rumble', 0.21, 0.88, 0.86, { cutoff: 1650 });
 				layer('chain', 0.3, 0.77, 0.8, { at: 0.05 });

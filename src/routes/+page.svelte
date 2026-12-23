@@ -148,6 +148,7 @@
 	);
 	const revised = playlist.flatMap((clip, i) => (clip.takes.length > 1 ? [i] : []));
 	const ballots = playlist.flatMap((clip, i) => (clip.takes.some((v) => v >= eleven) ? [i] : []));
+	const votingCast = cast.filter((id) => ballots.some((i) => playlist[i].id === id));
 	const featured = playlist.findIndex(({ id, line }) => id === 'rostam' && line === 'rival');
 	const firstClip = featured >= 0 ? featured : (ballots[0] ?? 0);
 	function wavePath(id: string) {
@@ -203,7 +204,7 @@
 	let selected = $state(firstClip);
 	let selectedTake = $derived(playlist[selected]);
 	let candidates = $derived(performances(selectedTake));
-	let position = $derived(revised.indexOf(selected));
+	let hasAlternates = $derived(selectedTake.takes.length > 1);
 	let voicePicks = $state<Picks>({});
 	let notes = $state<Notes>({});
 	let trial = $state(false);
@@ -314,9 +315,7 @@
 		failed = false;
 	}
 	function advance(direction: number) {
-		const from = position < 0 && direction === -1 ? 0 : position;
-		const i = (from + direction + revised.length) % revised.length;
-		void listen(revised[i]);
+		void listen((selected + direction + playlist.length) % playlist.length);
 	}
 	async function listen(index: number, mode: Variant | PlaylistMode = gameTake(playlist[index])) {
 		const stop =
@@ -442,9 +441,17 @@
 		picks[side] = id;
 		audio.play(id, side === 0 ? -0.62 : 0.62);
 	}
-	function cycle(s: Side, d: number) {
-		const options = order.filter((id) => id !== picks[1 - s]);
-		choose(options[(options.indexOf(picks[s]) + d + options.length) % options.length], s);
+	function cycle(s: Side, d: number, vertical = false) {
+		const columns = 8;
+		const current = order.indexOf(picks[s]);
+		const row = Math.floor(current / columns);
+		const targetRow = vertical ? 1 - row : row;
+		let col = current % columns;
+		if (!vertical) col = (col + d + columns) % columns;
+		// Skip the opponent's cell when both players choose the same fighter.
+		const cell = () => order[targetRow * columns + col];
+		if (cell() === picks[1 - s]) col = (col + d + columns) % columns;
+		choose(cell(), s);
 	}
 	function mode(v: boolean, practice = false) {
 		training = practice;
@@ -579,12 +586,14 @@
 			return;
 		}
 		if (menu) {
-			if (cmd === 'left' || cmd === 'right')
+			const vertical = cmd === 'up' || cmd === 'down';
+			if (cmd === 'left' || cmd === 'right' || vertical)
 				cycle(
 					local && pads[1] && side !== undefined ? side : side === 1 ? 1 : active,
-					cmd === 'right' ? 1 : -1
+					cmd === 'right' || cmd === 'down' ? 1 : -1,
+					vertical
 				);
-			if (cmd === 'other' || cmd === 'up' || cmd === 'down') activate(active === 1 ? 0 : 1);
+			if (cmd === 'other') activate(active === 1 ? 0 : 1);
 			if (cmd === 'mode') mode(!local && !training, local);
 			if (cmd === 'back') changeArena(1);
 			if (cmd === 'level' && !local && !training) difficulty(1);
@@ -658,6 +667,20 @@
 				changeArena(e.code === 'KeyQ' ? -1 : 1);
 				return;
 			}
+			if (
+				e.code === 'KeyW' ||
+				e.code === 'KeyS' ||
+				e.code === 'ArrowDown' ||
+				e.code === 'ArrowUp'
+			) {
+				e.preventDefault();
+				cycle(
+					e.code.startsWith('Key') ? 0 : 1,
+					e.code === 'KeyW' || e.code === 'ArrowUp' ? -1 : 1,
+					true
+				);
+				return;
+			}
 			if (e.code === 'KeyA' || e.code === 'KeyD') {
 				cycle(0, e.code === 'KeyD' ? 1 : -1);
 				return;
@@ -717,7 +740,7 @@
 		if (gallery !== null) {
 			const requested = playlist.findIndex((clip) => reviewKey(clip) === gallery);
 			if (requested >= 0) selected = requested;
-			voices(gallery === 'all');
+			voices(gallery === 'all' || (requested >= 0 && !ballots.includes(requested)));
 		}
 		let raf = 0;
 		function frame(now: number) {
@@ -874,6 +897,7 @@
 				<button
 					class={['thumb', 'side' + s, { current: s === active }]}
 					data-id={id}
+					aria-pressed={s >= 0}
 					aria-label={roster[id].name}
 					title={roster[id].name}
 					onclick={() => {
@@ -1005,7 +1029,8 @@
 								{:else if training && (f.action === 'cross' || f.action === 'uppercut')}<span>
 										{pads[s] ? 'A' : s ? 'K' : 'G'} لگد ·
 									</span>{/if}
-								<b style={'--timer:' + f.timing * 360 + 'deg'}>{pads[s] ? 'Y' : s ? 'L' : 'H'}</b> ویژه
+								<b style={'--timer:' + f.timing * 360 + 'deg'}>{pads[s] ? 'Y' : s ? 'L' : 'H'}</b>
+								{f.beat === 'release' ? 'رها کن' : f.beat === 'tap' ? 'دوباره بزن' : 'ویژه'}
 							</div>{/if}
 						<div class="bar"><div style:width={f.meter + '%'}></div></div>
 						<small>
@@ -1153,7 +1178,7 @@
 		{/if}
 		{#if voting}
 			<div class="voice-cast" role="group" aria-label="انتخاب مبارز">
-				{#each cast as id (id)}
+				{#each votingCast as id (id)}
 					{const first = $derived(ballots.find((i) => playlist[i].id === id))}
 					{const complete = $derived(lines.every((line) => votes[reviewKey({ id, line })]?.vote))}
 					<button
@@ -1307,14 +1332,10 @@
 			{/if}
 		{:else}
 			<div class="review">
-				{#if revised.length}
+				{#if playlist.length > 1}
 					<div class="take-nav">
 						<button aria-label="جملهٔ قبلی" onclick={() => advance(-1)}><ChevronRight /></button>
-						{#if position >= 0}
-							<span>بازخوانی‌ها · {fa(position + 1)} از {fa(revised.length)}</span>
-						{:else}
-							<button onclick={() => advance(1)}>شنیدن بازخوانی‌ها</button>
-						{/if}
+						<span>جملهٔ {fa(selected + 1)} از {fa(playlist.length)}</span>
 						<button aria-label="جملهٔ بعدی" onclick={() => advance(1)}><ChevronLeft /></button>
 					</div>
 				{/if}
@@ -1330,13 +1351,13 @@
 						<strong>{roster[selectedTake.id].name} · {lineNames[selectedTake.line]}</strong>
 						«{dialogue[selectedTake.id][selectedTake.line]}»
 					</div>
-					{#if position >= 0}
+					{#if hasAlternates}
 						<button class="compare" onclick={() => void listen(selected, 'compare')}>
 							{#if sequence === 'compare'}<Square />توقف{:else}<Headphones />مقایسه{/if}
 						</button>
 					{/if}
 				</div>
-				{#if position >= 0}
+				{#if hasAlternates}
 					<div class="take-list">
 						{#each selectedTake.takes as v (v)}
 							<button
@@ -1357,7 +1378,7 @@
 					</div>
 				{/if}
 				<div class="take-actions">
-					{#if position >= 0}
+					{#if hasAlternates}
 						<span>
 							{trial && trialVoices[lineKey] !== undefined ? 'آزمایشی' : 'در بازی'} · {variantNames[
 								preferred
@@ -1527,9 +1548,9 @@
 				)} است. برای مکث <bdi>Esc</bdi> یا <bdi>Start</bdi> را بزن.
 			</p>
 			<p>
-				در صفحهٔ انتخاب، با <bdi>A / D</bdi> مبارز اول، با پیکان‌ها حریف و با <bdi>Q / E</bdi> میدان
-				را عوض کن. روی دسته با <bdi>RB</bdi> طرف، با <bdi>LB</bdi> حالت بازی، با <bdi>Y</bdi> سختی و
-				با
+				در صفحهٔ انتخاب، با <bdi>W A S D</bdi> مبارز اول، با پیکان‌ها حریف و با <bdi>Q / E</bdi>
+				میدان را عوض کن. روی دسته با <bdi>RB</bdi> طرف، با <bdi>LB</bdi> حالت بازی، با <bdi>Y</bdi>
+				سختی و با
 				<bdi>B</bdi> میدان را انتخاب کن.
 			</p>
 			<p>

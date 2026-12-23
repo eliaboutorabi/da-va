@@ -824,7 +824,7 @@ main:not(.playing) .scene {
 	top: 16%;
 }
 .fighter {
-	top: 55.7%;
+	top: 52.3%;
 }
 .thumb img {
 	width: 152%;
@@ -2085,8 +2085,21 @@ h1:after,
 	color: #f9dec0;
 }
 .roster {
-	top: 75%;
-	gap: 0.67em;
+	display: grid;
+	grid-template-columns: repeat(8, 1fr);
+	top: 74.6%;
+	gap: 0.68em 0.6em;
+}
+.roster:before,
+.roster:after {
+	position: absolute;
+	top: calc(50% - 0.38em);
+}
+.roster:before {
+	right: 100%;
+}
+.roster:after {
+	left: 100%;
 }
 .thumb {
 	--shape: polygon(
@@ -2104,8 +2117,8 @@ h1:after,
 		8% 100%,
 		0 92%
 	);
-	aspect-ratio: 0.9;
-	width: 5.05em;
+	aspect-ratio: 1.07;
+	width: min(4.4em, 10.6dvh, 10vw);
 }
 .thumb:before {
 	background: linear-gradient(168deg, #a16e42 5%, #ffe7a7 24%, #977438 60%, #c4a26a);
@@ -2121,6 +2134,38 @@ h1:after,
 }
 .thumb img {
 	top: 6%;
+}
+.thumb:nth-child(n + 9) img {
+	width: 183%;
+	left: -52%;
+	top: -5%;
+}
+.thumb[data-id='jamshid'] img {
+	left: -48%;
+	top: 0;
+}
+.thumb[data-id='barbad'] img {
+	left: -39%;
+	top: 0;
+}
+.thumb[data-id='fatemeh-khanum'] img {
+	left: -44%;
+	top: 0;
+}
+.thumb[data-id='ezhdeha'] img {
+	left: -56%;
+	top: 0;
+}
+.thumb[data-id='rudabeh'] img {
+	left: -44%;
+}
+.thumb[data-id='simurgh'] img {
+	left: -56%;
+	top: -10%;
+}
+.thumb[data-id='manticore'] img {
+	left: -55%;
+	top: 0;
 }
 .thumb:is(.side0, .side1) span:after,
 .thumb:hover span:after {
@@ -2353,13 +2398,14 @@ h1:after,
 		top: 43.5%;
 	}
 	.fighter {
-		font-size: 1.14em;
+		font-size: 1.1em;
+		top: 52.5%;
 	}
 	.roster {
 		top: 73%;
 	}
 	.thumb {
-		width: 10vw;
+		width: min(10vw, 10dvh);
 	}
 	.entry strong {
 		font-size: 3em;
@@ -2401,11 +2447,12 @@ h1:after,
 		top: 39.5%;
 	}
 	.roster {
-		top: 69.5%;
-		gap: 1.87dvh 2.6vw;
+		top: 71.7%;
+		gap: 1.35dvh 1.08vw;
 	}
 	.thumb {
-		width: min(18.8vw, 8.1dvh);
+		width: min(11.1vw, 9.9dvh);
+		aspect-ratio: 0.84;
 	}
 	.gold {
 		min-width: 6.6em;

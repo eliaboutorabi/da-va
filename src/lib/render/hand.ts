@@ -43,13 +43,26 @@ function target(index: number) {
 const [closed, curl, open, grip] = [0, 1, 2, 3].map(target);
 const enamel: Partial<Record<FighterId, string>> = {
 	zahak: '#351624',
+	akvan: '#eed1b0',
+	simurgh: '#b58e36',
+	ezhdeha: '#c46a34',
+	manticore: '#d9ac74',
+	rudabeh: '#8f1536',
+	'fatemeh-khanum': '#ba1849',
 	sudabeh: '#771325',
 	'div-e-sepid': '#b5d2e2'
 };
 
 export function handMesh(id: FighterId, hammer: boolean, material: MeshPhongMaterial) {
-	const claws = id === 'div-e-sepid' || id === 'zahak';
-	const jeweled = id === 'sudabeh' || id === 'ibn-sina' || id === 'anahita';
+	const claws = ['div-e-sepid', 'zahak', 'akvan', 'simurgh', 'manticore', 'ezhdeha'].includes(id);
+	const jeweled = [
+		'sudabeh',
+		'ibn-sina',
+		'anahita',
+		'jamshid',
+		'rudabeh',
+		'fatemeh-khanum'
+	].includes(id);
 	const count = claws ? indices : jeweled ? signet : bare;
 	// Exclude unused ornaments from the vertex buffers and pose bounds.
 	const size = claws ? vertices : labels.indexOf(jeweled ? 3 : 4);

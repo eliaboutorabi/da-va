@@ -132,7 +132,7 @@ test('saving the original is distinct from no preference and unrelated values ar
 	expect(retakes({})).toEqual([]);
 });
 
-test('all 32 lines preserve the original IDs and accept only their recorded performances', () => {
+test('all 64 lines preserve the original IDs and accept only their recorded performances', () => {
 	expect(picksKey).toBe('dava:voice-picks:1');
 	expect(storageKey).toBe('dava:voice-review:1');
 	expect(variantNames.slice(5)).toEqual(['اجرای ۱', 'اجرای ۲', 'اجرای ۳', 'اجرای ۴']);
@@ -157,6 +157,13 @@ test('all 32 lines preserve the original IDs and accept only their recorded perf
 			const key = reviewKey(take);
 			const extra = ['rostam/rival', 'anahita/intro', 'sudabeh/win'].includes(key);
 			const numbers = takeNumbers(take);
+			if (ids.indexOf(id) >= 8) {
+				expect(numbers).toEqual([0]);
+				notes[key] = '';
+				picks[key] = 0;
+				expect(readPicks({ [key]: 5 })).toEqual({});
+				continue;
+			}
 			expect(numbers).toEqual([0, ...(old[key] ?? []), 5, 6, ...(extra ? [7, 8] : [])]);
 			for (const variant of numbers) {
 				const flag = noteKey(take, variant);
@@ -167,12 +174,12 @@ test('all 32 lines preserve the original IDs and accept only their recorded perf
 			picks[key] = extra ? 8 : 6;
 		}
 	}
-	expect(Object.keys(picks)).toHaveLength(32);
+	expect(Object.keys(picks)).toHaveLength(64);
 	expect(readPicks(picks)).toEqual(picks);
 	expect(readNotes(notes)).toEqual(notes);
 	const entries = retakes(readNotes(notes), readPicks(picks));
-	expect(entries).toHaveLength(134);
-	expect(entries.filter((entry) => entry.chosen)).toHaveLength(32);
+	expect(entries).toHaveLength(166);
+	expect(entries.filter((entry) => entry.chosen)).toHaveLength(64);
 	expect(entries.every((entry) => entry.note === '')).toBe(true);
 });
 

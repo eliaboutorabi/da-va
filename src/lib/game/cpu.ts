@@ -49,6 +49,21 @@ function wantsDownSpecial(me: FighterState, foe: FighterState) {
 			return !!foe.chill || (blocking && foe.crouching);
 		case 'sudabeh':
 			return Math.abs(me.x) > 2.9 || foe.action === 'dash';
+		case 'jamshid':
+			return foe.crouching || (blocking && me.mark === undefined);
+		case 'akvan':
+			return foe.airborne || readAttack(foe)?.height === 'high';
+		case 'barbad':
+			return foe.airborne;
+		case 'fatemeh-khanum':
+		case 'rudabeh':
+			return blocking && !foe.crouching;
+		case 'ezhdeha':
+			return !!readAttack(foe) && foe.action !== 'super';
+		case 'simurgh':
+			return foe.action === 'dash' || (foe.action === 'walk' && foe.moving > 0);
+		case 'manticore':
+			return me.mark === undefined && blocking !== foe.crouching;
 	}
 }
 
@@ -132,6 +147,17 @@ export function createCpu(difficulty: Difficulty, seed = 1951) {
 			react = now + delay + Math.floor(random() * 4);
 		}
 		lastProgress = foe.progress;
+		if (me.beat) {
+			// Make one decision when the visible ring opens. Release attacks
+			// need a held button, while a second tap needs a neutral gap.
+			if (!confirming) {
+				confirming = true;
+				followUp = random() < level.confirm ? now + Math.floor(level.reaction * 0.75) : 0;
+			}
+			const respond = !!followUp && now >= followUp;
+			c.special = me.beat === 'release' ? !respond : respond;
+			return wait(now, 1, c);
+		}
 		if (me.timing > 0 && !confirming) {
 			confirming = true;
 			doubleTap = 0;
@@ -217,7 +243,13 @@ export function createCpu(difficulty: Difficulty, seed = 1951) {
 					random() < 0.27
 				)
 					c.special = c.down = true;
-				else if (reactive && foe.action !== 'super' && random() < 0.5) c.special = true;
+				else if (
+					reactive &&
+					foe.action !== 'super' &&
+					!(me.id === 'fatemeh-khanum' && attack.height === 'low') &&
+					random() < 0.5
+				)
+					c.special = true;
 				else {
 					c.block = true;
 					c.down = attack.height === 'low' && random() < level.caution + 0.19;
@@ -288,13 +320,23 @@ export function createCpu(difficulty: Difficulty, seed = 1951) {
 		if (
 			me.meter === 100 &&
 			distance < power.reach + (power.advance ?? 0) &&
-			foe.action !== 'block' &&
+			(foe.action !== 'block' || power.grab) &&
 			random() < 0.65
 		) {
 			c.super = true;
 			return wait(now, pause, c);
 		}
 		if (random() < level.pause / 80) return wait(now, pause, c);
+		const strike = moves[me.id].forward;
+		if (
+			me.mark !== undefined &&
+			(me.id === 'manticore' || Math.abs(me.mark - foe.x) < 0.5) &&
+			distance <= strike.reach + (strike.advance ?? 0) &&
+			random() < level.confirm + 0.18
+		) {
+			c.special = c[forward] = true;
+			return wait(now, pause, c);
+		}
 		// Check an advancing rival with a straight instead of always committing
 		// to a slow shoulder or mirror. Kaveh can confirm into the hot hammer.
 		const poke =

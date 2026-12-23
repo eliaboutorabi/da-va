@@ -47,6 +47,54 @@ export const dialogue = {
 		intro: 'به چشمم نگاه کن.',
 		super: 'در آتش بسوز!',
 		win: 'فریبم را خوردی.'
+	},
+	jamshid: {
+		intro: 'جامِ من دروغ نمی‌گوید.',
+		rival: 'اَکوان، سایه‌ات را هم می‌بینم!',
+		super: 'نوروز فرا رسید!',
+		win: 'جهان از نو شکفت.'
+	},
+	akvan: {
+		intro: 'زیرِ پایت را نگاه کن!',
+		rival: 'شاه، کدامِ ما را می‌بینی؟',
+		super: 'برو تا آسمان!',
+		win: 'فرودت چطور بود؟'
+	},
+	barbad: {
+		intro: 'گوش کن، این نغمهٔ توست.',
+		rival: 'خانم، به سازِ من برقص!',
+		super: 'هفت خسروانی!',
+		win: 'سازِ من حرفِ آخر را زد.'
+	},
+	'fatemeh-khanum': {
+		intro: 'صبر کن، چایم سرد نشود!',
+		rival: 'باربَد جان، یکی شاد بزن!',
+		super: 'وای، سماورم!',
+		win: 'حالا یک چای دیگر!'
+	},
+	ezhdeha: {
+		intro: 'نَفَسم آتش است.',
+		rival: 'سیمرغ، پَرَت را می‌سوزانم!',
+		super: 'زمین، شعله‌ور شو!',
+		win: 'خاکستر شدی.'
+	},
+	rudabeh: {
+		intro: 'این گیسو، کمندِ من است.',
+		rival: 'شیر هم به کمندم می‌افتد!',
+		super: 'به بندت می‌کشم!',
+		win: 'گره را باز کنم؟'
+	},
+	simurgh: {
+		intro: 'از فرازِ البرز آمده‌ام.',
+		rival: 'آتش به پَرِ من نمی‌گیرد.',
+		super: 'توفانِ قاف!',
+		win: 'باد آرام گرفت.'
+	},
+	manticore: {
+		intro: 'بوی خون می‌آید.',
+		rival: 'کمندت به نیشم نمی‌رسد!',
+		super: 'بارانِ زهر!',
+		win: 'شکارِ بعدی کیست؟'
 	}
 } as const satisfies Record<FighterId, Record<'intro' | 'rival' | 'super' | 'win', string>>;
 
@@ -59,7 +107,15 @@ const rivals = {
 	gordafarid: 'sudabeh',
 	sudabeh: 'gordafarid',
 	anahita: 'ibn-sina',
-	'ibn-sina': 'anahita'
+	'ibn-sina': 'anahita',
+	jamshid: 'akvan',
+	akvan: 'jamshid',
+	barbad: 'fatemeh-khanum',
+	'fatemeh-khanum': 'barbad',
+	ezhdeha: 'simurgh',
+	simurgh: 'ezhdeha',
+	rudabeh: 'manticore',
+	manticore: 'rudabeh'
 } as const satisfies Record<FighterId, FighterId>;
 export function openingLine(id: FighterId, other: FighterId) {
 	return rivals[id] === other ? 'rival' : 'intro';

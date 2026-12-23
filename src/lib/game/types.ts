@@ -6,7 +6,15 @@ export const ids = [
 	'kaveh',
 	'anahita',
 	'div-e-sepid',
-	'sudabeh'
+	'sudabeh',
+	'jamshid',
+	'akvan',
+	'barbad',
+	'fatemeh-khanum',
+	'ezhdeha',
+	'rudabeh',
+	'simurgh',
+	'manticore'
 ] as const;
 export type FighterId = (typeof ids)[number];
 export type Difficulty = 'easy' | 'normal' | 'hard';
@@ -72,6 +80,10 @@ export interface FighterState extends Pose {
 	meter: number;
 	wins: number;
 	timing: number;
+	/** Extra special input available on the current beat. */
+	beat?: 'tap' | 'release';
+	/** Star location or marked quarry, in stage coordinates. */
+	mark?: number;
 	combo: number;
 	comboDamage: number;
 	heat: number;

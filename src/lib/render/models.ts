@@ -1,3 +1,5 @@
+import * as court from './court';
+import * as mythic from './mythic';
 import type { FighterId } from '../game/types';
 import * as smith from './smith';
 import * as original from './armor';
@@ -8,6 +10,10 @@ import { head as bust } from './heads';
 type Part = 'head' | 'torso' | 'sash' | 'upperArm' | 'forearm' | 'thigh' | 'shin' | 'foot';
 
 function part(id: FighterId, which: Part) {
+	if (id === 'jamshid' || id === 'barbad' || id === 'fatemeh-khanum' || id === 'rudabeh')
+		return court[which](id);
+	if (id === 'akvan' || id === 'ezhdeha' || id === 'simurgh' || id === 'manticore')
+		return mythic[which](id);
 	if (id === 'kaveh') return smith[which]();
 	if (id === 'div-e-sepid') return white[which]();
 	if (id === 'anahita' || id === 'sudabeh') return queens[which](id);

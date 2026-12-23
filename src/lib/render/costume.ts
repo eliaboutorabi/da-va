@@ -1,7 +1,12 @@
+import { courtPalettes } from './court-palette';
+import { mythicPalettes } from './mythic-palettes';
+
 const ruby = '#b50929',
 	lapis = '#104cc9',
 	emerald = '#09d2bd';
 export const palettes = {
+	...courtPalettes,
+	...mythicPalettes,
 	kaveh: {
 		skin: '#a65230',
 		base: '#532826',

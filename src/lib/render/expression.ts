@@ -7,6 +7,14 @@ import { fighterMaterial } from './material';
 
 // Hand timing for muted play, device speech and unavailable recordings.
 const beats = {
+	jamshid: ['77744647', '578076879', '690578', '567069'],
+	akvan: ['5857756', '905786775', '57789', '5470768'],
+	barbad: ['45067856', '87055867', '776958', '64567685'],
+	'fatemeh-khanum': ['750754456', '67506778', '905577', '69605975'],
+	ezhdeha: ['546068', '560566686', '6906459', '74656'],
+	rudabeh: ['566065576', '70578665', '756569', '546758'],
+	simurgh: ['546856476', '76765587', '67909', '765067'],
+	manticore: ['647455', '55646877', '65909', '5467567'],
 	rostam: ['36479', '5673876', '696', '576388'],
 	zahak: ['743538', '7560647', '479', '6453856'],
 	gordafarid: ['58465759', '6736558', '869', '7856'],
@@ -29,7 +37,7 @@ export function expression(id: FighterId) {
 	const features = new Vector4(
 		0,
 		0,
-		queen ? 4.2 : id === 'kaveh' ? 0.48 : id === 'div-e-sepid' ? 1.65 : 1.05,
+		queen ? 4.2 : id === 'kaveh' ? 0.48 : id === 'div-e-sepid' || id === 'akvan' ? 1.65 : 1.05,
 		queen ? -4.4 : id === 'kaveh' ? -8.96 : -8.52
 	);
 	// XY control the brows. ZW displace the iris and reflection together.
