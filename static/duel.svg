@@ -1,0 +1,29 @@
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" viewBox="-110 -110 220 220" fill="none">
+  <defs>
+    <linearGradient id="g" x1="0" x2=".28" y2="1">
+      <stop stop-color="#fff8be"/><stop offset=".32" stop-color="#c98e42"/>
+      <stop offset=".55" stop-color="#ffffd9"/><stop offset=".82" stop-color="#c88c36"/><stop offset="1" stop-color="#ffe6a0"/>
+    </linearGradient>
+    <radialGradient id="dark"><stop stop-color="#261e16"/><stop offset="1" stop-color="#0a111b" stop-opacity=".63"/></radialGradient>
+    <g id="leaf" stroke="#f8cd83">
+      <path d="M-23-68Q-9-76 0-96Q9-76 23-68Q13-67 0-61Q-13-67-23-68"/>
+      <path fill="url(#g)" stroke="none" d="M0-90L4-75L0-65L-4-75ZM-10-73L-5-78L-7-69ZM10-73L5-78L7-69Z"/>
+      <circle r="2" cy="-101" fill="#ffe7ae"/>
+    </g>
+    <g id="flower">
+      <use xlink:href="#leaf"/><use xlink:href="#leaf" transform="rotate(45)"/><use xlink:href="#leaf" transform="rotate(90)"/><use xlink:href="#leaf" transform="rotate(135)"/>
+    </g>
+    <g id="blade" stroke="#431f0e" stroke-width="1.25" stroke-linejoin="round">
+      <path fill="url(#g)" d="M-33 23Q47-23 65-64Q65-30 12 9L-25 35Z"/>
+      <path d="M-29 31Q38-12 55-40" stroke="#8f561c"/>
+      <path fill="url(#g)" d="M-34 28L-49 40Q-55 42-57 37Q-58 50-47 48L-28 33L-17 43L-13 44L-16 38L-38 13L-45 10L-43 16Z"/>
+      <path fill="#0c5360" d="M-29 24L-26 30L-32 34L-35 28Z"/>
+    </g>
+  </defs>
+  <circle r="73" fill="url(#dark)" stroke="#dbc58e"/>
+  <circle r="80" stroke="#ffc676" stroke-dasharray="1 4.23" stroke-width="3"/>
+  <use xlink:href="#flower"/><use xlink:href="#flower" transform="rotate(180)"/>
+  <circle r="64" stroke="url(#g)" stroke-width="2"/><circle r="60" stroke="#ffc874"/>
+  <use xlink:href="#blade"/><use xlink:href="#blade" transform="scale(-1 1)"/>
+  <path fill="url(#g)" d="M0-55L3-42L12-39L3-36L0-26L-3-36L-12-39L-3-42ZM0 25L6 37L0 50L-6 37Z"/>
+</svg>

@@ -1,6 +1,7 @@
 export const arenas = [
 	{
 		id: 'damavand',
+		verse: 'آنجا که ضحّاک در بند است',
 		name: 'دامنهٔ دماوند',
 		art: 'ember-pass',
 		sun: 0xffdaab,
@@ -11,6 +12,7 @@ export const arenas = [
 	},
 	{
 		id: 'persepolis',
+		verse: 'در سایهٔ ستون‌های شاهان',
 		name: 'تخت جمشید',
 		art: 'persepolis',
 		sun: 0xffedc6,
@@ -21,6 +23,7 @@ export const arenas = [
 	},
 	{
 		id: 'isfahan',
+		verse: 'میانِ سرو و صدای آب',
 		name: 'باغِ اصفهان',
 		art: 'isfahan',
 		sun: 0xffe3cc,
@@ -31,6 +34,7 @@ export const arenas = [
 	},
 	{
 		id: 'forge',
+		verse: 'زیرِ درفشِ آهنگر',
 		name: 'کورهٔ کاوه',
 		art: 'forge',
 		sun: 0xffba82,

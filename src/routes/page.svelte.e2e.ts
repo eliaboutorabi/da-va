@@ -345,3 +345,30 @@ test('compare plays only new takes of the current line and stops at the end', as
 	await expect(page.locator('.take-list .current')).toHaveText('برداشت ۲');
 	await expect(page.locator('.report a')).toHaveCount(0);
 });
+
+test('the arena panorama names the chosen venue and can be skipped', async ({ page }) => {
+	await openSelection(page);
+	await page.emulateMedia({ reducedMotion: 'no-preference' });
+	await page.keyboard.press('e');
+	await page.locator('.fight').click();
+	const panorama = page.locator('.prologue');
+	await expect(panorama.locator('h2')).toHaveText('تخت جمشید');
+	await expect(panorama.locator('.panel')).toHaveCount(0);
+	await page.keyboard.press('Enter');
+	await expect(panorama).toHaveCount(0, { timeout: 15000 });
+	await expect(page.locator('.entry strong')).toHaveText('رستم');
+});
+
+test('echo replays the current take and remembers the setting independently', async ({ page }) => {
+	await page.goto('/?voices=1');
+	const toggle = page.getByRole('switch', { name: 'پژواک' });
+	await expect(toggle).toBeChecked();
+	await page.locator('.take-list button').nth(1).click();
+	await toggle.click();
+	await expect(toggle).not.toBeChecked();
+	await expect(page.locator('.take-list .current')).toHaveAttribute('aria-pressed', 'true');
+	await expect(page.locator('.take-list .current')).toContainText('برداشت ۱');
+	await page.reload();
+	await expect(toggle).not.toBeChecked();
+	await expect(page.locator('.take-list .current')).toContainText('برداشت ۲');
+});

@@ -284,11 +284,25 @@
 	let playerTags = $derived(['۱', local ? '۲' : training ? 'تمرین' : 'رایانه']);
 	let venue = $state(0);
 	let place = $derived(arenas[venue]);
+	const echoKey = 'dava:echo:1';
+	let echo = $state(true);
+	function changeEcho() {
+		stopPreview();
+		echo = !echo;
+		audio.setEcho(echo, place.id);
+		try {
+			localStorage.setItem(echoKey, String(echo));
+		} catch {
+			feedback = 'تنظیم پژواک فقط تا پایان این نوبت می‌ماند.';
+		}
+		void listen(selected, variant);
+	}
 	let backdrop = $derived("background-image:url('./art/" + place.art + ".webp')");
 	let subtitle = $state('');
 	function changeArena(direction: number) {
 		venue = (venue + direction + arenas.length) % arenas.length;
-		audio.play('select');
+		audio.setEcho(echo, place.id);
+		audio.play('venue', direction);
 	}
 	let game = $state.raw<Battle>(createMatch('rostam', 'zahak'));
 	let introducing = $derived(
@@ -301,6 +315,8 @@
 	let arena: ReturnType<typeof createArena> | undefined;
 	let canvas: HTMLCanvasElement, fx: HTMLCanvasElement, bg: HTMLDivElement;
 	let dialog: HTMLDialogElement;
+	let prologue: HTMLDivElement;
+	let reveal: Animation | undefined;
 	let cpu = createCpu('normal');
 	const clock = new FightClock();
 	let notice = $state(''),
@@ -327,12 +343,16 @@
 			notice = 'این مرورگر از نمایش تمام‌صفحه پشتیبانی نمی‌کند.';
 		}
 	}
+	function activate(side: Side) {
+		active = side;
+		audio.play('select', side === 0 ? -0.62 : 0.62);
+	}
 	function choose(id: FighterId, side: Side = active) {
 		active = side;
 		const other = side === 0 ? 1 : 0;
 		if (picks[other] === id) return;
 		picks[side] = id;
-		audio.play(id);
+		audio.play(id, side === 0 ? -0.62 : 0.62);
 	}
 	function cycle(s: Side, d: number) {
 		const options = order.filter((id) => id !== picks[1 - s]);
@@ -342,11 +362,11 @@
 		training = practice;
 		local = v;
 		active = 0;
-		audio.play('select');
+		audio.play('mode');
 	}
 	function difficulty(d: number) {
 		level = (level + d + levels.length) % levels.length;
-		audio.play('select');
+		audio.play('level', d);
 	}
 	function skip() {
 		if (game.phase !== 'ready' || screen !== 'game') return;
@@ -409,6 +429,11 @@
 		cueTime = [0, 0];
 		try {
 			await tick();
+			if (destroyed) return;
+			reveal = prologue.getAnimations()[0];
+			// The panorama and the renderer load concurrently. A reduced-motion
+			// preference disables the CSS animation, so no timer delays the cut.
+			const title = reveal?.finished.catch(() => {});
 			if (!arena) {
 				const mod = await import('../lib/render/arena');
 				if (destroyed) return;
@@ -418,6 +443,8 @@
 			// Give a cold download a short head start before the first camera cut.
 			if (opening && !muted)
 				await Promise.race([opening, new Promise((resolve) => setTimeout(resolve, 600))]);
+			await title;
+			reveal = undefined;
 			if (destroyed) return;
 			resume();
 			if (document.hidden) pause();
@@ -466,7 +493,7 @@
 					local && pads[1] && side !== undefined ? side : side === 1 ? 1 : active,
 					cmd === 'right' ? 1 : -1
 				);
-			if (cmd === 'other' || cmd === 'up' || cmd === 'down') active = active === 1 ? 0 : 1;
+			if (cmd === 'other' || cmd === 'up' || cmd === 'down') activate(active === 1 ? 0 : 1);
 			if (cmd === 'mode') mode(!local && !training, local);
 			if (cmd === 'back') changeArena(1);
 			if (cmd === 'level' && !local && !training) difficulty(1);
@@ -477,7 +504,9 @@
 			else if (cmd === 'accept') skip();
 			else if (cmd === 'back') resetPractice();
 			else if (cmd === 'drill') nextDrill();
-		} else if (screen !== 'loading') {
+		} else if (screen === 'loading') {
+			if (cmd === 'accept' || cmd === 'menu') reveal?.finish();
+		} else {
 			if (cmd === 'back' || cmd === 'menu') {
 				if (screen === 'paused') resume();
 				else home();
@@ -587,6 +616,12 @@
 		localReview =
 			import.meta.env.DEV && ['localhost', '127.0.0.1', '[::1]'].includes(location.hostname);
 		loadReview();
+		try {
+			echo = localStorage.getItem(echoKey) !== 'false';
+		} catch {
+			// Leave the default on if this browser blocks storage.
+		}
+		audio.setEcho(echo, place.id);
 		if (new URLSearchParams(location.search).has('voices')) voices();
 		let raf = 0;
 		function frame(now: number) {
@@ -618,6 +653,7 @@
 		document.addEventListener('fullscreenchange', change);
 		return () => {
 			destroyed = true;
+			reveal?.cancel();
 			cancelAnimationFrame(raf);
 			arena?.dispose();
 			audio.dispose();
@@ -702,7 +738,7 @@
 				<Target /> تمرین
 			</button>
 		</div>
-		<div class="versus" aria-hidden="true"><Swords aria-hidden="true" /></div>
+		<div class="versus" aria-hidden="true"><img src="./duel.svg" alt="" /></div>
 		<div class="venue" aria-label="میدان نبرد">
 			<button aria-label="میدان قبلی" onclick={() => changeArena(-1)}><ChevronLeft /></button>
 			<button title="تغییر میدان نبرد" onclick={() => changeArena(1)}>
@@ -712,16 +748,16 @@
 		</div>
 		{#each sides as s (s)}
 			{const fighter = $derived(roster[picks[s]])}
-			<section class={['fighter', 'side' + s, { active: active === s }]}>
-				<button class="tag" aria-pressed={active === s} onclick={() => (active = s)}>
+			<section class={['fighter', 'side' + s, { active: active === s }]} data-fighter={picks[s]}>
+				<button class="tag" aria-pressed={active === s} onclick={() => activate(s)}>
 					{s === 0 ? 'بازیکن ۱' : local ? 'بازیکن ۲' : training ? 'حریف تمرینی' : 'رایانه'}
 				</button>
 				<div class="name">
 					<button aria-label={'مبارز قبلی برای ' + playerTags[s]} onclick={() => cycle(s, -1)}>
 						<ChevronLeft />
 					</button>
-					<button class={{ long: fighter.name.length > 8 }} onclick={() => (active = s)}>
-						{fighter.name}
+					<button onclick={() => activate(s)}>
+						{#key picks[s]}<span>{fighter.name}</span>{/key}
 					</button>
 					<button aria-label={'مبارز بعدی برای ' + playerTags[s]} onclick={() => cycle(s, 1)}>
 						<ChevronRight />
@@ -742,7 +778,7 @@
 						if (s === -1) choose(id);
 						else {
 							active = s as Side;
-							audio.play(id);
+							audio.play(id, s === 0 ? -0.62 : 0.62);
 						}
 					}}
 				>
@@ -806,12 +842,12 @@
 				}}
 				aria-hidden="true"
 			></canvas>
-			{#if introducing}
+			{#if introducing && screen !== 'loading'}
 				{const id = $derived(picks[entrant])}
 				{#key id}
 					<div class={['entry', 'entry' + entrant]}>
-						<small>{roster[id].title}</small>
 						<strong>{roster[id].name}</strong>
+						<small>{roster[id].title}</small>
 					</div>
 				{/key}
 				<button class="skip" onclick={skip}>
@@ -920,6 +956,26 @@
 					</button>
 				{/each}
 			</div>
+		{:else if screen === 'loading'}
+			<div
+				class="overlay prologue"
+				{@attach (node: HTMLDivElement) => {
+					prologue = node;
+				}}
+			>
+				<div class="vista" style={backdrop}></div>
+				<div class="sparks" aria-hidden="true">
+					{#each Array.from({ length: 32 }, (_, i) => i) as i (i)}
+						<i style:left={((i * 43) % 100) + '%'} style:animation-delay={-i * 0.61 + 's'}></i>
+					{/each}
+				</div>
+				<div class="inscription">
+					<img src="./crest.svg" alt="" />
+					<h2>{place.name}</h2>
+					<small>{place.verse}</small>
+				</div>
+				<button class="pass" onclick={() => reveal?.finish()}>رد کردن <ChevronLeft /></button>
+			</div>
 		{:else}
 			<div
 				class={[
@@ -931,9 +987,7 @@
 				]}
 			>
 				<div class="panel">
-					{#if screen === 'loading'}<h2>{place.name}</h2>
-						<p>ورود به میدان…</p>
-					{:else if screen === 'error'}<h2>میدان بارگذاری نشد</h2>
+					{#if screen === 'error'}<h2>میدان بارگذاری نشد</h2>
 						<p>از فعال بودن WebGL 2 در مرورگر مطمئن شو و دوباره تلاش کن.</p>
 						<button onclick={home}>انتخاب مبارز</button>
 					{:else}
@@ -975,6 +1029,15 @@
 	{#if moves === 3}
 		<div class="cast-title">
 			<h2>صدای مبارزان</h2>
+			<button
+				class="echo"
+				role="switch"
+				aria-checked={echo}
+				title="تغییر پژواک بازی و پخش دوبارهٔ همین جمله"
+				onclick={changeEcho}
+			>
+				پژواک<span></span>
+			</button>
 			<button class="listen-all" onclick={() => void listen(0, 'all')}>
 				{#if sequence === 'all'}<Square />توقف{:else}<Play />پخش همه{/if}
 			</button>
@@ -1097,6 +1160,14 @@
 				{/each}
 			</div>
 		{/each}
+		{#if cast.length < ids.length}
+			<p class="unrecorded">
+				برای {ids
+					.filter((id) => !cast.includes(id))
+					.map((id) => roster[id].name)
+					.join(' و ')} هنوز صدایی ضبط نشده است. در نبرد، اگر مرورگر صدای فارسی داشته باشد، متن را می‌خواند.
+			</p>
+		{/if}
 		<div class="report">
 			{#if count || choices}
 				<span>{fa(choices)} انتخاب · {fa(count)} علامت</span>
