@@ -1,3 +1,4 @@
+import { WeaponWake } from './weapon-wake';
 import { type Group, Vector3 } from 'three';
 import { isSignature, moves, riposte, type Move } from '../game/moves';
 import { roster } from '../game/roster';
@@ -23,6 +24,7 @@ const bell = (t: number) => Math.sin(pi * unit(t));
 // fronts as the combat simulation. A frozen move retains its place in the scene.
 export class Spells extends Trails {
 	readonly props = new Props(this.root);
+	private wakes = [new WeaponWake(), new WeaponWake()];
 	dispose() {
 		this.props.dispose();
 		super.dispose();
@@ -407,6 +409,8 @@ export class Spells extends Trails {
 		const { id, action, progress: p, time: t } = f;
 		const tint = roster[id].color;
 		this.zone(f, tint);
+		if (action === 'weapon') return this.wakes[side].draw(this, f, root, tint);
+		this.wakes[side].clear();
 		if (!isSignature(action)) {
 			const kick = action === 'roundhouse' || action === 'kick';
 			if (kick || action === 'punch' || action === 'cross' || action === 'uppercut') {
