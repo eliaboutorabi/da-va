@@ -356,6 +356,13 @@ test.each(ids)('%s presents the heel and clears the knee when the leg chambers',
 					shin.position.distanceTo(wrist.position)
 				);
 				if (frame === move.startup && action === 'kick') {
+					const head = actor.root.getObjectByName('head')!.position;
+					const lead = actor.root.getObjectByName('lead fist')!.position;
+					// Guard the chin with the lead hand. The trailing wrist
+					// stays outside the head, including the two cup bearers.
+					expect(lead.x).toBeGreaterThan(head.x);
+					expect(lead.y).toBeGreaterThan(head.y - 27);
+					expect(wrist.position.distanceTo(head)).toBeGreaterThan(22);
 					expect(forward.clone().applyQuaternion(boot.quaternion).y).toBeGreaterThan(0.4);
 					expect(new Vector3(0, -1, 0).applyQuaternion(boot.quaternion).x).toBeGreaterThan(0.55);
 				}

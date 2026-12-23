@@ -808,7 +808,7 @@ export function createFighter(id: FighterId) {
 				0.64 * rush +
 				(div ? 0.48 : 0.72) * smash +
 				0.17 * low -
-				0.62 * kick -
+				(footStrike ? 0.48 : 0.62) * kick -
 				(0.56 + skybreak * 0.53) * flip -
 				0.61 * hurt +
 				1.03 * fold +
@@ -1228,6 +1228,15 @@ export function createFighter(id: FighterId) {
 				arm.aim(upper, 94 - 23 * arc, 161 + 42 * arc, 11);
 				if (round) arm.aim(counterSwing, -76, hipY + 22, 33);
 				else if (smith) arm.aim(kick, -42, hipY + 8, 42);
+				// The straight kick leaves a hand between the chin and the
+				// opponent. Keep cups outside the cheek as the knee rises.
+				else if (footStrike && caster)
+					arm.aim(
+						Math.max(kick, 0.72 * chamber),
+						hipX - (cup ? 20 : 9),
+						hipY + (cup ? 32 : 43) + 9 * chamber,
+						cup ? 49 : 32
+					);
 				else if (caster) arm.aim(kick, -90, hipY + 12, 40);
 				else arm.aim(kick, hipX - 32, hipY + 55, 37);
 				arm.aim(sweep, arm.start.x - 14, arm.start.y - 46, 35);
@@ -1237,7 +1246,8 @@ export function createFighter(id: FighterId) {
 				arm.aim(punch, hipX + 36, hipY + 58, -31);
 				arm.aim(cross, div ? 102 : 108, 148 + targetRise - dive - 30 * lowTarget, -10);
 				arm.aim(upper, hipX + 42, hipY + 46, -36);
-				arm.aim(legStrike, hipX + 46, hipY + (sweep ? 35 : 62), -23);
+				if (footStrike && !crouching) arm.aim(kick, hipX + (caster ? 37 : 33), hipY + 61, -19);
+				else arm.aim(legStrike, hipX + 46, hipY + (sweep ? 35 : 62), -23);
 				arm.aim(riposte, 65, hipY + 17);
 			}
 			arm.aim(grab, near ? 91 : 96, hipY + (near ? 52 : 38), -s * 21);
@@ -1504,6 +1514,7 @@ export function createFighter(id: FighterId) {
 				const squeeze = Math.max(
 					force * 1.8,
 					hurt * 2,
+					footStrike ? kick * (near ? 0.84 : 0.42) : 0,
 					fall * 6,
 					win,
 					guard,
