@@ -1,5 +1,13 @@
 import { expect, test } from 'vitest';
-import { practicePair, drillNames, drills, replenish, spar, type Drill } from './training';
+import {
+	practicePair,
+	followUp,
+	drillNames,
+	drills,
+	replenish,
+	spar,
+	type Drill
+} from './training';
 import { ids, neutral, type Controls } from './types';
 import { step, type Battle } from './combat';
 
@@ -146,4 +154,87 @@ test.each(ids)('%s dashes in and alternates sweeps and overheads against each gu
 		expect(attacks).toEqual(['sweep', 'roundhouse']);
 		expect(impacts).toEqual(down ? ['block', 'heavy'] : ['hit', 'block']);
 	}
+});
+
+test.each([
+	['fatemeh-khanum', 'div-e-sepid'],
+	['div-e-sepid', 'fatemeh-khanum'],
+	['anahita', 'div-e-sepid'],
+	['rostam', 'zahak']
+] as const)('%s can guard the sweep then hold back for the overhead from %s', (player, rival) => {
+	for (const delay of [0, 40]) {
+		const m = practicePair(player, rival);
+		const attacks: string[] = [];
+		let blocks = 0;
+		let standAt = Infinity;
+		for (let i = 0; i < 190; i++) {
+			practise(m, 'Running mix-up', { left: true, down: i < standAt });
+			for (const e of m.events) {
+				if (e.type === 'kick') attacks.push(e.action!);
+				if (e.type === 'block' && ++blocks === 1) standAt = i + 1 + delay;
+			}
+		}
+		expect(attacks).toEqual(['kick', 'roundhouse']);
+		expect(blocks).toBe(2);
+		expect(m.fighters[0].health).toBe(100);
+	}
+});
+
+test.each(ids)('%s can finish both guided four-hit strings with a special on contact', (id) => {
+	for (const third of ['kick', 'weapon'] as const) {
+		const m = practicePair(id, id === 'fatemeh-khanum' ? 'div-e-sepid' : 'fatemeh-khanum');
+		const player = m.fighters[0];
+		for (const key of ['punch', 'punch', third, 'special'] as const) {
+			const before = player.combo;
+			practise(m, 'Free', { [key]: true });
+			for (let i = 0; i < 50 && player.combo === before; i++) practise(m, 'Free');
+			expect(player.combo).toBe(before + 1);
+		}
+	}
+});
+
+test.each([
+	['rostam', 2],
+	['barbad', 4],
+	['fatemeh-khanum', 6]
+] as const)('%s shows weapon only while the defender cannot guard it', (id, available) => {
+	for (const side of [0, 1] as const)
+		for (const delay of [available - 1, available]) {
+			const m = side === 0 ? practicePair(id, 'zahak') : practicePair('zahak', id);
+			const hero = m.fighters[side];
+			const tick = (control: Partial<Controls> = {}, guard = false) => {
+				const mine = { ...neutral(), ...control },
+					theirs = { ...neutral(), block: guard };
+				step(m, side === 0 ? [mine, theirs] : [theirs, mine]);
+			};
+			tick({ punch: true, [side === 0 ? 'right' : 'left']: true });
+			for (let i = 0; i < 8; i++) tick();
+			expect(hero.action).toBe('cross');
+			expect(followUp(m, side)).toEqual({ next: 'weapon', timing: 1 });
+			while (m.freeze) tick();
+			expect(followUp(m, side).timing).toBe(1);
+			for (let i = 0; i < delay; i++) tick();
+			const hint = followUp(m, side);
+			if (delay < available) {
+				expect(hint.next).toBe('weapon');
+				expect(hint.timing).toBeCloseTo(1 / available);
+			} else expect(hint).toEqual({ next: 'special', timing: hero.timing });
+			tick({ weapon: true }, true);
+			for (let i = 0; i < 16; i++) tick({}, true);
+			expect(hero.combo).toBe(delay < available ? 2 : 1);
+		}
+});
+
+test('late jab prompts revert to special while the bonus still applies', () => {
+	const m = practicePair('rostam', 'zahak');
+	for (let i = 0; i < 7; i++) practise(m, 'Free', { punch: true });
+	expect(followUp(m, 0)).toEqual({ next: 'punch', timing: 1 });
+	for (let i = 0; i < 12; i++) practise(m, 'Free');
+	expect(followUp(m, 0)).toEqual({ next: 'special', timing: m.fighters[0].timing });
+	practise(m, 'Free', { special: true });
+	expect(m.fighters[0].perfect).toBe(true);
+	const beat = practicePair('barbad', 'rostam');
+	for (let i = 0; i < 8; i++) practise(beat, 'Free', { special: true });
+	expect(beat.fighters[0].beat).toBe('tap');
+	expect(followUp(beat, 0)).toEqual({ next: 'special', timing: beat.fighters[0].timing });
 });

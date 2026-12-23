@@ -1,6 +1,6 @@
 import { createMatch, type Battle } from './combat';
-import { moves } from './moves';
-import { neutral, type Controls, type FighterId } from './types';
+import { basics, moves, weapons } from './moves';
+import { neutral, type Controls, type FighterId, type Side } from './types';
 
 const partners = [
 	['Free', 'آزاد'],
@@ -19,6 +19,32 @@ const partners = [
 export const drills = partners.map(([mode]) => mode);
 export const drillNames = partners.map(([, name]) => name);
 export type Drill = (typeof drills)[number];
+
+/** The next button shown to a player, independent of the combat bonus clock. */
+export function followUp(
+	m: Battle,
+	side: Side
+): {
+	next: 'punch' | 'weapon' | 'special';
+	timing: number;
+} {
+	const actor = m.fighters[side];
+	const opponent = m.fighters[1 - side];
+	const { action, timing } = actor;
+	if (!timing || actor.beat || actor.airborne) return { next: 'special', timing };
+	if (action === 'dash') return { next: 'punch', timing };
+	if (action === 'punch' || action === 'cross' || action === 'kick' || action === 'uppercut') {
+		const next = action === 'punch' ? 'punch' : 'weapon';
+		if (opponent.knocked) return { next, timing };
+		// The command starts on the next live tick. It must hit strictly
+		// before recovery. Hitstop freezes both ages, so it costs no ticks.
+		const move = next === 'punch' ? basics.cross : weapons[actor.id];
+		const window = opponent.duration - move.startup - 1;
+		if (opponent.action === 'hit' && opponent.age < window)
+			return { next, timing: (window - opponent.age) / window };
+	}
+	return { next: 'special', timing };
+}
 
 // Keep the rival on the same input path as a human. Player two can interrupt
 // any rehearsal without leaving Training or waiting for the sequence to end.
@@ -86,11 +112,14 @@ export function spar(m: Battle, mode: Drill, pad: Controls) {
 		if (distance > 1.42) input[toward] = true;
 		else if (!beat) input[toward] = input.kick = true;
 	} else if (mode === 'Running mix-up') {
-		// Leave space for a real dash. Release before and between both taps.
+		// Follow a retreat continuously. Stopping at the spacing threshold and
+		// immediately moving again would count as a double tap and repeat the sweep.
+		// Release on tick 89 and between the two deliberate dash inputs.
 		if (beat === 0 || beat === 3) input[toward] = distance <= 2.18;
-		else if (beat > 3 && beat < 86) {
-			if (distance > 2.05) input[toward] = true;
-			else if (distance < 1.8) input[away] = true;
+		else if (beat > 3 && beat < 89) {
+			if ((player.action === 'walk' && player.moving < 0) || distance > 2.05) input[toward] = true;
+			// Leave room to back away during the overhead's wind-up.
+			else if (distance < 1.5) input[away] = true;
 		}
 	} else if (mode === 'Jump kick') {
 		// At close range a forward leap would sail over the player.

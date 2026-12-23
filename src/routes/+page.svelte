@@ -68,7 +68,14 @@
 		READY_FRAMES,
 		type Battle
 	} from '../lib/game/combat';
-	import { drillNames, drills, practicePair, replenish, spar } from '../lib/game/training';
+	import {
+		drillNames,
+		drills,
+		followUp,
+		practicePair,
+		replenish,
+		spar
+	} from '../lib/game/training';
 	import { createCpu } from '../lib/game/cpu';
 	import { FightClock } from '../lib/game/clock';
 	import { Input, bindings, keys, type Command } from '../lib/game/input';
@@ -157,16 +164,11 @@
 	function binding(side: Side, action: keyof typeof padLabels) {
 		return pads[side] ? padLabels[action] : keys[side][action].slice(3);
 	}
-	function followUp(f: Battle['fighters'][number]) {
-		if (f.beat || f.airborne) return 'special';
-		if (f.action === 'dash' || f.action === 'punch') return 'punch';
-		if (f.action === 'cross' || f.action === 'uppercut' || f.action === 'kick') return 'weapon';
-		return 'special';
-	}
-	function touchHint(f: Battle['fighters'][number]) {
+	function touchHint(match: Battle) {
+		const f = match.fighters[0];
 		if (f.knocked && f.meter >= AIR_RECOVERY_COST) return 'block';
 		if (f.grapple && !f.grapple.command) return 'grab';
-		return f.timing > 0 ? followUp(f) : null;
+		return f.timing > 0 ? followUp(match, 0).next : null;
 	}
 	const audio = new GameAudio();
 	const cast = ids.filter((id) => lines.some((line) => hasRecording(id, line)));
@@ -1074,9 +1076,9 @@
 								<kbd>{binding(s, 'grab')}</kbd> رهایی
 							</div>
 						{:else if f.timing > 0 && (local || training || s === 0)}
-							{const next = $derived(followUp(f))}
+							{const { next, timing } = $derived(followUp(game, s))}
 							<div class="prompt follow" data-next={next}>
-								<b style:--timer={f.timing * 360 + 'deg'}>{binding(s, next)}</b>
+								<b style:--timer={timing * 360 + 'deg'}>{binding(s, next)}</b>
 								{#if next === 'weapon'}سلاح
 								{:else if next === 'punch'}{f.action === 'dash' ? 'ضدحمله' : 'مشت مستقیم'}
 								{:else}{f.beat === 'release'
@@ -1128,7 +1130,7 @@
 		</div>
 		{#if screen === 'game'}
 			<div class={['touch', { intro: introducing }]}>
-				{const hint = $derived(touchHint(game.fighters[0]))}
+				{const hint = $derived(touchHint(game))}
 				{#each touchKeys as key (key)}
 					<button
 						aria-label={touchNames[key]}
