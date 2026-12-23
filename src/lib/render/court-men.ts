@@ -11,6 +11,7 @@ import {
 	lips,
 	modelling,
 	moustache,
+	templeWaves,
 	on
 } from './heads';
 import { gold, jewel, shine, sides, type Sculpt, type V3 } from './sculpt';
@@ -133,73 +134,25 @@ function royalBeard(b: Bust, face: Face, tones: string[]) {
 		[0.36, -6.4],
 		[0.55, -5.4],
 		[0.75, -3.1],
-		[1, 2.6]
+		[0.87, 1.5],
+		[0.94, 3.7],
+		[1, 4.2]
 	];
-	const hem: [number, number][] = [
-		[0, -21.6],
-		[0.38, -21.5],
-		[0.64, -19.8],
-		[0.83, -14.4],
-		[1, -7.6]
-	];
-	const girth = 2.6,
-		tuck = 0.05,
-		jut = 1.25,
-		wave = 0.3;
-	b.oval(tones[0], [0, -14.8, 6.4], 6.9, 5, 5.7, 0, 10);
-	beard(b, face, tones, { top, hem, girth, tuck, jut, locks: 9, wave });
 
-	// The same surface the combed beard follows, so each curl rests upon it.
-	const place = (u: number, v: number, lift: number): V3 => {
-		const e = Math.abs(u),
-			y = mix(read(hem, e), read(top, e), v),
-			k = clamp((-12.4 - y) / (-12.4 - hem[0][1]));
-		const p = face.around(u * 1.36, Math.max(y, -12.4), lift);
-		return [
-			p[0] * (1 - tuck * k ** 1.4) + wave * k * Math.sin(y * 0.9 + u * 9),
-			y,
-			5.2 + (p[2] - 5.2) * (1 - 0.32 * k * k) + jut * k
-		];
-	};
-	const depth = (u: number, v: number) =>
-		girth * (0.55 + 0.45 * Math.cos(u * 1.4)) * Math.max(0, 4 * v * (1 - v)) ** 0.45;
-
-	for (let i = 0; i < 39; i++) {
-		const u = (i - 19) * 0.042;
-		const silver = Math.abs(Math.abs(u) - 0.34) < 0.083;
-		const phase = i * 1.3;
-		b.sweep(
-			silver ? tones[i % 2 ? 2 : 3] : tones[i % 4 === 0 ? 3 : i % 2],
-			Array.from({ length: 9 }, (_, j): Knot => {
-				const t = j / 8;
-				const du =
-					u + 0.036 * Math.sin(phase + 8 * t) + 0.07 * Math.sin(t * Math.PI) * Math.sign(u);
-				const v = 0.89 - 0.93 * t + 0.05 * Math.sin(phase);
-				const lift = depth(du, Math.max(0.04, Math.min(v, 0.98))) + 0.27 * Math.sin(t * 3.14);
-				return [
-					...place(du, v, lift),
-					0.04 + (0.21 + 0.11 * Math.cos(phase)) * Math.sin(t * Math.PI)
-				];
-			}),
-			4
-		);
-	}
-	// Curled tips break the straight hem into a crisp silhouette.
-	for (let i = 0; i < 9; i++) {
-		const u = (i / 8 - 0.5) * 1.34,
-			turn = i < 4 ? -1 : 1;
-		b.sweep(
-			tones[i === 3 || i === 5 ? 2 : i % 2],
-			[
-				[...place(u, 0.14, 0.5), 0.34],
-				[...place(u + turn * 0.025, 0.01, 0.65), 0.41],
-				[...place(u + turn * 0.05, -0.1, 0.45), 0.44],
-				[...place(u, -0.13, 0.3), 0.2],
-				[...place(u - turn * 0.02, -0.07, 0.55), 0.03]
-			],
-			4
-		);
-	}
+	beard(b, face, tones, {
+		top,
+		style: 'king',
+		hem: [
+			[0, -19.76, 0, 14.81],
+			[0.21, -19.56, 4.48, 14.14],
+			[0.49, -18.21, 8.39, 10.67],
+			[0.77, -14.8, 9.86, 4.68],
+			[1, -9.35, 10.75, -1.1]
+		],
+		girth: 2.74,
+		locks: 10,
+		wave: 0.3
+	});
 }
 
 /** A closed, curved slab of the crown wall with crisp corners. */
@@ -382,32 +335,40 @@ function jamshid(): Sculpt {
 	auricle(b, face);
 
 	royalBeard(b, face, tones);
-	moustache(b, face, tones, [
-		[0.06, -6.76, 1.14],
-		[1.9, -6.98, 1.52],
-		[3.5, -7.62, 1.48],
-		[5.4, -8.5, 1.08],
-		[7, -10.2, 0.04]
-	]);
+	moustache(
+		b,
+		face,
+		tones,
+		[
+			[0.06, -6.76, 1.14],
+			[1.9, -6.97, 1.7],
+			[3.5, -7.46, 1.76],
+			[5.4, -8.23, 1.65],
+			[7.25, -8.75, 1.04],
+			[8.51, -8.59, 0.04]
+		],
+		1.29
+	);
 
 	mane(b, face, tones[0], [
-		[-11, 1.8],
-		[1, 1.8],
+		[-11, 2.25],
+		[1, 1.86],
 		[3.5, 1.42],
 		[10.5, 0.98]
 	]);
-	undercoat(b, tones[0], -16);
+	undercoat(b, tones[0], -19);
 	// A heavy mantle of black curls, a few locks gone to silver.
 	for (let i = 0; i < 14; i++)
 		ringlet(
 			b,
 			tones[i % 5 === 2 ? 3 : i % 2],
 			{
-				q: 1.52 + ((2 * Math.PI - 3.04) * i) / 13,
-				from: 7.5,
-				to: -20 - 2.5 * Math.sin(i * 2.4),
-				r: 1.93,
-				coil: 1.15,
+				q: 1.66 + ((2 * Math.PI - 3.32) * i) / 13,
+				from: 5.6,
+				to: -23 - 2.5 * Math.sin(i * 2.4),
+				r: 2.79,
+				coil: 1.57,
+				out: 1.1,
 				turns: 1.71,
 				phase: i * 2.2
 			},
@@ -437,29 +398,20 @@ function jamshid(): Sculpt {
 				b,
 				tones[i],
 				{
-					q: s * (1.42 + i * 0.16),
-					from: 7.8,
-					to: -14 - i * 5,
-					r: 1.25,
-					coil: 0.85,
+					q: s * (1.6 + i * 0.19),
+					from: 5.35,
+					to: -16 - i * 5,
+					r: 1.92,
+					coil: 1.39,
 					turns: 2.2,
 					phase: i * 2.5,
-					out: 0.3
+					out: 2.1
 				},
 				13,
 				5
 			);
-		// Silver at the temples, flowing back over the ears.
-		for (let i = 0; i < 3; i++)
-			b.sweep(
-				tones[2],
-				[1.08, 1.32, 1.65, 2.05].map((q, j): Knot => [
-					...face.around(s * q, 7.2 - i * 0.9 - j * (0.55 + i * 0.3), 1.05),
-					[0.08, 0.34, 0.3, 0.04][j]
-				]),
-				4
-			);
 	}
+	templeWaves(b, face, tones, true);
 
 	muralCrown(b, base, gem);
 	return b;
