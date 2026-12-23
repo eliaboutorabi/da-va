@@ -1464,3 +1464,5 @@ export function head(id: FighterId): Sculpt {
 			return ibnSinaHead(skin, gem);
 	}
 }
+
+export { Bust, manFace, curve, ears, creases, Relief, across, flesh, on };

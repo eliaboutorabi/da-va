@@ -993,3 +993,381 @@ h3 {
 		transition: none !important;
 	}
 }
+
+/* Dusk on the pass */
+main {
+	--team: #efce8b;
+	--gold: #eed096;
+	background: #090b0f;
+}
+main:not(.playing) .scene {
+	filter: saturate(0.77) brightness(0.69);
+}
+.sky {
+	background:
+		linear-gradient(#07090df0, transparent 35%), radial-gradient(ellipse, #17203800 28%, #070b10bb);
+}
+.shade {
+	background: linear-gradient(
+		transparent 36%,
+		#08070730 46%,
+		#0a0b10b8 60%,
+		#080c12f7 78%,
+		#04070b
+	);
+}
+.portrait {
+	top: 12%;
+	width: calc(48 * var(--unit));
+	mask-image: linear-gradient(black 62%, transparent 99%);
+}
+.portrait img {
+	filter: drop-shadow(3px 7px 21px #0a070655);
+}
+h1 {
+	font-size: 1.65em;
+	letter-spacing: 0.19em;
+}
+.versus {
+	font-size: 4.32em;
+	opacity: 0.95;
+	filter: drop-shadow(0 2px 12px #0009);
+}
+.modes {
+	top: 14.4%;
+	background: #090c12df;
+}
+.modes button {
+	font-size: 0.93em;
+	min-width: 7.1em;
+}
+.fighter {
+	top: 57.5%;
+}
+.roster {
+	top: 74%;
+	gap: 0.48em;
+}
+.roster:before,
+.roster:after {
+	width: 3.6em;
+}
+.thumb {
+	width: 5.35em;
+	--cut: 4%;
+}
+.thumb img {
+	width: 152%;
+	left: -33%;
+	top: 0;
+}
+.thumb[data-id='gordafarid'] img {
+	top: 0;
+	left: -27%;
+}
+.thumb[data-id='zahak'] img {
+	left: -20%;
+}
+.thumb[data-id='ibn-sina'] img {
+	left: -18%;
+}
+.thumb[data-id='div-e-sepid'] img {
+	left: -43%;
+}
+.thumb[data-id='anahita'] img {
+	left: -36%;
+}
+.thumb[data-id='kaveh'] img {
+	left: -43%;
+}
+.thumb[data-id='sudabeh'] img {
+	left: -22%;
+}
+.training-status {
+	font-size: 1.04em;
+	text-transform: uppercase;
+	letter-spacing: 0.12em;
+	text-align: right;
+}
+.training-status small {
+	display: block;
+	margin-bottom: 0.4em;
+	color: var(--gold);
+}
+.gold {
+	min-width: 11.4em;
+	height: 2.6em;
+}
+.gold:after {
+	background: linear-gradient(98deg, #b8813c, #ffe2a0 47%, #d9a24e);
+}
+.gold:before {
+	background: #382109;
+}
+.arena {
+	background: #07090e;
+}
+.arena .scene {
+	will-change: transform, filter;
+}
+.arena::after,
+.arena::before {
+	content: '';
+	position: absolute;
+	inset: 0;
+	background: #050608;
+	z-index: 2;
+	height: 0;
+	transition: height 0.3s;
+}
+.arena::after {
+	top: auto;
+}
+.introducing:after,
+.introducing:before {
+	height: 7%;
+}
+.chargedScene:after,
+.chargedScene:before {
+	height: 6.2%;
+	transition: height 0.11s;
+}
+.hud {
+	background: linear-gradient(#05070ada, transparent 18%, transparent 80%, #07060ad9);
+	transition: opacity 0.16s;
+}
+.introducing .hud,
+.chargedScene .hud {
+	opacity: 0;
+}
+.introducing .pause,
+.chargedScene .pause {
+	pointer-events: none;
+}
+.entry,
+.skip,
+.unleash {
+	position: absolute;
+	z-index: 3;
+	text-shadow: 0 3px 10px #000;
+}
+.entry {
+	bottom: 13%;
+	left: 7%;
+	animation: entry 0.32s ease-out;
+}
+.entry1 {
+	left: auto;
+	right: 7%;
+	text-align: right;
+}
+.entry strong {
+	display: block;
+	font: 800 3.65em/1.1 var(--serif);
+	letter-spacing: 0.045em;
+	text-transform: uppercase;
+}
+.entry small,
+.unleash {
+	font-size: 0.97em;
+	letter-spacing: 0.27em;
+	text-transform: uppercase;
+	color: var(--gold);
+}
+.entry small {
+	padding-inline: 0.4em;
+}
+.skip {
+	right: 3.4%;
+	bottom: 1.65%;
+	font-size: 0.92em;
+	pointer-events: auto;
+	letter-spacing: 0.09em;
+}
+.skip kbd {
+	color: var(--gold);
+	font: inherit;
+}
+.unleash {
+	bottom: 8.9%;
+	text-align: center;
+	width: 100%;
+	font: 800 2em var(--serif);
+	letter-spacing: 0.17em;
+	color: white;
+	text-shadow:
+		0 0 0.82em var(--tint),
+		0 0.07em 0.25em black;
+	animation: entry 0.23s ease-out;
+}
+@keyframes entry {
+	from {
+		opacity: 0;
+		transform: translateY(0.53em);
+	}
+}
+.shout {
+	font: 800 4.2em/1.12 var(--serif);
+	letter-spacing: 0.13em;
+	padding: 0.32em 0.5em;
+	top: 43%;
+	background-image: linear-gradient(180deg, #fff4db 30%, #d7a761 70%);
+	-webkit-text-stroke: 0.01em #ffefca;
+	filter: drop-shadow(0 0.03em 0.05em #130f0a) drop-shadow(0 0.02em 0.2em #0009);
+	animation: reveal 0.39s cubic-bezier(0.12, 0.62, 0.31, 1) both;
+}
+.shout.finish {
+	font-size: 5.8em;
+}
+@keyframes reveal {
+	0% {
+		clip-path: inset(46% 0);
+		opacity: 0.1;
+		letter-spacing: 0.05em;
+	}
+	60% {
+		clip-path: inset(0 0);
+		opacity: 1;
+	}
+}
+.timer {
+	font-size: 2.1em;
+	top: 7%;
+}
+.statname {
+	font-size: 1.18em;
+	letter-spacing: 0.05em;
+}
+.health {
+	position: relative;
+	height: 1.13em;
+	border: 1px solid #e0b877;
+	background: #1b1313;
+	padding: 2px;
+}
+.health div {
+	position: relative;
+	transition: width 0.07s;
+	background: linear-gradient(#fff6d9, #ecc278 35%, #95511f);
+}
+.health i {
+	position: absolute;
+	left: 2px;
+	top: 2px;
+	bottom: 2px;
+	background: #b93821;
+	transition: width 0.42s 0.14s;
+}
+.chain {
+	font-size: 1.35em;
+	letter-spacing: 0.08em;
+	text-transform: uppercase;
+	font-style: italic;
+	animation: entry 0.15s ease-out;
+	text-shadow: 0 2px 5px #09090a;
+}
+.chain strong {
+	font: 800 2.25em var(--serif);
+	vertical-align: middle;
+	color: var(--gold);
+}
+.chain span {
+	display: block;
+	margin-top: -0.63em;
+	font-size: 0.65em;
+	letter-spacing: 0.18em;
+}
+.cue {
+	font-size: 1.1em;
+}
+.power small {
+	letter-spacing: 0.17em;
+	font-size: 0.83em;
+}
+.charged .bar {
+	height: 0.78em;
+	box-shadow: 0 0 15px var(--deep);
+}
+.charged .bar div {
+	background: linear-gradient(110deg, var(--team), #ffffffec, var(--team));
+}
+@media (max-aspect-ratio: 6/5) {
+	.portrait {
+		width: 62vw;
+		top: 19%;
+	}
+	.roster:after,
+	.roster:before {
+		display: none;
+	}
+	.fighter {
+		top: 55%;
+	}
+	.thumb {
+		width: 10vw;
+	}
+}
+@media (max-aspect-ratio: 4/5) {
+	.portrait,
+	.portrait[data-id='zahak'] {
+		top: 21%;
+		width: min(79vw, 40dvh);
+	}
+	.versus {
+		top: 39%;
+		font-size: 2.9em;
+	}
+	.fighter {
+		top: 51%;
+	}
+	.roster {
+		display: grid;
+		grid-template-columns: repeat(4, 1fr);
+		top: 69%;
+		gap: 1.53dvh 2vw;
+	}
+	.thumb {
+		width: min(18vw, 8.3dvh);
+	}
+	.modes {
+		top: 17.5%;
+		font-size: 0.96em;
+	}
+	.gold {
+		font-size: 1.17em;
+	}
+	.statname {
+		font-size: 0.91em;
+	}
+	.timer {
+		font-size: 1.55em;
+		top: 11%;
+	}
+	.shout,
+	.shout.finish {
+		font-size: 2.35em;
+	}
+	.entry strong {
+		font-size: 2.47em;
+	}
+	.entry small {
+		font-size: 0.84em;
+	}
+	.unleash {
+		font-size: 1.32em;
+	}
+	.chain {
+		font-size: 1.02em;
+	}
+	.training-status {
+		font-size: 0.86em;
+	}
+}
+@media (prefers-reduced-motion: reduce) {
+	.entry,
+	.shout,
+	.unleash,
+	.chain {
+		animation: none;
+	}
+}

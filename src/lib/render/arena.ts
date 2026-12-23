@@ -6,6 +6,8 @@ import {
 	Mesh,
 	MeshBasicMaterial,
 	PCFShadowMap,
+	PointLight,
+	Color,
 	PerspectiveCamera,
 	PlaneGeometry,
 	Scene,
@@ -14,19 +16,20 @@ import {
 	WebGLRenderer
 } from 'three';
 import type { GameEvent, Match } from '../game/types';
+import { Director, unit as clampUnit } from './direction';
+import { terrace } from './terrace';
 import { Effects } from './effects';
 import { createFighter } from './fighter';
-import { terrace } from './terrace';
 
 function contactMap() {
 	const image = document.createElement('canvas');
 	image.width = image.height = 128;
 	const ctx = image.getContext('2d')!;
 	const falloff = ctx.createRadialGradient(64, 64, 0, 64, 64, 64);
-	falloff.addColorStop(0, '#210f25');
-	falloff.addColorStop(0.42, '#210f25ba');
-	falloff.addColorStop(0.77, '#210f2533');
-	falloff.addColorStop(1, '#210f2500');
+	falloff.addColorStop(0, '#09080a');
+	falloff.addColorStop(0.42, '#09080aba');
+	falloff.addColorStop(0.77, '#09080a33');
+	falloff.addColorStop(1, '#09080a00');
 	ctx.fillStyle = falloff;
 	ctx.fillRect(0, 0, 128, 128);
 	return new CanvasTexture(image);
@@ -48,20 +51,24 @@ export function createArena(
 	renderer.shadowMap.type = PCFShadowMap;
 	const scene = new Scene();
 	const camera = new PerspectiveCamera(28, 1, 0.1, 120);
-	const key = new DirectionalLight(0xffe0b0, 2);
-	key.position.set(4, 7, 4);
+	const key = new DirectionalLight(0xffe2bd, 2.1);
+	key.position.set(2.5, 5, 4);
 	key.castShadow = true;
-	key.shadow.mapSize.set(1024, 1024);
+	key.shadow.mapSize.set(1536, 1536);
 	Object.assign(key.shadow.camera, { left: -5, right: 5, bottom: -5, top: 5, near: 0.1, far: 16 });
 	key.shadow.camera.updateProjectionMatrix();
-	key.shadow.normalBias = 0.014;
+	key.shadow.normalBias = 0.008;
 	key.shadow.bias = -0.0003;
 	key.shadow.radius = 2;
-	const rim = new DirectionalLight(0xffbc71, 2);
-	rim.position.set(-3, 4, -4);
-	const fill = new DirectionalLight(0xaccdff, 0.9);
+	const rim = new DirectionalLight(0xffb36a, 4.2);
+	rim.position.set(-1.5, 3, -5);
+	const fill = new DirectionalLight(0x92c9ff, 1.08);
 	fill.position.set(-4, 3, 3);
-	scene.add(new HemisphereLight(0xfff5ed, 0x9c80a7, 1.7), key, rim, fill);
+	const ambient = new HemisphereLight(0xfff1e1, 0x817892, 1.15);
+	const flare = new PointLight(0xffcf97, 0, 4.75, 1.8);
+	const sunset = new Color(0xffac63);
+	let director = new Director();
+	scene.add(ambient, key, rim, fill, flare);
 	const stage = terrace();
 	const plane = new PlaneGeometry(1, 1);
 	// The front lip becomes visible on a tall screen when players separate.
@@ -70,7 +77,7 @@ export function createArena(
 	plinth.scale.set(24, 20, 1);
 	const shadow = new Mesh(
 		plane,
-		new ShadowMaterial({ color: 0x321632, opacity: 0.37, depthWrite: false })
+		new ShadowMaterial({ color: 0x06050a, opacity: 0.52, depthWrite: false })
 	);
 	shadow.rotation.x = -Math.PI / 2;
 	shadow.scale.set(16, 7, 1);
@@ -164,6 +171,7 @@ export function createArena(
 		adapt(dt);
 		const ms = MathUtils.clamp(dt, 0, 80);
 		const [a, b] = m.fighters;
+		const shot = director.frame(m, reduceMotion.matches);
 		for (let i = 0; i < 2; i++) {
 			const f = m.fighters[i],
 				actor = actors[i];
@@ -174,18 +182,26 @@ export function createArena(
 				actor.model = createFighter(f.id);
 				scene.add(actor.model.root);
 			}
+			actor.model.root.visible = actor.contact.visible =
+				shot.opening < 0.93 || i === (shot.intro < 0.41 ? 0 : 1);
 			actor.model.root.position.set(f.x, f.y, 0);
-			actor.model.pose(f);
+			actor.model.pose(
+				f,
+				shot.intro < 1 ? clampUnit((shot.intro - (i === 0 ? 0 : 0.41)) / 0.55) : undefined
+			);
 			actor.contact.position.x = f.x;
-			actor.contact.scale.set(1.65 + f.y * 0.35, 0.85 + f.y * 0.35, 1);
-			actor.contact.material.opacity = 0.62 / (1 + f.y * 2);
+			actor.contact.scale.set(1.99 + f.y * 0.35, 0.85 + f.y * 0.35, 1);
+			actor.contact.material.opacity = 0.97 / (1 + f.y * 2);
 		}
 
 		// Keep the ground visible during jumps by splitting the extra headroom
 		// between a gentle upward track and a zoom out.
 		const jump = Math.max(a.y, b.y, 0);
 		const span = Math.abs(b.x - a.x);
-		const framing = Math.max(3.35 + jump * 0.83, (span + 2.2) / camera.aspect);
+		const framing = Math.max(
+			3.1 + Math.min(span * 0.045, 0.27) + jump * 0.86,
+			(span + 2.2) / camera.aspect
+		);
 		const target = (a.x + b.x) * 0.5;
 		const track = initial ? 1 : 1 - Math.exp(-ms * 0.012);
 		const widen = initial ? 1 : 1 - Math.exp(-ms * 0.022);
@@ -195,30 +211,61 @@ export function createArena(
 		lift = MathUtils.lerp(lift, jump * 0.43, jump * 0.43 > lift ? widen : track);
 		initial = false;
 		phase += ms * 0.105;
-		const x = center + Math.sin(phase) * shake;
-		const y = view * 0.31 + lift + Math.cos(phase * 1.36) * shake * 0.6;
+		const x = MathUtils.lerp(center, shot.aimX, shot.weight) + Math.sin(phase) * shake;
+		const y =
+			MathUtils.lerp(view * 0.323 + lift, shot.aimY, shot.weight) +
+			Math.cos(phase * 1.36) * shake * 0.52;
 		shake *= Math.exp(-ms * 0.021);
-		const distance = view * distanceFactor;
-		camera.position.set(x, y + 1, Math.sqrt(distance * distance - 1));
+		const push = reduceMotion.matches ? 0 : Math.min(0.062, shot.impact * 0.048);
+		const distance =
+			MathUtils.lerp(view, Math.max(shot.size, 1.4 / camera.aspect), shot.weight) *
+			distanceFactor *
+			(1 - push);
+		const yaw = shot.yaw * shot.weight;
+		const elevation = MathUtils.lerp(0.71, -0.225, shot.weight);
+		const horiz = Math.sqrt(distance * distance - elevation * elevation);
+		camera.position.set(x + horiz * Math.sin(yaw), y + elevation, horiz * Math.cos(yaw));
 		camera.lookAt(x, y, 0);
+		const gain = shot.power + 0.42 * shot.magic;
+		key.intensity = 2.06 - 0.98 * gain;
+		ambient.intensity = 0.91 - 0.4 * gain;
+		rim.intensity = 4 + gain * 2.5;
+		flare.color.set(shot.color);
+		rim.color.copy(sunset).lerp(flare.color, gain * 0.85);
+		flare.position.set(shot.lightX, shot.lightY, 0.93);
+		flare.intensity =
+			(shot.power * 4.1 + shot.magic * 2.6 + shot.burst * 3.5) * (reduceMotion.matches ? 0.48 : 1);
+		stage.draw(m);
 		renderer.render(scene, camera);
-		const parallaxX = Math.round(-x * 95),
-			parallaxY = Math.round(lift * 220);
-		if (parallaxX !== bgX || parallaxY !== bgY) {
+		const parallaxX = Math.round(-x * 95 - yaw * 1520);
+		const parallaxY = Math.round(lift * 220 - shot.weight * 550);
+		if (parallaxX !== bgX || parallaxY !== bgY || shot.weight) {
 			bgX = parallaxX;
 			bgY = parallaxY;
-			bg.style.transform = `translate3d(${bgX / 100}%,${bgY / 100}%,0) scale(1.1)`;
+			bg.style.transform =
+				'translate3d(' +
+				bgX / 100 +
+				'%,' +
+				bgY / 100 +
+				'%,0) scale(' +
+				(1.1 + 0.41 * shot.weight) +
+				')';
 		}
+		const grade = shot.weight * 0.48 + gain * 0.37 + 0.12;
+		bg.style.filter = 'brightness(' + (0.89 - 0.65 * gain) + ') blur(' + grade * 6 + 'px)';
 		origin.set(0, 0, 0).project(camera);
 		unit.set(1, 0, 0).project(camera);
 		effects.draw(
 			m,
 			(origin.x + 1) * width * 0.5,
 			(1 - origin.y) * height * 0.5,
-			(unit.x - origin.x) * width * 0.5
+			(unit.x - origin.x) * width * 0.5,
+			shot,
+			reduceMotion.matches
 		);
 	}
 	function event(e: GameEvent, m: Match) {
+		director.event(e, m);
 		effects.event(e, m);
 		if (reduceMotion.matches) return;
 		const power =
@@ -239,6 +286,7 @@ export function createArena(
 	function reset() {
 		initial = true;
 		shake = 0;
+		director = new Director();
 		effects = new Effects(fx);
 	}
 	function dispose() {
@@ -255,6 +303,7 @@ export function createArena(
 		plane.dispose();
 		renderer.dispose();
 		bg.style.transform = '';
+		bg.style.filter = '';
 	}
 	return { draw, event, reset, dispose };
 }

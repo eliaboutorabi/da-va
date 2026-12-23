@@ -38,6 +38,7 @@ test('two gamepads select fighters, trade hits and keep their slots after a disc
 	}
 
 	await page.goto('/');
+	await page.locator('#svelte-announcer').waitFor({ state: 'attached' });
 	await expect(page.getByRole('heading', { name: 'Fighter Select' })).toBeVisible();
 	await pad(0, { button: 4 }); // LB
 	await expect(page.getByRole('button', { name: 'Local VS' })).toHaveAttribute(

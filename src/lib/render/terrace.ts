@@ -1,163 +1,272 @@
 import {
-	CanvasTexture,
-	Mesh,
-	MeshBasicMaterial,
-	PlaneGeometry,
-	SRGBColorSpace,
-	RepeatWrapping,
+	AdditiveBlending,
+	BoxGeometry,
+	Color,
+	ConeGeometry,
+	CylinderGeometry,
 	Group,
-	BoxGeometry
+	Mesh,
+	MeshPhongMaterial,
+	PlaneGeometry,
+	RepeatWrapping,
+	ShaderMaterial,
+	SRGBColorSpace,
+	TextureLoader,
+	Vector3,
+	type BufferGeometry,
+	type Material,
+	type Texture
 } from 'three';
+import type { FighterState, Match } from '../game/types';
+import { roster } from '../game/roster';
 
-// Bake limestone, rosettes and mosaic inlays once, off the render loop.
-function stone(wall: boolean) {
-	const canvas = document.createElement('canvas');
-	const w = (canvas.width = 1536),
-		h = (canvas.height = wall ? 144 : 1024);
-	const c = canvas.getContext('2d')!;
-	let seed = 123;
-	const random = () => (seed = (Math.imul(1664525, seed) + 1013904223) >>> 0) / 4294967296;
-	const rect = (color: string, x: number, y: number, w: number, h: number) => {
-		c.fillStyle = color;
-		c.fillRect(x, y, w, h);
-	};
-	const stripe = (color: string, y: number, height: number) => rect(color, 0, y, w, height);
-	const medallion = (x: number, y: number, r: number) => {
-		c.save();
-		c.translate(x, y);
-		c.scale(r, r);
-		c.lineWidth = 0.018;
-		c.fillStyle = '#1b4660';
-		c.strokeStyle = '#d19345';
-		c.beginPath();
-		c.arc(0, 0, 0.99, 0, Math.PI * 2);
-		c.fill();
-		c.stroke();
-		for (let j = 0; j < 12; j++) {
-			c.rotate(Math.PI / 6);
-			c.fillStyle = j % 2 ? '#3b8788' : '#295d78';
-			c.beginPath();
-			c.moveTo(0, 0.05);
-			c.bezierCurveTo(-0.39, 0.58, -0.03, 0.75, 0, 0.96);
-			c.bezierCurveTo(0.03, 0.75, 0.39, 0.58, 0, 0.05);
-			c.fill();
-			c.stroke();
-			c.fillStyle = '#ffcf7b';
-			c.beginPath();
-			c.ellipse(0, 0.6, 0.052, 0.17, 0, 0, Math.PI * 2);
-			c.fill();
-		}
-		c.fillStyle = '#c9813e';
-		c.beginPath();
-		c.arc(0, 0, 0.23, 0, Math.PI * 2);
-		c.fill();
-		c.stroke();
-		c.restore();
-	};
-	stripe('#453041', 0, h);
-	for (let row = 0; row < (wall ? 1 : 6); row++) {
-		const height = wall ? h : h / 6;
-		for (let col = -1; col < 6; col++) {
-			const x = col * 256 + (row % 2) * 128,
-				y = row * height;
-			rect('#f7cc9e', x + 1, y + 1, 254, height - 2);
-			rect('#725060', x + 4, y + 4, 251, height - 4);
-			rect(
-				'hsl(' + (23 + random() * 5) + ' 37% ' + (57 + random() * 10) + '%)',
-				x + 3,
-				y + 3,
-				249,
-				height - 7
-			);
-			for (let j = 0; j < 54; j++) {
-				c.fillStyle = random() > 0.5 ? '#80554a0f' : '#f5d6a711';
-				c.beginPath();
-				c.ellipse(
-					x + random() * 256,
-					y + random() * height,
-					random() * 40,
-					random() * 8,
-					random() - 0.5,
-					0,
-					Math.PI * 2
-				);
-				c.fill();
-			}
-		}
-	}
-	if (wall) {
-		stripe('#614353', 20, 110);
-		stripe('#364360', 29, 91);
-		for (let i = 0; i < w; i += 96) {
-			rect('#267075', i + 3, 32, 90, 84);
-			medallion(i + 48, 74, 38);
-		}
-		for (const y of [0, 21, 120, 132]) {
-			stripe('#ffe2ac', y, 3);
-			stripe('#af7854', y + 3, 4);
-		}
-	} else {
-		for (const y of [265, 710]) {
-			stripe('#ab753d', y, 48);
-			stripe('#28425d', y + 3, 42);
-			for (let i = 0; i < w; i += 48) medallion(i + 24, y + 24, 20);
-		}
-		for (let j = 0; j < 2; j++) {
-			c.globalAlpha = 0.29;
-			medallion(384 + j * 768, 512, 188);
-			c.globalAlpha = 1;
-		}
-	}
-	const pixels = c.getImageData(0, 0, w, h),
-		d = pixels.data;
-	for (let y = 0; y < h; y++)
-		for (let x = 0; x < w; x++) {
-			const p = (y * w + x) * 4,
-				f = 0.91 + random() * 0.16 + Math.sin(y * 0.46 + Math.cos(x * 0.05)) * 0.018;
-			d[p] *= f;
-			d[p + 1] *= f;
-			d[p + 2] *= f;
-		}
-	c.putImageData(pixels, 0, 0);
-	const shade = c.createLinearGradient(0, 0, 0, h);
-	if (wall) {
-		shade.addColorStop(0, '#55314411');
-		shade.addColorStop(1, '#221738a5');
-	} else {
-		shade.addColorStop(0, '#32253bad');
-		shade.addColorStop(0.31, '#ffc27770');
-		shade.addColorStop(0.57, '#6447823a');
-		shade.addColorStop(0.8, '#1e1c52af');
-		shade.addColorStop(1, '#101832ee');
-	}
-	c.fillStyle = shade;
-	c.fillRect(0, 0, w, h);
-	const t = new CanvasTexture(canvas);
-	t.wrapS = RepeatWrapping;
-	t.repeat.x = wall ? 4 : 2;
-	t.colorSpace = SRGBColorSpace;
-	t.anisotropy = 4;
-	return t;
+// Noise is advected vertically in local space so each translucent plume can
+// grow from its own source, with no need for video textures or a post pass.
+const vertex = `
+varying vec2 vUv;
+void main() {
+ vUv=uv;
+ gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);
+}`;
+const fragment = `
+varying vec2 vUv;
+uniform vec3 hue;
+uniform float t;
+uniform float energy;
+uniform float seed;
+uniform float vapour;
+float hash(vec2 a) {
+ vec3 p=fract(vec3(a.xyx)*vec3(.1031,.1030,.0973));
+ p += dot(p,p.yzx+33.33);
+ return fract((p.x+p.y)*p.z);
 }
+float field(vec2 p) {
+ vec2 i=floor(p), f=fract(p);
+ f=f*f*(3.-2.*f);
+ return mix(mix(hash(i),hash(i+vec2(1.,0.)),f.x),mix(hash(i+vec2(0.,1.)),hash(i+vec2(1.,1.)),f.x),f.y);
+}
+void main(){
+ vec2 uv=vUv;
+ float y=uv.y;
+ float x=uv.x-.5;
+ vec2 scroll=vec2(seed*32.,-3.5*t);
+ float flow=field(vec2(x*5.,y*3.)+scroll);
+ x+=y*(.33*(flow-.5)+.13*sin(t*3.+seed));
+ float n=.5*field(vec2(x*9.,y*4.)+scroll+flow)+.25*field(vec2(x*19.,y*11.)+1.9*scroll)+.13*field(vec2(x*46.,y*27.)+scroll*2.85);
+ float flame=(n*1.3+.35)*(1.-y)-abs(x)*2.95-.17;
+ float core=smoothstep(.04,.55,flame);
+ float glow=pow(max(0.,1.-length(vec2(x*1.8,y))),3.);
+ float alpha=(smoothstep(-.05,.14,flame)*.84+glow*.58)*smoothstep(0.,.12,y)*smoothstep(0.,.13,.5-abs(uv.x-.5));
+ vec3 col=mix(hue*.65,hue*1.6,core)+vec3(pow(core,3.))*.79;
+ gl_FragColor=vec4(col,alpha*energy*(1.-vapour*.24));
+}`;
+
+function plume() {
+	return new ShaderMaterial({
+		vertexShader: vertex,
+		fragmentShader: fragment,
+		transparent: true,
+		depthWrite: false,
+		blending: AdditiveBlending,
+		uniforms: {
+			t: { value: 0 },
+			seed: { value: 0 },
+			hue: { value: new Color() },
+			energy: { value: 1 },
+			vapour: { value: 0 }
+		}
+	});
+}
+
 export function terrace() {
 	const root = new Group();
-	const floor = stone(false),
-		wall = stone(true);
-	const tile = new Mesh(new PlaneGeometry(24, 8), new MeshBasicMaterial({ map: floor }));
-	tile.rotation.x = -Math.PI / 2;
-	root.add(tile);
-	const rail = new Mesh(new BoxGeometry(24, 0.52, 0.22), new MeshBasicMaterial({ map: wall }));
-	rail.position.set(0, 0.245, -3.72);
-	root.add(rail);
+	const materials = new Set<Material>(),
+		solids = new Set<BufferGeometry>(),
+		maps: Texture[] = [];
+	function place<G extends BufferGeometry, M extends Material>(
+		g: G,
+		m: M,
+		x: number,
+		y: number,
+		z: number
+	) {
+		const mesh = new Mesh(g, m);
+		mesh.position.set(x, y, z);
+		root.add(mesh);
+		materials.add(m);
+		solids.add(g);
+		return mesh;
+	}
+	const texture = new TextureLoader().load('./art/basalt.webp');
+	texture.wrapS = texture.wrapT = RepeatWrapping;
+	texture.repeat.set(5, 2);
+	texture.colorSpace = SRGBColorSpace;
+	texture.anisotropy = 8;
+	maps.push(texture);
+	const slab = new MeshPhongMaterial({
+		map: texture,
+		color: 0xc6c9d2,
+		bumpMap: texture,
+		bumpScale: 0.064,
+		shininess: 28,
+		specular: 0x535461
+	});
+	slab.onBeforeCompile = (shader) => {
+		shader.fragmentShader = shader.fragmentShader.replace(
+			'#include <opaque_fragment>',
+			`
+			float z=vMapUv.y*.5;
+			float lightBand = smoothstep(.15,1.,z);
+			outgoingLight*=mix(vec3(.28,.38,.57), vec3(1.05,1.,1.04),lightBand);
+			outgoingLight+=vec3(.087,.035,.014)*pow(lightBand,3.)*(.53+.45*sin(vMapUv.x*5.9));
+			#include <opaque_fragment>`
+		);
+	};
+	const stage = place(new PlaneGeometry(25, 10), slab, 0, 0, 0.22);
+	stage.rotation.x = -Math.PI / 2;
+	stage.receiveShadow = true;
+	const black = new MeshPhongMaterial({
+		color: 0x49484e,
+		map: texture,
+		bumpMap: texture,
+		bumpScale: 0.04,
+		specular: 0x4f4947,
+		shininess: 9
+	});
+	const bronze = new MeshPhongMaterial({ color: 0x785032, specular: 0xd7934e, shininess: 14 });
+	const sill = new BoxGeometry(25, 0.11, 0.5);
+	for (let i = 0; i < 3; i++)
+		place(sill, i === 1 ? bronze : black, 0, 0.027 + i * 0.061, -4.63 + i * 0.04);
+	const metal = new CylinderGeometry(0.255, 0.104, 0.193, 20);
+	const rim = new CylinderGeometry(0.273, 0.256, 0.037, 24);
+	const base = new CylinderGeometry(0.09, 0.17, 0.53, 8);
+	const plinth = new CylinderGeometry(0.24, 0.3, 0.13, 8);
+	const collar = new CylinderGeometry(0.151, 0.143, 0.047, 16);
+	const bead = new CylinderGeometry(0.022, 0.012, 0.17, 5);
+	const face = new BoxGeometry(1.25, 0.118, 0.028);
+	for (let i = -8; i <= 8; i++) {
+		place(face, black, i * 1.261, 0.064, -4.343);
+	}
+	const board = new PlaneGeometry(1, 1);
+	const poles = [-6.15, -3.44, 3.44, 6.15].map((x, i) => {
+		place(plinth, black, x, 0.255, -4.5);
+		place(plinth, bronze, x, 0.32, -4.5).scale.set(0.76, 0.16, 0.76);
+		place(collar, bronze, x, 0.765, -4.5);
+		place(collar, bronze, x, 0.69, -4.5).scale.set(0.87, 0.52, 0.87);
+		place(rim, bronze, x, 0.99, -4.5).scale.y = 0.52;
+		for (let j = 0; j < 16; j++) {
+			const a = (j * Math.PI) / 8;
+			place(bead, black, x + 0.174 * Math.sin(a), 0.862, -4.5 + 0.174 * Math.cos(a)).rotation.set(
+				0.69,
+				a,
+				0,
+				'YXZ'
+			);
+		}
+		place(base, bronze, x, 0.57, -4.5);
+		place(metal, bronze, x, 0.87, -4.5);
+		place(rim, black, x, 0.963, -4.5);
+		const fire = place(board, plume(), x, 1.38, -4.5);
+		fire.scale.set(0.95, 1.05, 1);
+		fire.material.uniforms.seed.value = i + 1;
+		fire.material.uniforms.hue.value = new Color(1, 0.29, 0.051);
+		return fire;
+	});
+	const streams = Array.from({ length: 8 }, (_, i) => {
+		const mesh = place(board, plume(), 0, 0, 0);
+		mesh.material.uniforms.seed.value = 2.3 + i;
+		return mesh;
+	});
+	const shard = new ConeGeometry(0.15, 1, 5);
+	const ice = new MeshPhongMaterial({
+		color: 0x7fadc9,
+		emissive: 0x193449,
+		shininess: 58,
+		specular: 0xc1e8ff
+	});
+	const ore = new MeshPhongMaterial({
+		color: 0x241e23,
+		emissive: 0x290f07,
+		shininess: 27,
+		specular: 0xec9a41
+	});
+	materials.add(ore);
+	const spikes = Array.from({ length: 17 }, () => place(shard, ice, 0, 0, 0));
+	const zero = new Vector3(0, 0, 0);
+	const sat = (v: number) => Math.max(0, Math.min(1, v));
+	function show(f: FighterState, at: number) {
+		const p = f.progress;
+		const alive = f.action === 'super' || f.action === 'forward' || f.action === 'special';
+		const big = f.action === 'super';
+		const blast =
+			(big && f.id !== 'zahak' && f.id !== 'ibn-sina' && f.id !== 'gordafarid') ||
+			(f.action === 'forward' && ['kaveh', 'anahita', 'div-e-sepid', 'sudabeh'].includes(f.id));
+		const scale = big ? 1 : 0.48;
+		const fire = f.id === 'sudabeh',
+			water = f.id === 'anahita';
+		for (let i = 0; i < 4; i++) {
+			const m = streams[at + i],
+				u = i / 3;
+			const life = sat((p - 0.15 - i * 0.032) * 9) * sat((0.96 - p - i * 0.035) * 3);
+			m.visible = alive && blast && life > 0;
+			if (!m.visible) continue;
+			const h =
+				(water || fire ? 3.7 : f.id === 'kaveh' ? 2.74 : 1.73) *
+				scale *
+				life *
+				(0.84 + 0.27 * Math.sin(12 * p + i * 3));
+			m.scale.set((1.3 + life * 0.58) * scale, h, 1);
+			const x =
+				fire && big
+					? 1.12 + (i < 2 ? -1 : 1) * (1.6 - 1.25 * sat(p * 1.55) + (i % 2) * 0.21)
+					: (0.54 + u * (big ? 2.37 : 1.53)) * sat(p * 3.2);
+			m.position.set(f.x + f.facing * x, h * 0.46, -0.48 + 0.28 * (i % 2));
+			m.rotation.z = -f.facing * (fire || water ? 0.08 : 0.38);
+			const shader = m.material.uniforms;
+			shader.t.value = f.time * 1.36;
+			(shader.hue.value as Color).set(fire ? '#ff5017' : roster[f.id].color);
+			shader.vapour.value = water ? 1 : 0;
+			shader.energy.value = life * (big ? 1.2 : 0.77);
+		}
+	}
+	function draw(match: Match) {
+		const t = match.frame / 60;
+		for (const p of poles) p.material.uniforms.t.value = t;
+		show(match.fighters[0], 0);
+		show(match.fighters[1], 4);
+		const f = match.fighters.find(
+			(f) => f.action === 'super' && ['div-e-sepid', 'rostam', 'kaveh'].includes(f.id)
+		);
+		for (let i = 0; i < spikes.length; i++) {
+			const part = spikes[i];
+			part.visible = !!f;
+			if (!f) continue;
+			const p = f.progress;
+			const a = sat((p - 0.235 - 0.007 * i) * 10) * sat((0.89 + 0.005 * i - p) * 3.6);
+			part.material = f.id === 'div-e-sepid' ? ice : ore;
+			const h = (0.71 + 0.43 * Math.sin(i * 15.43)) * a * (f.id === 'div-e-sepid' ? 1.55 : 1);
+			part.scale.set(a * 1.55, h, a);
+			part.position.set(
+				f.x + f.facing * (0.5 + 0.153 * i),
+				h * 0.32,
+				-0.2 + 0.53 * Math.sin(i * 5.4)
+			);
+			part.rotation.set(
+				0.24 * Math.sin(i),
+				2.47 * i,
+				-f.facing * (0.31 + 0.43 * Math.cos(5 * i)),
+				'ZXY'
+			);
+			if (!a) part.scale.copy(zero);
+		}
+	}
 	return {
 		root,
+		draw,
 		dispose() {
-			for (const m of [tile, rail]) {
-				m.geometry.dispose();
-				m.material.dispose();
-			}
-			floor.dispose();
-			wall.dispose();
+			for (const m of materials) m.dispose();
+			for (const s of solids) s.dispose();
+			for (const t of maps) t.dispose();
 		}
 	};
 }

@@ -1,5 +1,14 @@
 import { describe, expect, it } from 'vitest';
-import { createMatch, FPS, KO_FRAMES, READY_FRAMES, step, type Battle } from './combat';
+import {
+	createMatch,
+	FPS,
+	FIRST_INTRO_FRAMES,
+	KO_FRAMES,
+	READY_FRAMES,
+	SUPER_FREEZE,
+	step,
+	type Battle
+} from './combat';
 import { createCpu } from './cpu';
 import { ids, neutral, type Controls, type FighterId } from './types';
 
@@ -17,7 +26,7 @@ function ticks(m: Battle, count: number, a = none, b = none) {
 }
 function duel(id: FighterId = 'rostam', spacing = 1, opponent: FighterId = 'zahak') {
 	const m = createMatch(id, opponent);
-	ticks(m, READY_FRAMES);
+	ticks(m, FIRST_INTRO_FRAMES);
 	m.fighters[0].x = -spacing / 2;
 	m.fighters[1].x = spacing / 2;
 	return m;
@@ -26,7 +35,7 @@ function duel(id: FighterId = 'rostam', spacing = 1, opponent: FighterId = 'zaha
 describe('Fixed-step rules', () => {
 	it('gates the intro and advances the clock exactly once per live tick', () => {
 		const m = createMatch('rostam', 'zahak');
-		ticks(m, READY_FRAMES, punch, special);
+		ticks(m, FIRST_INTRO_FRAMES, punch, special);
 		expect(m.events.map((e) => e.type)).toEqual(['fight']);
 		expect(m.fighters.map((f) => f.action)).toEqual(['idle', 'idle']);
 		ticks(m, FPS - 1);
@@ -118,7 +127,8 @@ describe('Timing and defense', () => {
 		const m = duel();
 		m.fighters[0].meter = 100;
 		ticks(m, 1, presses({ super: true }), presses({ up: true }));
-		ticks(m, 18);
+		expect(m.freeze).toBe(SUPER_FREEZE);
+		ticks(m, SUPER_FREEZE + 18);
 		expect(m.fighters[1].action).toBe('hit');
 		ticks(m, 28);
 		expect(m.fighters[1].y).toBeLessThan(1.25);
@@ -211,7 +221,7 @@ describe('Timing and defense', () => {
 		expect(m.fighters[0].zone).toBeUndefined();
 		ticks(m, 17, forward);
 		m.fighters[1].meter = 100;
-		ticks(m, 18, none, presses({ super: true }));
+		ticks(m, SUPER_FREEZE + 18, none, presses({ super: true }));
 		expect(m.fighters[0].zone).toBeUndefined();
 	});
 	it('mixes overhead and low attacks for Gordafarid', () => {
@@ -231,7 +241,7 @@ describe('Timing and defense', () => {
 		m.fighters[0].meter = 100;
 		ticks(m, 1, power);
 		expect(m.fighters[0].meter).toBe(0);
-		ticks(m, 65, power);
+		ticks(m, SUPER_FREEZE + 80, power);
 		expect(m.fighters[1].health).toBeGreaterThanOrEqual(75);
 		expect(m.fighters[1].health).toBeLessThanOrEqual(80);
 	});
@@ -254,4 +264,299 @@ describe('CPU and deterministic replay', () => {
 			expect(m).toEqual(replay);
 		}
 	);
+});
+
+describe('Movement, strings and grappling', () => {
+	const grab = presses({ punch: true, kick: true });
+	const west = presses({ left: true });
+	const east = presses({ right: true });
+	const upper = presses({ down: true, punch: true });
+	const roundhouse = presses({ right: true, kick: true });
+
+	it('double taps in either direction and cancels a forward dash into a running cross', () => {
+		const m = duel('rostam', 2.2);
+		ticks(m, 1, east, east);
+		ticks(m, 3);
+		ticks(m, 1, east, east);
+		expect(m.fighters[0]).toMatchObject({ action: 'dash', moving: 1 });
+		expect(m.fighters[1]).toMatchObject({ action: 'dash', moving: -1 });
+		ticks(m, 5);
+		ticks(m, 1, presses({ right: true, punch: true }));
+		expect(m.fighters[0].action).toBe('cross');
+		const slow = duel();
+		ticks(slow, 1, west);
+		ticks(slow, 16);
+		ticks(slow, 1, west);
+		expect(slow.fighters[0].action).toBe('walk');
+	});
+
+	it('links two punches, a kick and a special, then clears the HUD count', () => {
+		const m = duel();
+		ticks(m, 1, punch);
+		ticks(m, 5);
+		ticks(m, 1, punch); // buffered just before impact
+		ticks(m, m.freeze + 1);
+		expect(m.fighters[0].action).toBe('cross');
+		ticks(m, 8);
+		expect(m.fighters[0].combo).toBe(2);
+		ticks(m, 1, kick);
+		ticks(m, m.freeze + 1 + 10);
+		expect(m.fighters[0].combo).toBe(3);
+		ticks(m, 1, special);
+		ticks(m, m.freeze + 1 + 8);
+		const [a, b] = m.fighters;
+		expect(a.combo).toBe(4);
+		expect(a.comboDamage).toBe(100 - b.health);
+		expect(a.comboDamage).toBeLessThan(4 + 5 + 6 + 13);
+		ticks(m, 64);
+		expect(a.combo).toBe(0);
+	});
+
+	it('keeps an input chord distinct from a held punch and a late kick', () => {
+		const m = duel();
+		ticks(m, 7, punch);
+		ticks(m, m.freeze + 1, grab);
+		expect(m.fighters[0].action).toBe('kick');
+		const t = duel();
+		ticks(t, 1, punch);
+		ticks(t, 1, grab);
+		expect(t.fighters[0].action).toBe('throw');
+	});
+
+	it('launches, juggles, lands, and lets the defender roll toward safety', () => {
+		const m = duel();
+		ticks(m, 13, upper);
+		ticks(m, 1, kick);
+		ticks(m, m.freeze + 11);
+		const [a, b] = m.fighters;
+		expect(a.combo).toBe(2);
+		expect(b.airborne).toBe(true);
+		for (let i = 0; i < 65 && b.action !== 'downed'; i++) ticks(m, 1);
+		expect(b.action).toBe('downed');
+		const before = b.x;
+		ticks(m, 17, punch, east);
+		expect(b.action).toBe('rise');
+		expect(b.x).toBeGreaterThan(before);
+		ticks(m, 14, none, guard);
+		expect(b.action).toBe('block');
+	});
+
+	it('beats low guard with a forward kick, bounces once off a near wall and leaves space to recover', () => {
+		const m = duel();
+		const [a, b] = m.fighters;
+		a.x = 2.7;
+		b.x = 3.98;
+		ticks(m, 16, roundhouse, lowGuard);
+		expect(b.health).toBe(91);
+		ticks(m, m.freeze + 1);
+		expect(b.bounced).toBe(true);
+		expect(b.vx).toBeLessThan(0);
+		expect(m.events.map((e) => e.type)).toEqual(['heavy']);
+		ticks(m, 70);
+		expect(b.action).toBe('idle');
+		expect(b.bounced).toBe(false);
+	});
+
+	it('resolves simultaneous throws and late throw breaks without damage', () => {
+		const m = duel();
+		ticks(m, 9, grab, grab);
+		expect(m.fighters.map((f) => f.action)).toEqual(['block', 'block']);
+		expect(m.events[0].type).toBe('parry');
+		const t = duel();
+		ticks(t, 9, grab, guard);
+		expect(t.fighters[1].action).toBe('thrown');
+		ticks(t, t.freeze + 7);
+		ticks(t, 1, none, grab);
+		expect(t.events[0].type).toBe('parry');
+		expect(t.fighters[1].health).toBe(100);
+	});
+
+	it('punishes held guard with a throw and allows a jump to evade one', () => {
+		const m = duel();
+		ticks(m, 30, grab, guard);
+		expect(m.fighters[1].health).toBe(88);
+		expect(m.fighters[1].action).toBe('thrown');
+		const jump = duel();
+		ticks(jump, 30, grab, presses({ up: true }));
+		expect(jump.fighters[1].health).toBe(100);
+	});
+});
+
+describe('New signature moves', () => {
+	it('Kaveh converts counter heat into one double impact', () => {
+		const m = duel('kaveh');
+		ticks(m, 11, special, kick);
+		expect(m.fighters[0].heat).toBe(1);
+		ticks(m, 56);
+		const before = m.fighters[1].health;
+		ticks(m, 50, forward);
+		expect(m.fighters[0].heat).toBe(0);
+		expect(m.fighters[0].combo).toBe(2);
+		expect(m.fighters[1].health).toBe(before - 15);
+	});
+
+	it('Anahita changes sides on a timed slide and pulls grounded opponents inward', () => {
+		const m = duel('anahita');
+		ticks(m, 7, punch);
+		ticks(m, 1, special);
+		ticks(m, m.freeze + 14);
+		expect(m.fighters[0].facing).toBe(-1);
+		expect(m.fighters[0].x).toBeGreaterThan(m.fighters[1].x);
+		const pull = duel('anahita', 2.8);
+		ticks(pull, 40, forward);
+		expect(pull.fighters[1].x - pull.fighters[0].x).toBeLessThan(1.5);
+		const jump = duel('anahita', 2.8);
+		ticks(jump, 40, forward, presses({ up: true }));
+		expect(jump.fighters[1].health).toBe(100);
+	});
+
+	it('the white Div grabs through a held guard and frost weakens one dash', () => {
+		const grab = duel('div-e-sepid');
+		ticks(grab, 32, special, guard);
+		expect(grab.fighters[1].health).toBeLessThanOrEqual(87);
+		const cold = duel('div-e-sepid', 2.3);
+		ticks(cold, 48, forward);
+		const f = cold.fighters[1];
+		expect(f.chill).toBeGreaterThan(0);
+		for (const c of [presses({ left: true }), none, presses({ left: true })])
+			ticks(cold, 1, none, c);
+		expect(f.action).toBe('dash');
+		expect(f.dashSpeed).toBeLessThan(0.06);
+		expect(f.chill).toBe(0);
+	});
+
+	it('Sudabeh switches with a dashing rival and loses the veil counter to a sweep', () => {
+		const m = duel('sudabeh', 2.2);
+		ticks(m, 20, forward);
+		expect(m.fighters[0].zone).toBeDefined();
+		const left = presses({ left: true });
+		ticks(m, 1, none, left);
+		ticks(m, 1);
+		ticks(m, 10, none, left);
+		expect(m.fighters[0].x).toBeGreaterThan(m.fighters[1].x);
+		expect(m.fighters[0].zone).toBeUndefined();
+		const sweep = duel('sudabeh');
+		ticks(sweep, 11, special, presses({ kick: true, down: true }));
+		expect(sweep.fighters[0].health).toBeLessThan(100);
+	});
+
+	it('Anahita’s cinematic freeze retains guard inputs and Four Rivers deals four hits', () => {
+		const m = duel('anahita');
+		m.fighters[0].meter = 100;
+		ticks(m, 1, presses({ super: true }));
+		const clock = m.clock;
+		ticks(m, SUPER_FREEZE);
+		expect(m.clock).toBe(clock);
+		ticks(m, 46);
+		expect(m.fighters[0]).toMatchObject({ combo: 4, comboDamage: 24, meter: 0 });
+		const blocked = duel('anahita');
+		blocked.fighters[0].meter = 100;
+		ticks(blocked, 1, presses({ super: true }));
+		ticks(blocked, SUPER_FREEZE + 50, none, guard);
+		expect(blocked.fighters[1].health).toBeGreaterThan(90);
+	});
+});
+
+describe('Fight scenarios', () => {
+	it('a descending kick punishes a low guard but a standing guard holds', () => {
+		for (const stance of [lowGuard, guard]) {
+			const m = duel();
+			ticks(m, 1, presses({ up: true }), stance);
+			ticks(m, 17, none, stance);
+			ticks(m, 12, kick, stance);
+			expect(m.fighters[1].health).toBe(stance === lowGuard ? 93 : 100);
+		}
+	});
+	it('a blocked jab never unlocks the follow-up cross', () => {
+		const m = duel();
+		ticks(m, 8, none, guard);
+		ticks(m, 1, punch, guard);
+		ticks(m, 6, none, guard);
+		expect(m.fighters[0].timing).toBe(0);
+		ticks(m, 1, punch, guard);
+		ticks(m, m.freeze + 2, none, guard);
+		expect(m.fighters[0].action).toBe('punch');
+		expect(m.fighters[0].combo).toBe(0);
+	});
+	it('resolves a clean hit before a grab on the same frame in either direction', () => {
+		for (const side of [0, 1]) {
+			const m = duel();
+			const grab = presses({ punch: true, kick: true });
+			const actors: [Controls, Controls] = side ? [none, grab] : [grab, none];
+			ticks(m, 2, ...actors);
+			actors[1 - side] = punch;
+			ticks(m, 7, ...actors);
+			expect(m.fighters[side].health).toBe(96);
+			expect(m.fighters[1 - side].health).toBe(100);
+		}
+	});
+	it('keeps both knockbacks symmetric when a timed slide trades against a kick', () => {
+		for (const side of [0, 1]) {
+			const m = duel('anahita', 1, 'anahita');
+			const [a, b] = m.fighters;
+			m.fighters[side].confirm = 5;
+			ticks(m, 3, side === 0 ? special : none, side === 1 ? special : none);
+			ticks(m, 11, side === 0 ? none : kick, side === 1 ? none : kick);
+			expect(a.action).toBe('hit');
+			expect(b.action).toBe('hit');
+			expect(a.x).toBeLessThan(b.x);
+			expect(a.vx).toBeLessThan(0);
+			expect(b.vx).toBeGreaterThan(0);
+		}
+	});
+
+	it('simulates every matchup with legal positions, prompt values and health', () => {
+		const actions = new Set<string>();
+		for (const [i, a] of ids.entries())
+			for (const [j, b] of ids.entries()) {
+				if (i === j) continue;
+				const m = createMatch(a, b);
+				const p1 = createCpu('normal', i * 81 + j),
+					p2 = createCpu('hard', j * 213 + i);
+				while (m.phase !== 'ko' && m.frame < 6000) {
+					step(m, [p1(m, 0), p2(m, 1)]);
+					for (const f of m.fighters) {
+						actions.add(f.action);
+						if (!(
+							Math.abs(f.x) <= 4.001 &&
+							f.y >= 0 &&
+							f.y <= 1.25 &&
+							f.health >= 0 &&
+							f.health <= 100 &&
+							f.timing >= 0 &&
+							f.timing <= 1 &&
+							f.meter >= 0 &&
+							f.meter <= 100 &&
+							f.progress >= 0 &&
+							f.progress <= 1
+						)) {
+							throw new Error(
+								'Invalid fighter state on tick ' +
+									m.frame +
+									' of ' +
+									a +
+									' vs ' +
+									b +
+									': ' +
+									JSON.stringify(f)
+							);
+						}
+					}
+				}
+				expect(m.phase).toBe('ko');
+			}
+		for (const action of [
+			'throw',
+			'thrown',
+			'dash',
+			'cross',
+			'uppercut',
+			'roundhouse',
+			'downed',
+			'rise',
+			'super'
+		]) {
+			expect(actions.has(action), action).toBe(true);
+		}
+	});
 });

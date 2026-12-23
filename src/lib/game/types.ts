@@ -1,13 +1,30 @@
-export const ids = ['rostam', 'zahak', 'gordafarid', 'ibn-sina'] as const;
+export const ids = [
+	'rostam',
+	'zahak',
+	'gordafarid',
+	'ibn-sina',
+	'kaveh',
+	'anahita',
+	'div-e-sepid',
+	'sudabeh'
+] as const;
 export type FighterId = (typeof ids)[number];
 export type Difficulty = 'easy' | 'normal' | 'hard';
 export type Action =
 	| 'idle'
 	| 'walk'
+	| 'dash'
 	| 'jump'
 	| 'crouch'
 	| 'block'
 	| 'punch'
+	| 'cross'
+	| 'uppercut'
+	| 'roundhouse'
+	| 'throw'
+	| 'thrown'
+	| 'downed'
+	| 'rise'
 	| 'kick'
 	| 'special'
 	| 'forward'
@@ -38,6 +55,10 @@ export type Pose = {
 	moving: number;
 	airborne: boolean;
 	crouching: boolean;
+	perfect?: boolean;
+	knocked?: boolean;
+	heat?: number;
+	chill?: number;
 };
 export interface FighterState extends Pose {
 	id: FighterId;
@@ -47,6 +68,10 @@ export interface FighterState extends Pose {
 	meter: number;
 	wins: number;
 	timing: number;
+	combo: number;
+	comboDamage: number;
+	heat: number;
+	chill: number;
 	zone?: { x: number; radius: number; life: number };
 }
 export type Side = 0 | 1;

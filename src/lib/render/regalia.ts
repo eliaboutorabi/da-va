@@ -67,6 +67,34 @@ export function cape(color: string, length: number, width: number) {
 	return b;
 }
 
+// Bake the distance from each fold to the pinned edge. Animate a travelling
+// ripple along both faces and the embroidery without rebuilding any geometry.
+export function fabric(mesh: Mesh, length: number) {
+	const pos = mesh.geometry.attributes.position;
+	const back = new Float32Array(pos.count);
+	const arc = new Float32Array(pos.count);
+	const offsets = new Uint8Array(pos.count);
+	const frames = new Float32Array(65);
+	for (let i = 0; i < pos.count; i++) {
+		back[i] = pos.getZ(i);
+		arc[i] = pos.getY(i);
+		offsets[i] = Math.round(Math.min(1, Math.max(0, -arc[i] / length)) * 64);
+	}
+	return (t: number, force: number) => {
+		for (let k = 0; k < frames.length; k++) {
+			const v = k / 64;
+			frames[k] =
+				v * force * length * 0.086 * (Math.sin(6 * t - 7 * v) + 0.44 * Math.sin(11 * t - 12 * v));
+		}
+		for (let i = 0; i < pos.count; i++) {
+			const displacement = frames[offsets[i]];
+			pos.setZ(i, back[i] + displacement);
+			pos.setY(i, arc[i] - 0.38 * displacement);
+		}
+		pos.needsUpdate = true;
+	};
+}
+
 export function turban() {
 	const b = new Sculpt();
 	b.sweep(
@@ -263,19 +291,35 @@ export function serpent(attach: (shape: Sculpt) => Mesh, side: number) {
 		attack: number,
 		low: number,
 		lift: number,
-		fall: number
+		fall: number,
+		salute: number,
+		rear: number
 	) {
 		const near = side === -1;
-		const extend = near ? 0 : attack;
+		const extend = (near ? 0 : attack) + lift * (near ? 0.98 : 0.85);
 		const idle = (near ? 1 : 0.55) * Math.sin(t * 3 + side);
 		const depth = near ? 10 : -13;
-		const dx = (near ? -46 : 36) + idle * 4 + 125 * extend + side * 14 * lift + low * 53;
-		const dy = (near ? 51 : 47) + idle * 6 - 64 * extend - 84 * low + 19 * lift;
+		const dx =
+			(near ? -46 : 36) +
+			idle * 4 +
+			141 * extend +
+			(near ? 199 : 120) * lift +
+			low * 53 -
+			13 * rear +
+			side * 14 * salute;
+		const dy =
+			(near ? 51 : 47) +
+			idle * 6 -
+			64 * extend -
+			84 * low +
+			(near ? 5 : -15) * lift +
+			15 * salute +
+			11 * rear;
 		const bow = near ? -86 : 34;
-		const cx1 = bow * (1 - extend) + 37 * extend;
+		const cx1 = bow * (1 - extend) + (near ? -68 : 37) * extend;
 		const cx2 = dx - 26;
-		const cy1 = -2 + 2 * idle;
-		const cy2 = dy + 22 - 55 * low + 28 * extend;
+		const cy1 = -2 + 2 * idle + (near ? 146 : 59) * lift;
+		const cy2 = dy + 22 - 55 * low + 28 * extend + (near ? 13 : -63) * lift;
 		const p = start;
 		for (let i = 0; i <= length; i++) {
 			const f = i / length,

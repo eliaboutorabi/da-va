@@ -10,6 +10,7 @@
 		Gamepad2,
 		Users,
 		Cpu,
+		Target,
 		Swords,
 		Pause,
 		X,
@@ -20,7 +21,13 @@
 		BookOpen
 	} from '@lucide/svelte';
 	import { GameAudio } from '../lib/audio';
-	import { createMatch, step, type Battle } from '../lib/game/combat';
+	import {
+		createMatch,
+		step,
+		FIRST_INTRO_FRAMES,
+		READY_FRAMES,
+		type Battle
+	} from '../lib/game/combat';
 	import { createCpu } from '../lib/game/cpu';
 	import { FightClock } from '../lib/game/clock';
 	import { Input, bindings, type Command } from '../lib/game/input';
@@ -34,7 +41,17 @@
 	import { roster } from '../lib/game/roster';
 	import type { createArena } from '../lib/render/arena';
 	const sides = [0, 1] as const;
-	const order = [ids[0], ids[2], ids[3], ids[1]];
+	const order = [ids[0], ids[2], ids[3], ids[1], ...ids.slice(4)];
+	const portrait = (id: FighterId) => './art/' + id + (ids.indexOf(id) < 4 ? '-ii' : '') + '.webp';
+	const lessons = [
+		['Dash', 'Tap either direction twice. Roll on landing with a direction.'],
+		['Double strike', 'Punch twice. Add a kick, then tap Special during the ring.'],
+		['Launcher', 'Down + Punch. Catch them in the air with a kick or cross.'],
+		['Cross', 'Toward + Punch. Close the gap to extend your attack.'],
+		['Overhead', 'Toward + Kick beats a low guard. Stand and guard to stop it.'],
+		['Sweep', 'Down + Kick. Crouch and guard against low attacks.'],
+		['Throw', 'Punch + Kick at close range. Use the same input to escape.']
+	];
 	const levels: Difficulty[] = ['easy', 'normal', 'hard'];
 	const help = [
 		['Move', 'A D', '← →', 'Stick / D-pad'],
@@ -62,6 +79,7 @@
 	const input = new Input();
 	let picks = $state<[FighterId, FighterId]>(['rostam', 'zahak']);
 	let active = $state<Side>(0);
+	let training = $state(false);
 	let local = $state(false),
 		level = $state(1),
 		muted = $state(false),
@@ -69,11 +87,18 @@
 	let pads = $state([false, false]);
 	let screen = $state<'menu' | 'loading' | 'game' | 'paused' | 'over' | 'error'>('menu');
 	let guide = $state(false),
-		moves = $state(false),
+		moves = $state(0),
 		index = $state(0);
 	let menu = $derived(screen === 'menu');
-	let playerTags = $derived(['P1', local ? 'P2' : 'CPU']);
+	let playerTags = $derived(['P1', local ? 'P2' : training ? 'Spar' : 'CPU']);
 	let game = $state.raw<Battle>(createMatch('rostam', 'zahak'));
+	let introducing = $derived(
+		game.phase === 'ready' && game.round === 1 && game.phaseFrame < FIRST_INTRO_FRAMES * 0.82
+	);
+	let entrant = $derived(game.phaseFrame < FIRST_INTRO_FRAMES * 0.41 ? 0 : 1);
+	let superSide = $derived(
+		game.fighters.findIndex((f) => f.action === 'super' && f.progress < 0.3)
+	);
 	let arena: ReturnType<typeof createArena> | undefined;
 	let canvas: HTMLCanvasElement, fx: HTMLCanvasElement, bg: HTMLDivElement;
 	let dialog: HTMLDialogElement;
@@ -110,7 +135,8 @@
 		const options = order.filter((id) => id !== picks[1 - s]);
 		choose(options[(options.indexOf(picks[s]) + d + options.length) % options.length], s);
 	}
-	function mode(v: boolean) {
+	function mode(v: boolean, practice = false) {
+		training = practice;
 		local = v;
 		active = 0;
 		audio.play('select');
@@ -118,6 +144,11 @@
 	function difficulty(d: number) {
 		level = (level + d + levels.length) % levels.length;
 		audio.play('select');
+	}
+	function skip() {
+		if (game.phase !== 'ready' || screen !== 'game') return;
+		game.phaseFrame = (game.round === 1 ? FIRST_INTRO_FRAMES : READY_FRAMES) - 1;
+		input.reset();
 	}
 	function resume() {
 		notice = '';
@@ -149,6 +180,7 @@
 		audio.unlock();
 		audio.play('confirm');
 		game = createMatch(...picks);
+		if (training) game.fighters[0].meter = 100;
 		cpu = createCpu(levels[level], Math.random() * 2 ** 32);
 		cue = ['', ''];
 		cueTime = [0, 0];
@@ -168,7 +200,7 @@
 		}
 	}
 	function controls() {
-		moves = false;
+		moves = 0;
 		guide = true;
 		audio.play('select');
 		dialog.showModal();
@@ -187,7 +219,7 @@
 	function command(cmd: Command, side?: Side) {
 		if (guide) {
 			if (['back', 'guide', 'accept', 'menu'].includes(cmd)) close();
-			else if (['left', 'right'].includes(cmd)) moves = !moves;
+			else if (['left', 'right'].includes(cmd)) moves = (moves + 1) % 3;
 			return;
 		}
 		if (menu) {
@@ -197,12 +229,13 @@
 					cmd === 'right' ? 1 : -1
 				);
 			if (cmd === 'other' || cmd === 'up' || cmd === 'down') active = active === 1 ? 0 : 1;
-			if (cmd === 'mode') mode(!local);
-			if (cmd === 'level' && !local) difficulty(1);
+			if (cmd === 'mode') mode(!local && !training, local);
+			if (cmd === 'level' && !local && !training) difficulty(1);
 			if (cmd === 'menu' || cmd === 'accept') void start();
 			if (cmd === 'guide') controls();
 		} else if (screen === 'game') {
 			if (cmd === 'menu') pause();
+			else if (cmd === 'accept') skip();
 		} else if (screen !== 'loading') {
 			if (cmd === 'back' || cmd === 'menu') {
 				if (screen === 'paused') resume();
@@ -249,7 +282,7 @@
 			return;
 		}
 		if (guide && (e.code === 'ArrowRight' || e.code === 'ArrowLeft')) {
-			moves = !moves;
+			moves = (moves + 1) % 3;
 			return;
 		}
 		if (menu && !guide) {
@@ -271,7 +304,16 @@
 		input.pointer(e.pointerId, k);
 	}
 	function update() {
-		step(game, [input.take(0), local ? input.take(1) : cpu(game, 1)]);
+		if (training) {
+			// The second control set remains live so a partner can rehearse defense.
+			game.clock = 60 * 60;
+			for (const f of game.fighters) {
+				if (!game.fighters[1 - f.side].combo && f.action === 'idle') f.health = 100;
+				if (f.action !== 'super') f.meter = 100;
+			}
+		}
+		step(game, [input.take(0), local || training ? input.take(1) : cpu(game, 1)]);
+		audio.motion(game);
 		for (const e of game.events) {
 			const id = game.fighters[e.side].id;
 			audio.play(e.type, Math.max(-0.7, Math.min(0.7, e.x * 0.2)), id);
@@ -293,7 +335,7 @@
 		function frame(now: number) {
 			raf = requestAnimationFrame(frame);
 			const next = input.poll(command, (s) => {
-				if (s === 0 || local) pause('Controller disconnected');
+				if (s === 0 || local || training) pause('Controller disconnected');
 			});
 			if (next[0] !== pads[0] || next[1] !== pads[1]) pads = next;
 			if (screen !== 'game') return;
@@ -340,12 +382,12 @@
 />
 <main class={{ playing: !menu }}>
 	{#if menu}
-		<div class="scene" style="background-image:url('./art/damavand.webp')"></div>
+		<div class="scene" style="background-image:url('./art/ember-pass.webp')"></div>
 		<div class="sky"></div>
 		{#each sides as s (s)}
 			{const id = $derived(picks[s])}
 			<div class="portrait side{s}" data-id={id}>
-				{#key id}<img src={'./art/' + id + '.webp'} alt="" fetchpriority="high" />{/key}
+				{#key id}<img src={portrait(id)} alt="" fetchpriority="high" />{/key}
 			</div>
 		{/each}
 		<div class="shade"></div>
@@ -376,11 +418,22 @@
 			</div>
 		</header>
 		<div class="modes">
-			<button class={{ chosen: !local }} aria-pressed={!local} onclick={() => mode(false)}>
+			<button
+				class={{ chosen: !local && !training }}
+				aria-pressed={!local && !training}
+				onclick={() => mode(false)}
+			>
 				<Cpu />Vs CPU
 			</button>
 			<button class={{ chosen: local }} aria-pressed={local} onclick={() => mode(true)}>
 				<Users />Local VS
+			</button>
+			<button
+				class={{ chosen: training }}
+				aria-pressed={training}
+				onclick={() => mode(false, true)}
+			>
+				<Target /> Training
 			</button>
 		</div>
 		<div class="versus" aria-hidden="true"><span>VS</span></div>
@@ -388,7 +441,7 @@
 			{const fighter = $derived(roster[picks[s]])}
 			<section class={['fighter', 'side' + s, { active: active === s }]}>
 				<button class="tag" aria-pressed={active === s} onclick={() => (active = s)}>
-					{s === 0 ? 'Player 1' : local ? 'Player 2' : 'CPU'}
+					{s === 0 ? 'Player 1' : local ? 'Player 2' : training ? 'Spar' : 'CPU'}
 				</button>
 				<div class="name">
 					<button
@@ -423,7 +476,7 @@
 						}
 					}}
 				>
-					<span><img src={'./art/' + id + '.webp'} alt="" /></span>
+					<span><img src={'./art/thumb/' + id + '.webp'} alt="" /></span>
 					{#if s >= 0}<b>{playerTags[s]}</b>{/if}
 				</button>
 			{/each}
@@ -431,7 +484,9 @@
 		<footer>
 			<button class="guide" onclick={controls}><Gamepad2 /> Controls</button>
 			<button class="gold fight" onclick={() => void start()}><Swords />Fight</button>
-			{#if !local}
+			{#if training}<div class="training-status">
+					<small>Training</small> Unlimited super
+				</div>{:else if !local}
 				<div class="difficulty">
 					<small>Difficulty</small>
 					<div>
@@ -456,10 +511,10 @@
 		</footer>
 		{#if notice}<div class="notice">{notice}</div>{/if}
 	{:else}
-		<div class="arena">
+		<div class={['arena', { introducing, chargedScene: superSide !== -1 }]}>
 			<div
 				class="scene"
-				style="background-image:url('./art/damavand.webp')"
+				style="background-image:url('./art/ember-pass.webp')"
 				{@attach (node: HTMLDivElement) => {
 					bg = node;
 				}}
@@ -476,6 +531,22 @@
 				}}
 				aria-hidden="true"
 			></canvas>
+			{#if introducing}
+				{const id = $derived(picks[entrant])}
+				{#key id}
+					<div class={['entry', 'entry' + entrant]}>
+						<small>{roster[id].title}</small>
+						<strong>{roster[id].name}</strong>
+					</div>
+				{/key}
+				<button class="skip" onclick={skip}>Skip intro <kbd>{pads[0] ? 'A' : 'Enter'}</kbd></button>
+			{/if}
+			{#if superSide !== -1}
+				{const casting = $derived(picks[superSide])}
+				<div class="unleash" style:--tint={roster[casting].color}>
+					{roster[casting].moves[2][0]}
+				</div>
+			{/if}
 			<div class="hud">
 				{#each sides as s (s)}
 					{const f = $derived({ ...game.fighters[s] })}
@@ -487,34 +558,47 @@
 							</div>
 						</div>
 						<div class="health" aria-label={roster[f.id].name + ' health ' + f.health}>
+							<i style:width={f.health + '%'}></i>
 							<div style:width={f.health + '%'}></div>
 						</div>
+						{#if f.combo >= 2}
+							{#key f.combo}<div class="chain">
+									<strong>{f.combo}</strong> hits <span>{f.comboDamage} damage</span>
+								</div>{/key}
+						{/if}
 						{#if cue[s]}<div class="cue">{cue[s]}</div>{/if}
 					</div>
 					<div class={['power', 'side' + s, { charged: f.meter === 100 }]}>
-						{#if f.timing > 0 && (local || s === 0)}<div class="prompt">
+						{#if f.timing > 0 && (local || training || s === 0)}<div class="prompt">
 								<b style={'--timer:' + f.timing * 360 + 'deg'}>{pads[s] ? 'Y' : s ? 'L' : 'H'}</b> Special!
 							</div>{/if}
 						<div class="bar"><div style:width={f.meter + '%'}></div></div>
-						<small>Super {f.meter === 100 ? 'Ready' : ''}</small>
+						<small>
+							{f.meter === 100 ? (pads[s] ? 'RB' : s ? 'O' : 'T') + ' · Super' : 'Super'}
+							{#if f.heat}
+								· Heat ×{f.heat}{/if}{#if f.chill > 0}
+								· Frost{/if}
+						</small>
 					</div>
 				{/each}
-				<div class="timer">{game.seconds}</div>
+				<div class="timer">{training ? '∞' : game.seconds}</div>
 				<button class="pause" onclick={() => pause()} aria-label="Pause">
 					<Pause size={18} fill="currentColor" />
 				</button>
 			</div>
-			{#if game.phase === 'ready' || game.phase === 'ko' || (game.phase === 'fight' && game.phaseFrame < 32)}
-				{#key game.phase}<div class="shout">
+			{#if !introducing && (game.phase === 'ready' || game.phase === 'ko' || (game.phase === 'fight' && game.phaseFrame < 23))}
+				{#key game.phase}<div class={['shout', { finish: game.phase === 'ko' }]}>
 						{game.phase === 'ko'
 							? game.winner === null
 								? 'Draw'
 								: game.seconds === 0
-									? 'Time!'
+									? 'Time'
 									: 'K.O.'
 							: game.phase === 'ready'
-								? 'Round ' + game.round
-								: 'Fight!'}
+								? training
+									? 'Training'
+									: 'Round ' + game.round
+								: 'Fight'}
 					</div>{/key}
 			{/if}
 		</div>
@@ -569,13 +653,18 @@
 >
 	<button class="close" aria-label="Close" onclick={close}><X /></button>
 	<nav>
-		<button class={{ chosen: !moves }} onclick={() => (moves = false)}>
+		<button class={{ chosen: !moves }} onclick={() => (moves = 0)}>
 			<Gamepad2 />Controls
-		</button><button class={{ chosen: moves }} onclick={() => (moves = true)}>
+		</button><button class={{ chosen: moves === 1 }} onclick={() => (moves = 1)}>
 			<BookOpen />Moves
 		</button>
+		<button class={{ chosen: moves === 2 }} onclick={() => (moves = 2)}><Swords /> Tech</button>
 	</nav>
-	{#if moves}
+	{#if moves === 2}
+		{#each lessons as lesson (lesson[0])}<div class="move">
+				<strong>{lesson[0]}</strong><span>{lesson[1]}</span>
+			</div>{/each}
+	{:else if moves === 1}
 		{#each picks as id (id)}
 			<h3>{roster[id].name}</h3>
 			{#each roster[id].moves as move, i (move)}

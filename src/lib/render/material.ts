@@ -27,7 +27,7 @@ function grainMap() {
 
 export function fighterMaterial() {
 	const grain = grainMap();
-	const material = new MeshPhongMaterial({ vertexColors: true, specular: 0x261f22, shininess: 18 });
+	const material = new MeshPhongMaterial({ vertexColors: true, specular: 0x1d191b, shininess: 18 });
 	material.addEventListener('dispose', () => grain.dispose());
 	material.onBeforeCompile = (shader) => {
 		shader.uniforms.grain = { value: grain };
@@ -50,17 +50,17 @@ export function fighterMaterial() {
 				vec2 uv = localPoint.xy + localPoint.z * vec2(.53,.72);
 				vec4 fine = texture2D(grain,uv*.014) - .5;
 				vec4 marks = texture2D(grain,(localPoint.zy+localPoint.x*vec2(-.56,.25))*.0023) - .5;
-				float wear = fine.r*.56 + marks.g*.23;
+				float wear = fine.r*.54 + marks.g*.36 + marks.a*.16;
 				diffuseColor.rgb *= 1.+wear;
-				normal = normalize(normal + (fine.gba+marks.rba*.48) * (.087+.052*metal));
+				normal = normalize(normal + (fine.gba+marks.rba*.48) * (.075+.073*metal));
 			`
 				)
 				.replace(
 					'#include <lights_phong_fragment>',
 					`
 				#include <lights_phong_fragment>
-				material.specularColor = mix(specular,vec3(.61,.40,.22),metal);
-				material.specularShininess = mix(shininess,34.,metal);
+				material.specularColor = mix(specular,vec3(.51,.36,.25),metal);
+				material.specularShininess = mix(shininess,48.,metal);
 			`
 				)
 				.replace(
@@ -69,8 +69,14 @@ export function fighterMaterial() {
 				float facing = clamp(dot(normal, normalize(vViewPosition)),0.,1.);
 				float edge = pow(1.-facing,3.);
 				float key = smoothstep(-.35,.49,normal.y+.21*normal.x);
-				outgoingLight *= mix(vec3(.47,.47,.70), vec3(1.15,1.12,1.05),key);
-				outgoingLight += edge*mix(vec3(.075,.085,.15),vec3(1.14,.60,.27),key);
+				outgoingLight *= mix(vec3(.45,.49,.66), vec3(1.14,1.12,1.09),key);
+				outgoingLight += edge*mix(vec3(.022,.034,.063),vec3(.53,.29,.135),key);
+                float value = dot(outgoingLight, vec3(.2126,.7152,.0722));
+                outgoingLight = mix(vec3(value),outgoingLight,.87);
+                // Soften hot highlights and preserve detail in bright fur.
+                vec3 lit=max(outgoingLight-.36,0.);
+                outgoingLight=min(outgoingLight,vec3(.36))+lit/(1.+lit*1.24);
+                outgoingLight=pow(outgoingLight,vec3(1.055,1.042,1.019));
 				#include <opaque_fragment>
 			`
 				);

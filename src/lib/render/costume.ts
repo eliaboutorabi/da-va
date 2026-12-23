@@ -2,6 +2,38 @@ const ruby = '#b50929',
 	lapis = '#104cc9',
 	emerald = '#09d2bd';
 export const palettes = {
+	kaveh: {
+		skin: '#a65230',
+		base: '#532826',
+		trim: '#b43427',
+		pants: '#362634',
+		gem: '#ffbe51',
+		build: 1.09
+	},
+	'div-e-sepid': {
+		skin: '#414468',
+		base: '#e1d4bf',
+		trim: '#813644',
+		pants: '#473e58',
+		gem: '#66d9ff',
+		build: 1.24
+	},
+	anahita: {
+		skin: '#d7895d',
+		base: '#c8dee1',
+		trim: '#0d7793',
+		pants: '#e7e2dc',
+		gem: '#35c5dc',
+		build: 0.89
+	},
+	sudabeh: {
+		skin: '#d7895d',
+		base: '#164b37',
+		trim: '#b01d25',
+		pants: '#2c1027',
+		gem: '#248f63',
+		build: 0.89
+	},
 	rostam: {
 		skin: '#bd6741',
 		base: '#864423',

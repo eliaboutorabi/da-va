@@ -1,373 +1,408 @@
 import { roster } from '../game/roster';
-import type { FighterState, GameEvent, Match } from '../game/types';
-
+import type { FighterState, FighterId, GameEvent, Match } from '../game/types';
+import { ease, unit, type Shot } from './direction';
 type Paint = CanvasRenderingContext2D;
-const tau = Math.PI * 2;
-const ivory = '#fffde0';
-const gold = '#ffbe36';
-const mint = '#7affdf';
-const violet = '#cf65ff';
-const limit = (x: number) => Math.max(0, Math.min(1, x));
-function smooth(n: number) {
-	const t = limit(n);
-	return t * t * (3 - 2 * t);
+const tau = Math.PI * 2,
+	white = '#fffce7',
+	gold = '#ff952b';
+function noise(i: number) {
+	const v = Math.sin(732.31 * i + 327) * 9412.99;
+	return v - Math.floor(v);
 }
-function light(c: Paint, x: number, y: number, r: number, tint: string) {
-	const g = c.createRadialGradient(x, y, 0, x, y, r);
-	g.addColorStop(0, tint + 'f0');
-	g.addColorStop(0.36, tint + '78');
+const samples = Array.from({ length: 192 }, (_, i) => [
+	noise(i),
+	noise(i + 192),
+	noise(i + 384),
+	noise(i + 576)
+]);
+
+function bloom(c: Paint, x: number, y: number, w: number, h: number, tint: string, alpha: number) {
+	if (w <= 0 || h <= 0 || alpha <= 0) return;
+	c.save();
+	c.translate(x, y);
+	c.scale(w, h);
+	const g = c.createRadialGradient(0, 0, 0, 0, 0, 1);
+	g.addColorStop(0, tint);
+	g.addColorStop(0.21, tint + 'a6');
+	g.addColorStop(0.56, tint + '42');
 	g.addColorStop(1, tint + '00');
 	c.fillStyle = g;
-	c.fillRect(x - r, y - r, r * 2, r * 2);
-}
-function rim(
-	c: Paint,
-	x: number,
-	y: number,
-	rx: number,
-	ry: number,
-	tint: string,
-	width: number,
-	angle = 0
-) {
-	c.beginPath();
-	c.ellipse(x, y, rx, ry, angle, 0, tau);
-	c.strokeStyle = tint;
-	c.lineWidth = width;
-	c.stroke();
-}
-
-function glint(c: Paint, x: number, y: number, r: number, tint: string) {
-	c.beginPath();
-	c.moveTo(x - r, y);
-	c.quadraticCurveTo(x, y + 0.025 * r, x, y + r * 1.35);
-	c.quadraticCurveTo(x, y + 0.025 * r, x + r, y);
-	c.quadraticCurveTo(x, y - 0.025 * r, x, y - r * 1.35);
-	c.quadraticCurveTo(x, y - 0.025 * r, x - r, y);
-	c.fillStyle = tint;
-	c.fill();
-}
-
-// A tapered crescent in fighter-local coordinates, with a split tip and a fine
-// second filament. Positive bend curves upwards. All effect sizes are in metres.
-function stroke(
-	c: Paint,
-	x: number,
-	y: number,
-	angle: number,
-	len: number,
-	bend: number,
-	width: number,
-	tint: string
-) {
-	if (len <= 0) return;
-	c.save();
-	c.translate(x, y);
-	c.rotate(angle);
-	const g = c.createLinearGradient(0, 0, len, 0);
-	g.addColorStop(0, tint + '00');
-	g.addColorStop(0.39, tint + 'af');
-	g.addColorStop(0.8, tint);
-	g.addColorStop(1, ivory);
-	c.fillStyle = g;
-	c.beginPath();
-	c.moveTo(0, 0);
-	c.quadraticCurveTo(len * 0.56, bend + width, len, 0);
-	c.quadraticCurveTo(len * 0.76, bend * 0.47 - width * 0.65, len * 0.54, bend * 0.5 - width * 0.35);
-	c.lineTo(len * 0.67, bend * 0.44 - width * 0.1);
-	c.quadraticCurveTo(len * 0.34, bend * 0.48 - width * 0.6, 0, 0);
-	c.fill();
-	c.strokeStyle = ivory + 'c9';
-	c.lineWidth = 0.011;
-	c.beginPath();
-	c.moveTo(len * 0.36, bend * 0.46);
-	c.quadraticCurveTo(len * 0.72, bend * 0.6, len, 0);
-	c.stroke();
-	c.strokeStyle = g;
-	c.lineWidth = 0.018;
-	c.beginPath();
-	c.moveTo(-0.08, 0.04);
-	c.quadraticCurveTo(len * 0.56, bend + width * 1.7, len * 0.94, 0.05 + bend * 0.1);
-	c.stroke();
-	// Ragged flecks beside the brush leave a readable direction at small sizes.
-	const flecks = Math.floor(len * 7);
-	c.beginPath();
-	for (let i = 1; i <= flecks; i++) {
-		const u = i / (flecks + 1);
-		const v = i % 2 ? -1 : 1;
-		const x = u * len,
-			y = 2 * u * (1 - u) * bend + v * width * (0.55 + ((i * 13) % 7) / 4);
-		c.moveTo(x, y);
-		c.lineTo(x + 0.035, y + 0.012);
-		c.lineTo(x + 0.1, y + (2 * bend * (1 - 2 * u) * 0.1) / len);
-	}
-	c.fill();
+	c.globalAlpha *= unit(alpha);
+	c.fillRect(-1, -1, 2, 2);
 	c.restore();
 }
-
-function astrolabe(c: Paint, x: number, y: number, r: number, t: number, tint: string) {
-	c.save();
-	c.translate(x, y);
-	c.rotate(0.19);
-	c.scale(0.44, 1);
-	light(c, 0, 0, r * 1.3, tint);
-	c.rotate(t * 2);
-	rim(c, 0, 0, r, r, tint, 0.036);
-	rim(c, 0, 0, r * 0.95, r * 0.95, ivory, 0.011);
-	rim(c, 0, 0, r * 0.69, r * 0.69, tint, 0.023);
-	for (let i = 0; i < 4; i++) {
-		rim(c, 0, 0, r, r * 0.32, ivory, 0.012, (i * Math.PI) / 4);
-	}
-	for (let i = 0; i < 16; i++) {
-		c.rotate(Math.PI / 8);
-		glint(c, 0, r, i % 2 ? 0.036 : 0.092, ivory);
-	}
-	c.restore();
+function flare(c: Paint, x: number, y: number, r: number, tint: string) {
+	bloom(c, x, y, r * 1.55, r * 0.91, tint, 0.62);
+	bloom(c, x, y, r * 2.65, r * 0.084, tint, 0.92);
+	bloom(c, x, y, r * 0.51, r * 0.34, white, 0.94);
 }
-
-function trap(c: Paint, x: number, radius: number, life: number, snake: boolean) {
-	c.save();
-	c.translate(x, 0);
-	const tint = snake ? '#acf62b' : violet;
-	c.globalAlpha = limit(life * 5);
-	c.save();
-	c.scale(1, 0.145);
-	light(c, 0, 0, radius * 1.35, tint);
-	rim(c, 0, 0, radius, radius, tint, 0.06);
-	rim(c, 0, 0, radius * 0.92, radius * 0.92, ivory, 0.024);
-	c.rotate(life * 8);
-	for (let i = 0; i < 3; i++) {
-		c.rotate(tau / 3);
-		stroke(c, -radius * 0.78, radius * 0.32, -0.58, radius * 1.5, radius, 0.16, tint);
+function atmosphere(c: Paint, m: Match, shot: Shot, reduced: boolean) {
+	const w = c.canvas.width,
+		h = c.canvas.height,
+		t = m.frame / 60;
+	const strength = reduced ? 0.22 : 1,
+		rush = strength * shot.power;
+	const vig = c.createRadialGradient(
+		w * 0.5,
+		h * 0.48,
+		Math.min(w, h) * 0.24,
+		w * 0.5,
+		h * 0.48,
+		Math.hypot(w, h) * 0.53
+	);
+	vig.addColorStop(0, '#08051200');
+	vig.addColorStop(0.63, '#1007102b');
+	vig.addColorStop(1, '#080611b5');
+	c.fillStyle = vig;
+	c.fillRect(0, 0, w, h);
+	if (rush) {
+		c.globalAlpha = 0.67 * rush;
+		const fall = c.createRadialGradient(
+			w * 0.5,
+			h * 0.5,
+			h * 0.32,
+			w * 0.5,
+			h * 0.5,
+			Math.max(w, h) * 0.69
+		);
+		fall.addColorStop(0, '#00000900');
+		fall.addColorStop(1, shot.color);
+		c.fillStyle = fall;
+		c.fillRect(0, 0, w, h);
 	}
-	c.restore();
-	for (let i = 0; i < 12; i++) {
-		const p = ((1 - life + i * 0.383) * 3) % 1;
-		const px = radius * 0.76 * Math.cos(i * 2.4 + life * 4);
-		const y = p * (snake ? 0.35 : 0.73);
-		c.globalAlpha = limit(life * 5) * Math.sin(p * Math.PI);
-		if (snake) glint(c, px, y, 0.04, tint);
-		else {
-			light(c, px, y, 0.26, violet);
-			glint(c, px, y, 0.03, ivory);
+	c.globalCompositeOperation = 'lighter';
+	c.globalAlpha = strength;
+	if (shot.burst) bloom(c, w * 0.5, h * 0.6, w * 0.8, h * 0.7, shot.color, 0.145 * shot.burst);
+	for (let i = 0; i < (rush ? 112 : 44); i++) {
+		const [a, b, d, g] = samples[i];
+		const p = (a + t * (0.064 + 0.11 * g)) % 1;
+		const x = w * ((b + p * 0.43 + 0.017 * Math.cos(t * 2 + d * 9)) % 1),
+			y = h * (0.93 - p * 0.85);
+		const r = h * (0.0008 + d * d * 0.0018);
+		c.globalAlpha = strength * (0.64 + 0.28 * Math.sin(g * 32 + t * 5)) * Math.sin(p * Math.PI);
+		c.fillStyle = rush ? shot.color : g > 0.5 ? '#ffa84d' : '#f9d291';
+		c.fillRect(x, y, r, r * (0.7 + g));
+		if (i % 5 === 0) bloom(c, x, y, r * 5, r * 5, rush ? shot.color : gold, 0.48);
+	}
+	if (rush) {
+		c.translate(w / 2, h * 0.52);
+		c.strokeStyle = shot.color;
+		for (let i = 0; i < 134; i++) {
+			const [a, b, d, r] = samples[i];
+			const p = (d + t * 1.67) % 1,
+				x = w * Math.cos(tau * b),
+				y = h * Math.sin(tau * b),
+				start = 0.58 - 0.38 * p;
+			c.globalAlpha = rush * 0.35 * Math.sin(p * Math.PI);
+			c.lineWidth = (0.00039 + 0.001 * r) * h;
+			c.beginPath();
+			c.moveTo(x * start, y * start);
+			c.lineTo(x * (start + 0.26 * a), y * (start + 0.26 * a));
+			c.stroke();
 		}
 	}
+}
+
+// Derive velocities analytically so sparks shorten at the apex and turn back towards the floor.
+function spray(
+	c: Paint,
+	x: number,
+	y: number,
+	tint: string,
+	p: number,
+	n: number,
+	dx: number,
+	dy: number,
+	r: number,
+	gravity: number
+) {
+	if (p <= 0 || p >= 1) return;
+	c.save();
+	const t = p * (1.62 - 0.62 * p),
+		fade = unit((1 - p) * 2),
+		alpha = c.globalAlpha;
+	for (let i = 0; i < n; i++) {
+		const [a, b, d, g] = samples[i];
+		const vx = dx + Math.cos(a * tau) * b * r,
+			vy = dy + Math.sin(a * tau) * b * r;
+		const u = x + t * vx,
+			v = y + t * vy - gravity * p * p;
+		if (v < -0.12) continue;
+		const len = (0.012 + 0.09 * g * g) * fade;
+		c.globalAlpha = alpha * fade * (0.38 + 0.62 * d);
+		c.strokeStyle = d > 0.74 ? white : tint;
+		c.beginPath();
+		c.moveTo(u, v);
+		c.lineTo(u - len * vx, v - len * (vy - 2 * gravity * p));
+		c.lineWidth = 0.003 + 0.013 * d * d;
+		c.stroke();
+		if (i % 7 === 0) bloom(c, u, v, 0.053, 0.053, tint, 0.57);
+	}
 	c.restore();
 }
 
-function superMove(c: Paint, f: FighterState, tint: string, p: number, t: number) {
-	// The windup contracts into a point. The wave opens on the active frame
-	// and stays aligned with the pose when a hit freezes the simulation.
-	const release = smooth((p - 0.18) / 0.2);
-	const core = 1 - smooth(p / 0.35);
-	const tail = smooth((p - 0.4) / 0.48);
-	const a = limit(p * 7) * limit((1 - p) * 3);
-	c.globalAlpha = a;
-	if (core > 0) {
-		light(c, 0.18, 1, 0.6 * core, tint);
-		rim(c, 0.18, 1, 0.77 * core, 0.77 * core, tint, 0.023);
-		glint(c, 0.18, 1, 0.55 * core, ivory);
+function arc(
+	c: Paint,
+	tint: string,
+	x: number,
+	y: number,
+	ex: number,
+	ey: number,
+	bend: number,
+	width: number,
+	t: number,
+	twist = 0
+) {
+	const length = Math.hypot(ex - x, ey - y);
+	if (length < 0.015) return;
+	c.save();
+	c.translate(x, y);
+	c.rotate(Math.atan2(ey - y, ex - x));
+	const g = c.createLinearGradient(0, 0, length, 0);
+	g.addColorStop(0, tint + '00');
+	g.addColorStop(0.26, tint);
+	g.addColorStop(0.83, white);
+	g.addColorStop(1, tint + '6e');
+	const alpha = c.globalAlpha;
+	for (let i = 0; i < 12; i++) {
+		const [a, b, d] = samples[i];
+		c.strokeStyle = i < 4 ? tint : g;
+		c.lineWidth = width * (i < 4 ? 0.95 - i * 0.21 : 0.022 + b * 0.041);
+		c.globalAlpha = alpha * (i < 4 ? 0.094 : a * 0.67 + 0.18);
+		c.beginPath();
+		for (let j = 0; j <= 30; j++) {
+			const u = j / 30,
+				envelope = u * (1 - u) * 4;
+			const offset =
+				twist * Math.sin(t * 7 + u * tau * 1.21) +
+				width *
+					((d - 0.5) * 1.48 +
+						Math.sin(a * 8 + u * 16 - t * 17) * 0.14 +
+						Math.cos(b * 9 + u * 39 + t * 15) * 0.057);
+			c.lineTo(length * u, envelope * (bend + offset));
+		}
+		c.stroke();
+	}
+	c.restore();
+}
+
+function ripple(
+	c: Paint,
+	tint: string,
+	x: number,
+	y: number,
+	r: number,
+	tilt: number,
+	turn: number
+) {
+	if (!r) return;
+	c.save();
+	c.translate(x, y);
+	c.rotate(turn);
+	c.scale(1, tilt);
+	const g = c.createRadialGradient(0, 0, 0, 0, 0, r);
+	g.addColorStop(0, tint + '00');
+	g.addColorStop(0.69, tint + '08');
+	g.addColorStop(0.915, tint + '36');
+	g.addColorStop(0.967, tint + 'da');
+	g.addColorStop(0.975, white);
+	g.addColorStop(0.995, tint + '58');
+	g.addColorStop(1, tint + '00');
+	c.fillStyle = g;
+	c.fillRect(-r, -r, 2 * r, 2 * r);
+	c.restore();
+}
+
+function trap(c: Paint, x: number, r: number, life: number, id: FighterId) {
+	const tint = id === 'ibn-sina' ? '#ac61ff' : roster[id].color;
+	c.save();
+	c.translate(x, 0);
+	c.globalAlpha = unit(life * 6);
+	bloom(c, 0, 0.01, r * 1.25, 0.14, tint, 0.75);
+	ripple(c, tint, 0, 0.02, r, 0.16, 0);
+	for (let i = 0; i < 22; i++) {
+		const [a, b, d] = samples[i],
+			p = (d + 1 - life) % 1;
+		const y = p * (id === 'zahak' ? 0.48 : 1.01);
+		const u = Math.sin(life * 5 + a * 6) * r * (0.53 + 0.45 * b);
+		bloom(c, u, y, 0.22, 0.26, tint, 0.22 * (1 - p));
+		bloom(c, u, y, 0.018, 0.041, white, 1 - p);
+	}
+	c.restore();
+}
+
+function ultimate(c: Paint, f: FighterState, shot: Shot, tint: string) {
+	const { progress: p, id, time: t } = f;
+	const build = unit(shot.charging),
+		release = ease((p - 0.18) / 0.22);
+	c.globalAlpha = unit((0.95 - p) * 2.68);
+	const x = 0.41,
+		y = 1.23;
+	if (p < 0.34) {
+		const q = 1 - p / 0.34;
+		c.save();
+		c.globalAlpha = build * q;
+		for (let i = 0; i < 3; i++) {
+			const r = 0.35 + 0.66 * (((1 - build) * 0.92 + i * 0.33 + 0.1) % 1),
+				angle = (i - 1) * 2.09 + build;
+			arc(c, tint, x + r * Math.cos(angle), y + r * Math.sin(angle), x, y, 0.26, 0.099, build);
+		}
+		flare(c, x, y, 0.34 * build, tint);
+		spray(c, x, y, tint, 0.83 - 0.7 * build, 78, 0, 0, 1.36, 0);
+		c.restore();
 	}
 	if (!release) return;
-	switch (f.id) {
-		case 'rostam': {
-			stroke(c, 0.35, 0.07, 0, 3.35 * release, -0.15, 0.19, gold);
-			// Seven cut amber stones, one for each trial.
+	const tail = ease((p - 0.4) / 0.53);
+	const front = release * (3.35 + 0.55 * tail);
+	const age = unit((p - 0.23) * 1.51);
+	switch (id) {
+		case 'rostam':
+		case 'kaveh': {
+			const forge = id === 'kaveh';
+			if (forge) arc(c, '#ff7134', -0.44, 2.42, 0.91, 0.08, 0.73, 0.24, t);
+			ripple(c, tint, 0.49, 0.045, front * 0.92, 0.089, 0);
 			for (let i = 0; i < 7; i++) {
-				const u = limit((p - 0.235 - i * 0.019) * 10) * (1 - smooth((p - 0.5 - i * 0.026) / 0.25));
-				if (!u) continue;
-				const h = (0.68 - 0.36 * Math.cos(i * 2.85)) * u;
-				c.save();
-				c.translate(0.46 + i * 0.43, 0);
-				c.transform(1, 0, 0.31, 1, 0, 0);
-				light(c, 0, 0.13, 0.4, gold);
-				const amber = c.createLinearGradient(0, 0, 0, h);
-				amber.addColorStop(0, '#8c3606');
-				amber.addColorStop(0.63, '#ff9200');
-				amber.addColorStop(1, ivory);
-				c.fillStyle = amber;
-				c.strokeStyle = gold;
-				c.lineWidth = 0.023;
-				c.beginPath();
-				c.moveTo(-0.14, 0);
-				c.lineTo(-0.13, h * 0.72);
-				c.lineTo(0, h);
-				c.lineTo(0.13, h * 0.7);
-				c.lineTo(0.16, 0);
-				c.closePath();
-				c.fill();
-				c.stroke();
-				c.fillStyle = '#85310499';
-				c.beginPath();
-				c.moveTo(-0.14, 0);
-				c.lineTo(-0.13, h * 0.72);
-				c.lineTo(0, h);
-				c.lineTo(-0.04, h * 0.62);
-				c.closePath();
-				c.fill();
-				c.fillStyle = '#fff2ad99';
-				c.beginPath();
-				c.moveTo(0, h);
-				c.lineTo(0.13, h * 0.7);
-				c.lineTo(0.16, 0);
-				c.lineTo(0.055, h * 0.63);
-				c.closePath();
-				c.fill();
-				glint(c, 0, h * 0.57, 0.087, ivory);
-				for (let j = 0; j < 4; j++) {
-					const v = (i * 0.87 + j * 0.25 + p * 2) % 1;
-					glint(c, 0.22 * Math.cos(i + j), h * 0.52 + v * 0.43, (1 - v) * 0.068, gold);
-				}
-				c.restore();
+				const q = unit((p - 0.206 - 0.016 * i) * 2.03),
+					u = 0.55 + 0.428 * i;
+				const h = (forge ? 1.39 : 0.88) * (1.28 + Math.cos(8 * i) * 0.53);
+				spray(c, u, 0.02, i % 3 ? tint : white, q, 27, 0.38, h, 0.85, 1.55);
+				bloom(c, u, 0.12, 0.44, 0.63, tint, 0.5 * Math.sin(q * Math.PI));
 			}
+			arc(c, tint, 0.22, 0.18, front, 0.1, -0.03, 0.154, t);
+			flare(c, front, 0.135, 0.51 * (1 - tail), tint);
 			break;
 		}
 		case 'zahak': {
-			const x = release * (2.27 + tail * 0.85);
-			const y = 2.12 - 0.94 * release + tail * 0.31;
-			const r = 0.32 * release * (1 - 0.86 * tail);
-			light(c, x, y, 0.84, tint);
-			c.fillStyle = '#140f20';
-			c.beginPath();
-			c.arc(x, y, r, 0, tau);
-			c.fill();
-			rim(c, x, y, r, r, tint, 0.045);
-			rim(c, x, y, r * 1.1, r * 1.1, ivory, 0.012);
-			c.save();
-			c.translate(x, y);
-			c.rotate(2 * t);
-			for (let i = 0; i < 18; i++) {
-				c.rotate(tau / 18);
-				glint(c, r * 1.2, 0, r * (0.13 + 0.095 * Math.sin(t * 7 + i * 2)), i % 3 ? tint : ivory);
-			}
-			c.restore();
-			for (let i = 0; i < 2; i++) {
-				stroke(
-					c,
-					0.1,
-					1.86,
-					-0.2 - i * 0.13 + tail * 0.11,
-					release * 3.2,
-					(i === 0 ? 0.98 : -0.87) * (1 - tail),
-					0.145,
-					tint
-				);
+			for (const s of [-1, 1]) {
+				const u = front * (1 + s * 0.056),
+					v = 1.14 + 0.31 * Math.sin(t * 12 + s * 2);
+				arc(c, tint, -0.34, 2.15, u, v, s * 0.38, 0.151, t, 0.31 * s);
+				spray(c, u, v, tint, age, 50, 0.83, 0.31, 0.88, 0.76);
+				flare(c, u, v, 0.32, tint);
 			}
 			break;
 		}
-		case 'gordafarid': {
-			for (let i = 0; i < 6; i++) {
-				stroke(
-					c,
-					0.35,
-					0.27,
-					1.45 - i * 0.145 + 0.3 * tail,
-					release * (2 - i * 0.105),
-					0.58 - i * 0.22,
-					0.123,
-					i % 2 ? tint : gold
-				);
-			}
-			light(c, 0.9, 1.73, 0.36, gold);
-			glint(c, 0.9, 1.73, 0.2, ivory);
-			break;
-		}
-		case 'ibn-sina': {
-			const r = release * (3.04 + 0.66 * tail);
-			c.save();
-			c.translate(0, 1.06);
-			c.scale(1, 0.4);
-			c.globalAlpha = a * 0.7;
-			light(c, 0, 0, r * 0.72, tint);
-			c.globalAlpha = a;
-			rim(c, 0, 0, r, r, tint, 0.053);
-			rim(c, 0, 0, r * 0.98, r * 0.98, ivory, 0.014);
+		case 'gordafarid':
 			for (let i = 0; i < 4; i++) {
-				rim(c, 0, 0, r, r * 0.47, gold, 0.025, t * 0.5 + (i * tau) / 8);
+				const u = 0.83 - i * 0.37;
+				arc(
+					c,
+					i % 2 ? tint : gold,
+					-0.61,
+					-f.y + 0.06,
+					u,
+					2.21 * release,
+					-0.74 + 0.13 * i,
+					0.16,
+					t
+				);
 			}
-			c.restore();
-			for (let i = 0; i < 12; i++) {
-				const theta = t * 0.5 + (i * tau) / 12;
-				glint(c, Math.cos(theta) * r, 1.06 + Math.sin(theta) * r * 0.4, i % 2 ? 0.12 : 0.05, ivory);
+			spray(c, 0.78, 0.21, gold, age, 120, 0.18, 1.6, 1.25, 0.62);
+			break;
+		case 'ibn-sina':
+			for (let i = 0; i < 4; i++)
+				ripple(
+					c,
+					i % 2 ? tint : gold,
+					0,
+					1,
+					front * (1 - 0.067 * i),
+					0.28 + i * 0.08,
+					(i - 2) * 0.186 + t * 0.11
+				);
+			spray(c, 0.36, 1, tint, age, 98, 1, 0, 2.71, 0);
+			break;
+		case 'anahita':
+			for (let i = 0; i < 4; i++) {
+				const u = 0.4 + i * 0.86,
+					q = unit((p - 0.18 - i * 0.044) * 2.3);
+				if (q === 0) continue;
+				const h = Math.sin(q * 3.14) * 2.18;
+				arc(c, tint, u - 0.64, 0.09, u + 0.36, h, -0.71, 0.236, t);
+				spray(c, u, 0.21, '#a5edff', q, 48, 0.34, 2.22, 1.19, 1.91);
+				ripple(c, tint, u, 0.045, q * 1.4, 0.107, 0);
 			}
 			break;
-		}
+		case 'div-e-sepid':
+			arc(c, tint, 0.12, 2.51, 1.92, 2.36 - 2.22 * release, 0.41, 0.29, t);
+			bloom(c, 1.72, 0.13, 1.92, 1.37, tint, 0.47 * release);
+			spray(c, 1.68, 0.14, tint, age, 177, 0.32, 1.38, 1.98, 1.69);
+			break;
+		case 'sudabeh':
+			for (const s of [-1, 1]) {
+				const u = 1.12 + s * (1.65 - 1.1 * ease(p * 1.75));
+				arc(c, tint, u, 0.12, u - 0.52 * s, release * 3.04, s * 0.44, 0.2, t, 0.22 * s);
+				spray(c, u, 0.23, s < 0 ? tint : gold, age, 104, -0.25 * s, 2.66, 1.52, 1.39);
+				flare(c, u, 0.17, 0.54, gold);
+			}
 	}
 }
 
-function attack(c: Paint, f: FighterState) {
-	const { action, progress: p, id, time: t } = f;
-	const tint = roster[id].color;
-	const extend = smooth((p - 0.12) / 0.24);
-	const fade = limit((0.72 - p) * 4);
-	const weight = extend * fade;
-	if (action === 'super') {
-		superMove(c, f, tint, p, t);
-		return;
-	}
-	if (action === 'special' && (id === 'rostam' || id === 'ibn-sina')) {
-		c.globalAlpha = (0.6 + 0.4 * extend) * limit((0.77 - p) * 5);
-		if (id === 'ibn-sina') astrolabe(c, 0.83, 1.29, 0.72, t, mint);
-		else {
-			light(c, 0.58, 1.34, 0.43, gold);
-			stroke(c, 0.29, 0.69, 1.48, 1.16, -0.53, 0.12, gold);
-			glint(c, 0.59, 1.4, 0.15, ivory);
+function attack(c: Paint, f: FighterState, shot: Shot) {
+	const { action, id, progress: p, time: t } = f,
+		tint = roster[id].color;
+	if (action === 'super') return ultimate(c, f, shot, tint);
+	if (f.chill > 0) bloom(c, 0, 0.15, 0.59, 0.41, '#87d6ff', 0.44);
+	const reach = ease((p - 0.115) / 0.26),
+		life = reach * unit((0.78 - p) * 4);
+	if (!life) return;
+	c.globalAlpha = life;
+	const forward = action === 'forward';
+	if (forward || action === 'special') {
+		const u = forward ? 2.46 * reach : 0.77;
+		if (!forward && ['rostam', 'ibn-sina', 'kaveh', 'sudabeh'].includes(id)) {
+			for (let i = 0; i < 3; i++) arc(c, tint, 0.48, 0.51, 0.4, 1.89, -0.41, 0.128, t + i);
+			spray(c, 0.8, 1.13, tint, p, 48, 0, 0.16, 0.86, 0.25);
+		} else if (id === 'div-e-sepid') {
+			spray(c, 0.29, 1.61, tint, p, 130, forward ? 2.52 : 0.95, -0.32, 1.08, 0.52);
+			if (forward)
+				for (let i = 0; i < 6; i++)
+					bloom(
+						c,
+						0.29 + (u * i) / 6,
+						1.58 - 0.06 * i,
+						0.26 + 0.09 * i,
+						0.17 + 0.11 * i,
+						tint,
+						0.19
+					);
+		} else if (id === 'anahita') {
+			arc(c, tint, -0.56, 0.12, u, 0.12, 0.19, 0.17, t, 0.14);
+			spray(c, 0, 0.02, tint, p, 60, forward ? 2.86 : 1.37, 0.63, 0.74, 0.83);
+		} else if (id === 'zahak' && !forward) {
+			arc(c, tint, -0.35, 1.92, reach * 2.6, 1.34, 0.34, 0.079, t);
+			spray(c, 2.53 * reach, 1.25, tint, p, 31, 0.31, 0.23, 0.53, 0.46);
+		} else if (id === 'kaveh' || (id === 'gordafarid' && !forward)) {
+			arc(c, tint, -0.24, 0.12, 1.06, 1.84, -0.55, 0.18, t);
+			spray(c, 0.63, 0.3, tint, p, 48, 0.64, 1.25, 0.81, 0.41);
+		} else if (id === 'rostam') {
+			for (let i = 0; i < 4; i++)
+				arc(c, gold, -1.3, 0.47 + i * 0.24, 0.95, 1.09, 0.5 - i * 0.24, 0.065, t);
+		} else if (id === 'gordafarid') {
+			arc(c, tint, -0.41, 0.28, 1.46, 0.24, -0.28, 0.115, t);
+		} else {
+			arc(c, id === 'ibn-sina' ? '#ae64ff' : tint, 0.28, 1.26, u, 0.12, 0.49, 0.098, t);
 		}
 		return;
 	}
-	if (!weight) return;
-	c.globalAlpha = weight;
-	if (action === 'punch') {
-		stroke(c, 0.23, f.crouching ? 0.97 : 1.33, 0.1, 0.78 * extend, 0.105, 0.066, tint);
-	} else if (
-		action === 'kick' ||
-		(id === 'gordafarid' && (action === 'forward' || action === 'special'))
-	) {
-		const low = f.crouching || action === 'forward';
-		const flying = action === 'special';
-		if (low) stroke(c, -0.42, 0.25, -0.023, 1.64 * extend, -0.37, 0.12, tint);
-		else
-			stroke(
-				c,
-				flying ? -0.25 : 0.16,
-				flying ? 0.8 : 0.39,
-				flying ? 0.22 : 0.66,
-				(flying ? 1.58 : 1.26) * extend,
-				-0.48,
-				0.14,
-				tint
-			);
-		if (flying) stroke(c, -0.53, 0.74, 0.26, 1.8 * extend, -0.57, 0.067, gold);
-	} else if (action === 'special' && id === 'zahak') {
-		stroke(c, 0.43, 1.68, -0.21, 2.04 * extend, 0.2, 0.06, tint);
-		stroke(c, 0.66, 1.26, -0.05, 1.84 * extend, -0.21, 0.044, tint);
-		light(c, 2.21 * extend, 1.2, 0.21, tint);
-	} else if (action === 'forward' && id === 'rostam') {
-		for (let i = 0; i < 4; i++) {
-			stroke(
-				c,
-				-1.13,
-				1.44 - i * 0.28,
-				0.08 * i - 0.12,
-				2.08 * extend,
-				0.68 - i * 0.29,
-				0.104,
-				gold
-			);
-		}
-		light(c, 0.84, 1.07, 0.27, gold);
-	} else if (action === 'forward' && id === 'ibn-sina') {
-		const q = smooth((p - 0.18) / 0.205);
-		const x = 0.68 + 1.58 * q;
-		const y = 1.26 * (1 - q) + Math.sin(q * Math.PI) * 0.43;
-		light(c, x, y, 0.3, violet);
-		glint(c, x, y, 0.095, ivory);
-		stroke(c, 0.68, 1.26, -0.67, 2 * q, 0.77, 0.052, violet);
-	} else if (action === 'forward' && id === 'zahak') {
-		stroke(c, 0.2, 0.4, -0.18, 1.5 * extend, -0.31, 0.085, tint);
-	}
+	// Keep ordinary moves readable even when a long juggle fills the screen.
+	c.globalAlpha = life * (f.perfect ? 0.61 : 0.24);
+	if (action === 'kick' || action === 'roundhouse') {
+		const h = f.crouching ? 0.28 : 1.3;
+		arc(
+			c,
+			white,
+			-0.2,
+			action === 'roundhouse' ? 1.93 : 0.35,
+			1.3 * reach,
+			h,
+			action === 'roundhouse' ? 0.46 : -0.31,
+			0.071,
+			t
+		);
+	} else if (action === 'uppercut') arc(c, white, 0.42, 0.62, 0.84, 1.81, -0.23, 0.102, t);
+	else if (action === 'cross') arc(c, tint, 0.17, 1.21, 1.21, 1.44, 0.18, 0.07, t);
 }
-
 type Burst = {
 	start: number;
 	duration: number;
@@ -376,53 +411,23 @@ type Burst = {
 	tint: string;
 	size: number;
 	dust: boolean;
+	dir: number;
 };
-
 function burst(c: Paint, b: Burst, p: number) {
-	const fade = 1 - p;
-	const size = b.size;
+	const r = b.size,
+		fade = 1 - p;
 	c.save();
 	c.translate(b.x, b.y);
-	c.scale(size, size);
-	const travel = 1 - fade * fade;
+	c.scale(r * b.dir, r);
 	if (b.dust) {
-		c.globalAlpha = 0.62 * fade;
-		rim(c, 0, 0.025, 0.24 + travel * 0.52, 0.05, b.tint, 0.026);
-		for (let i = 0; i < 7; i++)
-			light(c, (i - 3) * travel * 0.19, travel * (0.11 + 0.105 * Math.sin(i * 4.4)), 0.17, b.tint);
-		c.restore();
-		return;
-	}
-	c.globalAlpha = fade;
-	if (p < 0.53) {
-		const k = 1 - p / 0.53;
-		c.globalAlpha = k;
-		light(c, 0, 0, 0.52, b.tint);
-		rim(c, 0, 0, 0.1 + 0.48 * travel, 0.1 + 0.48 * travel, ivory, 0.024 * k);
-		c.save();
-		c.rotate(0.36 + b.start);
-		glint(c, 0, 0, 0.36 * k, ivory);
-		c.restore();
-	}
-	// A deterministic fan of hand-tapered shards. No per-particle allocations,
-	// random stream, timers or state updates during a draw.
-	for (let i = 0; i < 22; i++) {
-		const angle = i * 2.4 + b.start;
-		const r = travel * (0.46 + (0.54 * ((i * 31 + b.start) % 23)) / 23);
-		const len = fade * (0.12 + (0.33 * ((i * 47) % 29)) / 29);
-		const dx = Math.cos(angle),
-			dy = Math.sin(angle);
-		const x = dx * r,
-			y = dy * r - p * p * 0.32;
-		const w = i % 3 ? 0.014 : 0.034;
-		c.globalAlpha = fade;
-		c.fillStyle = i % 3 ? b.tint : ivory;
-		c.beginPath();
-		c.moveTo(x - dy * w, y + dx * w);
-		c.lineTo(x + dx * len, y + dy * len);
-		c.lineTo(x + dy * w, y - dx * w);
-		c.lineTo(x - dx * 0.12 * len, y - dy * 0.12 * len);
-		c.fill();
+		for (let i = 0; i < 10; i++) {
+			const [a, d, g] = samples[i];
+			bloom(c, (a - 0.5) * 1.39 * p, d * 0.26 * p, 0.24, 0.22 * g + 0.05, '#bf9162', 0.21 * fade);
+		}
+	} else {
+		flare(c, 0, 0, fade ** 3 * 0.73, b.tint);
+		spray(c, 0, 0, b.tint, 0.1 + p * 0.9, 69, 0.31, 0.18, 1.31, 0.44);
+		spray(c, 0, 0, white, 0.05 + p * 0.95, 21, 0.58, 0.07, 0.69, 0.22);
 	}
 	c.restore();
 }
@@ -454,7 +459,8 @@ export class Effects {
 		const center = e.type === 'perfect' || ko;
 		this.bursts.push({
 			start: m.frame,
-			duration: heavy ? 23 : 14,
+			duration: heavy ? 24 : 15,
+			dir: f.facing,
 			x: center ? f.x : e.x,
 			y: dust ? 0 : center ? 0.72 : e.y,
 			tint: dust ? '#ffca81' : defense ? '#92eaff' : roster[f.id].color,
@@ -462,18 +468,29 @@ export class Effects {
 			dust
 		});
 	}
-	draw(m: Match, originX: number, groundY: number, scale: number): void {
+	draw(
+		m: Match,
+		originX: number,
+		groundY: number,
+		scale: number,
+		shot: Shot,
+		reduced: boolean
+	): void {
 		this.reset(m);
 		const c = this.ctx;
 		c.clearRect(0, 0, c.canvas.width, c.canvas.height);
 		c.save();
+		atmosphere(c, m, shot, reduced);
+		c.restore();
+		c.save();
+		c.globalCompositeOperation = 'lighter';
 		c.setTransform(scale, 0, 0, -scale, originX, groundY);
 		for (const f of m.fighters) {
-			if (f.zone) trap(c, f.zone.x, f.zone.radius, f.zone.life, f.id === 'zahak');
+			if (f.zone) trap(c, f.zone.x, f.zone.radius, f.zone.life, f.id);
 			c.save();
 			c.translate(f.x, f.y);
 			c.scale(f.facing, 1);
-			attack(c, f);
+			attack(c, f, shot);
 			c.restore();
 		}
 		for (let i = this.bursts.length - 1; i >= 0; i--) {

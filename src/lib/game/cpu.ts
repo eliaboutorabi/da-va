@@ -1,12 +1,27 @@
-import { neutral, type Controls, type Difficulty, type Match, type Side } from './types';
+import { basics, moves, sweep } from './moves';
+import {
+	neutral,
+	type Controls,
+	type Difficulty,
+	type FighterState,
+	type Match,
+	type Side
+} from './types';
 
-// Even the fastest CPU has a reaction delay. Decisions see the same poses,
-// positions and timing prompts as a human, never an opponent's button state.
+// Decisions are based on visible poses, spacing and the same timing prompts
+// the player sees. Each level commits to its choices for a different duration.
 const levels = {
-	easy: { reaction: 17, caution: 0.21, confirm: 0.14, pause: 26 },
-	normal: { reaction: 10, caution: 0.54, confirm: 0.42, pause: 14 },
-	hard: { reaction: 6, caution: 0.77, confirm: 0.76, pause: 8 }
+	easy: { reaction: 17, caution: 0.21, confirm: 0.14, pause: 24 },
+	normal: { reaction: 10, caution: 0.51, confirm: 0.46, pause: 14 },
+	hard: { reaction: 6, caution: 0.74, confirm: 0.77, pause: 8 }
 };
+
+function readAttack(f: FighterState) {
+	const move = f.action;
+	if (move === 'special' || move === 'forward' || move === 'super') return moves[f.id][move];
+	if (move === 'kick' && f.crouching) return sweep;
+	if (move in basics) return basics[move as keyof typeof basics];
+}
 
 export function createCpu(difficulty: Difficulty, seed = 1951) {
 	const level = levels[difficulty];
@@ -23,6 +38,8 @@ export function createCpu(difficulty: Difficulty, seed = 1951) {
 	let confirming = false;
 	let lastThreat = '';
 	let repeats = 0;
+	let doubleTap = 0;
+	let wasGrabbed = false;
 	const wait = (frame: number, ticks: number, c: Controls) => {
 		until = frame + ticks;
 		held = c;
@@ -31,11 +48,9 @@ export function createCpu(difficulty: Difficulty, seed = 1951) {
 	return (match: Match, side: Side): Controls => {
 		const now = match.frame;
 		if (match.phase !== 'fight') {
-			react = followUp = 0;
-			lastAction = '';
-			lastThreat = '';
-			repeats = 0;
-			confirming = false;
+			react = followUp = doubleTap = repeats = 0;
+			lastAction = lastThreat = '';
+			wasGrabbed = confirming = false;
 			return wait(now, level.reaction * 2, neutral());
 		}
 		const me = match.fighters[side];
@@ -43,75 +58,100 @@ export function createCpu(difficulty: Difficulty, seed = 1951) {
 		const distance = Math.abs(me.x - foe.x);
 		const forward = me.facing === 1 ? 'right' : 'left';
 		const back = me.facing === 1 ? 'left' : 'right';
-		const reactive = me.id === 'rostam' || me.id === 'ibn-sina';
-
+		const reactive = moves[me.id].special.counter;
+		const attack = readAttack(foe);
+		const c = neutral();
 		if (foe.action !== lastAction || foe.progress < lastProgress) {
 			lastAction = foe.action;
-			if (['punch', 'kick', 'special', 'forward', 'super'].includes(foe.action)) {
+			if (attack) {
 				repeats = foe.action === lastThreat ? repeats + 1 : 0;
 				lastThreat = foe.action;
 			}
-			// A patient CPU waits to parry a recognizable long windup.
-			const delay = foe.action === 'forward' && foe.id !== 'gordafarid' ? 10 : level.reaction;
-			react = now + Math.max(delay, level.reaction) + Math.floor(random() * 4);
+			const delay = Math.max(level.reaction, (attack?.startup ?? 0) - 6);
+			react = now + delay + Math.floor(random() * 4);
 		}
 		lastProgress = foe.progress;
 		if (me.timing > 0 && !confirming) {
 			confirming = true;
 			followUp = random() < level.confirm ? now + level.reaction : 0;
-		} else if (!me.timing) {
+			// Release the first strike before buffering the next button.
+			return wait(now, level.reaction, c);
+		}
+		if (!me.timing) {
 			confirming = false;
 			followUp = 0;
 		}
-
 		if (followUp && now >= followUp) {
 			followUp = 0;
-			const c = neutral();
-			c.special = true;
-			c[forward] = distance > 1.8 && me.id !== 'zahak';
+			const choice = random();
+			if (me.meter === 100 && choice < 0.3) c.super = true;
+			else if (me.action === 'punch' && choice < 0.73) {
+				c.punch = true;
+				c.down = random() < 0.42;
+			} else if ((me.action === 'cross' || me.action === 'uppercut') && choice < 0.72) {
+				c.kick = true;
+				c[forward] = me.action === 'cross' && random() < 0.4;
+			} else {
+				c.special = true;
+				c[forward] =
+					me.heat > 0 ||
+					(me.id === 'div-e-sepid' && (distance > 1.8 || foe.airborne)) ||
+					(distance > 1.8 && me.id !== 'zahak');
+			}
 			return wait(now, 2, c);
 		}
 
+		if (me.action === 'thrown') {
+			if (!wasGrabbed && me.progress >= level.reaction / 36) {
+				wasGrabbed = true;
+				if (random() < level.caution) c.punch = c.kick = true;
+			}
+			return wait(now, 1, c);
+		}
+		wasGrabbed = false;
+		if (me.action === 'downed') {
+			if (now < until && (held.left || held.right)) return held;
+			if (Math.abs(me.x) < 3) c[back] = true;
+			else c[forward] = true;
+			return wait(now, 16, c);
+		}
 		if (react && now >= react) {
 			react = 0;
-			const move = foe.action;
-			const threat =
-				move === 'punch' ||
-				move === 'kick' ||
-				move === 'super' ||
-				move === 'forward' ||
-				(move === 'special' && foe.id !== 'ibn-sina' && foe.id !== 'rostam');
 			if (
-				threat &&
-				distance < 3 &&
-				foe.progress < 0.55 &&
-				random() < level.caution + Math.min(2, repeats) * 0.1
+				attack &&
+				!attack.counter &&
+				distance < attack.reach + (attack.advance ?? 0) + 0.2 &&
+				foe.progress < 0.48 &&
+				random() < level.caution + Math.min(2, repeats) * 0.08
 			) {
-				const c = neutral();
-				if (reactive && move !== 'super' && random() < 0.4) c.special = true;
+				if (attack.grab) c.up = true;
+				else if (reactive && foe.action !== 'super' && random() < 0.4) c.special = true;
 				else {
 					c.block = true;
-					c.down =
-						(move === 'kick' && foe.crouching) ||
-						(move === 'forward' && (foe.id === 'zahak' || foe.id === 'gordafarid'));
+					c.down = attack.height === 'low' && random() < level.caution + 0.19;
 				}
-				return wait(now, 14, c);
+				// The super cut-in freezes combat but continues to poll guard.
+				return wait(now, foe.action === 'super' ? 41 : 14, c);
 			}
 		}
 		if (now < until) return held;
-		const c = neutral();
 		const pause = level.pause + Math.floor(random() * level.pause);
 		if (
 			me.action === 'hit' ||
 			me.action === 'ko' ||
-			(['punch', 'kick', 'forward', 'special', 'super'].includes(me.action) &&
-				me.progress < (difficulty === 'hard' ? 0.88 : 1))
+			(readAttack(me) && me.progress < (difficulty === 'hard' ? 0.88 : 1))
 		) {
+			doubleTap = 0;
 			return wait(now, Math.ceil(pause / 2), c);
 		}
 		if (me.airborne) {
 			if (distance < 1.7 && me.y < 1.15) c.kick = true;
 			return wait(now, 4, c);
+		}
+		if (doubleTap > 0) {
+			doubleTap--;
+			if (!doubleTap) c[forward] = true;
+			return wait(now, doubleTap ? 2 : 8, c);
 		}
 		const trap = foe.zone;
 		if (
@@ -123,19 +163,43 @@ export function createCpu(difficulty: Difficulty, seed = 1951) {
 			c[forward] = c.up = true;
 			return wait(now, 9, c);
 		}
-		const reach = me.id === 'gordafarid' ? 2.53 : 3.15;
-		if (me.meter === 100 && distance < reach && foe.action !== 'block' && random() < 0.65) {
+		if (foe.action === 'downed' || foe.action === 'rise') {
+			if (distance > 1.4) c[forward] = true;
+			else if (foe.action === 'rise' && random() < level.caution) {
+				c.kick = true;
+				c.down = random() < 0.5;
+				c[forward] = !c.down;
+			}
+			return wait(now, 6, c);
+		}
+		if (foe.airborne && distance < 1.75 && random() < level.caution) {
+			c.down = c.punch = true;
+			return wait(now, 6, c);
+		}
+		const power = moves[me.id].super;
+		if (
+			me.meter === 100 &&
+			distance < power.reach + (power.advance ?? 0) &&
+			foe.action !== 'block' &&
+			random() < 0.65
+		) {
 			c.super = true;
 			return wait(now, pause, c);
 		}
-		if (random() < level.pause / 70) return wait(now, pause, c);
-		if (distance > 1.49) {
-			if (distance < 2.56 && random() < 0.34) {
+		if (random() < level.pause / 80) return wait(now, pause, c);
+		if (distance > 1.54) {
+			const option = moves[me.id].special;
+			const close = !reactive && distance < option.reach + (option.advance ?? 0);
+			if (distance < 2.56 && random() < 0.36) {
 				c.special = true;
-				c[forward] = me.id === 'ibn-sina' || me.id === 'rostam';
+				c[forward] = !close || random() < 0.27;
 			} else {
 				c[forward] = true;
-				c.up = distance > 2.55 && random() < 0.19;
+				c.up = distance > 2.55 && random() < 0.18;
+				if (!c.up && !me.chill && random() < level.caution * 0.62) {
+					doubleTap = 2;
+					return wait(now, 2, c);
+				}
 			}
 			return wait(now, Math.min(pause, 14), c);
 		}
@@ -148,20 +212,28 @@ export function createCpu(difficulty: Difficulty, seed = 1951) {
 			return wait(now, pause, c);
 		}
 		const choice = random();
-		if (foe.action === 'block' && !foe.crouching && random() < level.caution) {
-			c.kick = c.down = true;
-		} else if (choice < 0.12 && Math.abs(me.x) < 3.2) c[back] = true;
-		else if (choice < 0.24) c.block = true;
-		else if (choice < 0.47) {
-			if (me.id === 'ibn-sina' && distance < 1.3) c.punch = true;
+		if (foe.action === 'block' && random() < level.caution + 0.15) {
+			if (distance < 1.36 && choice < 0.53) c.punch = c.kick = true;
 			else {
-				c.special = true;
-				c[forward] = reactive || random() < 0.55;
+				c.kick = true;
+				c[forward] = foe.crouching;
+				c.down = !foe.crouching;
 			}
-		} else if (choice < 0.74 || distance > 1.28) {
+		} else if (choice < 0.08 && Math.abs(me.x) < 3.2) c[back] = true;
+		else if (choice < 0.17) c.block = true;
+		else if (choice < 0.24 && distance < 1.36) c.punch = c.kick = true;
+		else if (choice < 0.42) {
+			c.special = true;
+			c[forward] = !!reactive || random() < (me.id === 'div-e-sepid' ? 0.2 : 0.55);
+		} else if (choice < 0.68) {
 			c.kick = true;
 			c.down = random() < 0.3;
-		} else c.punch = true;
+			c[forward] = !c.down && random() < 0.45;
+		} else {
+			c.punch = true;
+			c.down = random() < 0.25;
+			c[forward] = distance > 1.33;
+		}
 		return wait(now, pause, c);
 	};
 }

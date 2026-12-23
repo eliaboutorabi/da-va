@@ -1,10 +1,10 @@
 # Fighter portraits and Mount Damavand
 
-The portraits and background were produced with the built-in image generation tool from the original concept board and converted to WebP. The 3D fighters use separate procedural geometry. Each prompt below links the reference and the file the game loads.
+The portraits and background were produced with the built-in image generation tool from the original concept board and converted to WebP. The 3D fighters use separate procedural geometry. Each prompt below links the reference and the original image file.
 
 ## rostam
 
-[In-game WebP](../static/art/rostam.webp) · [Reference](concepts/fighters/rostam.png) · Transparent
+[Archived WebP](concepts/archive/rostam.webp) · [Reference](concepts/fighters/rostam.png) · Transparent
 
 ```text
 Use case: stylized-concept. Create ONE gorgeous square 1:1 high resolution TRANSPARENT cutout for our Persian 3D fighting game's character select screen. ONE waist-up bust of rostam, the character in this reference sheet, with exactly their face, age, proportions, style, palette, headwear, materials and costume. Match the premium sculpted stylized 3D aesthetic, chunky forms, expressive face, luxe texture details, cinematic studio lighting, sharp edges, dramatic contrasting shadows, brilliant warm golden rim light on right side against cool blue fill on the left, warm skin tones.
@@ -14,7 +14,7 @@ Composition: large and tightly framed cropped at waist or mid torso, head center
 
 ## zahak
 
-[In-game WebP](../static/art/zahak.webp) · [Reference](concepts/fighters/zahak.png) · Transparent
+[Archived WebP](concepts/archive/zahak.webp) · [Reference](concepts/fighters/zahak.png) · Transparent
 
 ```text
 Use case: stylized-concept. Create ONE gorgeous square 1:1 high resolution TRANSPARENT cutout for our Persian 3D fighting game's character select screen. ONE waist-up bust of zahak, the character in this reference sheet, with exactly their face, age, proportions, style, palette, headwear, materials and costume. Match the premium sculpted stylized 3D aesthetic, chunky forms, expressive face, luxe texture details, cinematic studio lighting, sharp edges, dramatic contrasting shadows, brilliant warm golden rim light on right side against cool blue fill on the left, warm skin tones.
@@ -24,7 +24,7 @@ Composition: large and tightly framed cropped at waist or mid torso, head center
 
 ## gordafarid
 
-[In-game WebP](../static/art/gordafarid.webp) · [Reference](concepts/fighters/gordafarid.png) · Transparent
+[Archived WebP](concepts/archive/gordafarid.webp) · [Reference](concepts/fighters/gordafarid.png) · Transparent
 
 ```text
 Use case: stylized-concept. Create ONE gorgeous square 1:1 high resolution TRANSPARENT cutout for our Persian 3D fighting game's character select screen. ONE waist-up bust of gordafarid, the character in this reference sheet, with exactly their face, age, proportions, style, palette, headwear, materials and costume. Match the premium sculpted stylized 3D aesthetic, chunky forms, expressive face, luxe texture details, cinematic studio lighting, sharp edges, dramatic contrasting shadows, brilliant warm golden rim light on right side against cool blue fill on the left, warm skin tones.
@@ -34,7 +34,7 @@ Composition: large and tightly framed cropped at waist or mid torso, head center
 
 ## ibn-sina
 
-[In-game WebP](../static/art/ibn-sina.webp) · [Reference](concepts/fighters/ibn-sina.png) · Transparent
+[Archived WebP](concepts/archive/ibn-sina.webp) · [Reference](concepts/fighters/ibn-sina.png) · Transparent
 
 ```text
 Use case: stylized-concept. Create ONE gorgeous square 1:1 high resolution TRANSPARENT cutout for our Persian 3D fighting game's character select screen. ONE waist-up bust of ibn-sina, the character in this reference sheet, with exactly their face, age, proportions, style, palette, headwear, materials and costume. Match the premium sculpted stylized 3D aesthetic, chunky forms, expressive face, luxe texture details, cinematic studio lighting, sharp edges, dramatic contrasting shadows, brilliant warm golden rim light on right side against cool blue fill on the left, warm skin tones.
@@ -44,7 +44,7 @@ Composition: large and tightly framed cropped at waist or mid torso, head center
 
 ## damavand
 
-[In-game WebP](../static/art/damavand.webp) · [Reference](concepts/04-rostam-zahak-stylized.png) · Opaque
+[Archived WebP](concepts/archive/damavand.webp) · [Reference](concepts/04-rostam-zahak-stylized.png) · Opaque
 
 ```text
 Use case: stylized concept. A wide 16:9 landscape background matte painting asset for this 3D fighting game arena, a CLEAN PLATE seen from the gameplay camera at sunset. Recreate just the stunning unobstructed Iranian mountain vista and palace in the distance of this reference image, at the same level of detail and in the same evocative stylized game art style. Remove ALL fighters, UI, text, borders, foreground floor and wall. Rich deep lapis blue sky at the very top fading into a luminous apricot coral pink golden sunset over distant layered Persian mountains. Fine floating gold ribbon clouds shaped like a Persian illuminated miniature, scattered ember particles, tiny distant flock. One majestic snowy Mount Damavand summit centered horizontally about 35% from top, glowing round golden sun peeking from behind, distant tiny Persian hillside city and cypress trees in the valley at bottom. Frame the vista with tall ancient fluted Persian stone double bull capital columns on the far edges just as in reference. A few flowing deep red silk banners with gold decoration on the distant pillars. At bottom edge the image falls into a deep blue shadowed valley of cypresses. No platform. Clean and exquisitely art directed. This must be an empty environment. No logos, words, health bars or people.
