@@ -301,9 +301,11 @@
 			const dt = Math.max(0, Math.min(100, now - last));
 			last = now;
 			accumulator += dt;
-			if (accumulator < 1000 / FPS) return;
+			// RAF timestamps can straddle a tick by a fraction of a millisecond.
+			// Preserve that remainder instead of alternating skipped and double frames.
+			if (accumulator + 0.25 < 1000 / FPS) return;
 			let ticks = 0;
-			while (accumulator >= 1000 / FPS && ticks < 6) {
+			while (accumulator + 0.25 >= 1000 / FPS && ticks < 6) {
 				update();
 				accumulator -= 1000 / FPS;
 				ticks++;
@@ -346,9 +348,9 @@
 	onblur={() => pause()}
 	onpointerdown={() => audio.unlock()}
 />
-<main style="--scene:url('./art/damavand.webp')" class={{ playing: !menu }}>
+<main class={{ playing: !menu }}>
 	{#if menu}
-		<div class="scene"></div>
+		<div class="scene" style="background-image:url('./art/damavand.webp')"></div>
 		<div class="sky"></div>
 		{#each sides as s (s)}
 			{const id = $derived(picks[s])}
@@ -467,6 +469,7 @@
 		<div class="arena">
 			<div
 				class="scene"
+				style="background-image:url('./art/damavand.webp')"
 				{@attach (node: HTMLDivElement) => {
 					bg = node;
 				}}

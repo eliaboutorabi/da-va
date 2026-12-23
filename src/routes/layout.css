@@ -77,8 +77,11 @@ canvas,
 	height: 100%;
 	pointer-events: none;
 }
+.arena {
+	overflow: hidden;
+}
 .scene {
-	background: center 36% / cover no-repeat var(--scene);
+	background: center 36% / cover no-repeat;
 }
 main:not(.playing) .scene {
 	height: 100%;

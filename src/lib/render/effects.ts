@@ -430,15 +430,16 @@ function burst(c: Paint, b: Burst, p: number) {
 export class Effects {
 	private ctx: Paint;
 	private bursts: Burst[] = [];
-	private current?: Match;
+	private current?: Match['fighters'];
 	constructor(canvas: HTMLCanvasElement) {
 		const ctx = canvas.getContext('2d');
 		if (!ctx) throw new Error('The effects layer requires Canvas 2D');
 		this.ctx = ctx;
 	}
 	private reset(m: Match) {
-		if (this.current !== m) {
-			this.current = m;
+		// The HUD takes shallow match snapshots. Only a fresh pair starts a new round.
+		if (this.current !== m.fighters) {
+			this.current = m.fighters;
 			this.bursts.length = 0;
 		}
 	}
