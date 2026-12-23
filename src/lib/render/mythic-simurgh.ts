@@ -280,7 +280,7 @@ function eye(b: Sculpt, s: number) {
 	const depth = (u: number, v: number) => Math.max(0, 0.95 * (1 - (u / 3) ** 2 - (v / 2.4) ** 2));
 	const edge = (u: number, up: boolean) => {
 		const q = Math.max(0, 1 - (u / 2.8) ** 2);
-		return 0.2 * u + (up ? (1.2 + 0.16 * u) * q ** 0.6 : -1.35 * q ** 0.75);
+		return 0.27 * u + (up ? (0.89 + 0.16 * u) * q ** 0.6 : -1.16 * q ** 0.75);
 	};
 	const almond = (color: string, scale: number, d: number) =>
 		b.strip(color, 5, 18, (j, a, p) => {
@@ -302,10 +302,10 @@ function eye(b: Sculpt, s: number) {
 			return j ? 1.08 : 0.72;
 		});
 	almond(ink, 1.2, -0.12);
-	almond('#c5e4d2', 1, 0.08);
-	disc('#06363c', -0.25, 0, 1.38, 1.3, 0.14);
-	disc('#10c2ae', -0.25, -0.02, 1.16, 1.1, 0.2);
-	disc(highlights.frost, -0.25, -0.5, 0.66, 0.32, 0.27);
+	almond('#697e75', 1, 0.08);
+	disc('#06363c', -0.25, 0, 1.19, 1.1, 0.14);
+	disc('#10c2ae', -0.25, -0.02, 1.03, 0.93, 0.2);
+	disc(highlights.frost, -0.25, -0.5, 0.53, 0.23, 0.27);
 	disc(ink, -0.28, 0.08, 0.42, 0.78, 0.32);
 	disc(highlights.glint, -0.68, 0.42, 0.24, 0.24, 0.42);
 	const lid = (color: string, up: boolean, lift: number, r: number) =>
@@ -318,19 +318,21 @@ function eye(b: Sculpt, s: number) {
 			}),
 			6
 		);
-	lid(ink, true, 0.02, 0.36);
-	lid(buff, true, 0.55, 0.48);
+	lid(ink, true, 0.08, 0.21);
+	lid(buff, true, 0.56, 0.63);
 	lid(ink, false, 0, 0.19);
 	lid(cream, false, -0.42, 0.34);
-	b.sweep(
-		ink,
-		[
-			[...at(2.4, 0.65, 0.35), 0.38],
-			[...at(3.6, 0.9, 0.3), 0.27],
-			[...at(5, 1.8, 0.1), 0.03]
-		],
-		5
-	);
+	// Small swept coverts, overlapping the larger temple feathers.
+	for (let i = 0; i < 6; i++) {
+		const h = 1.15 - i * 0.54;
+		const path: V3[] = [
+			at(2.1, h, 0.04),
+			at(3.52, h + 0.29, 0.82),
+			at(4.8, h + 0.79, 1.12),
+			at(6.86, h + 1.78, 0.8)
+		];
+		feather(b, i === 0 ? teal : i % 2 ? cream : ivory, path, [s * 0.79, 0.13, 0.59], 0.58, 0.31, 6);
+	}
 }
 
 export function head(): Sculpt {

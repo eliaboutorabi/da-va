@@ -168,7 +168,7 @@ function rudabehHead() {
 	const tones = ['#17111a', '#261b27', '#382936'],
 		silver = ['#d9d3d2', '#aaa2a9', '#f0eae6'];
 	const f = heroineFace(skin, 'anahita');
-	Object.assign(f.lids, { reach: 2.42, tilt: 0.07, upper: 0.83, lower: 0.55 });
+	Object.assign(f.lids, { reach: 2.56, tilt: 0.085, upper: 0.94, lower: 0.63 });
 	f.stain(
 		[4.7, 2.45, 2.5, 1, '#4b1b20', 0.6],
 		[6.7, 1.7, 1.3, 0.8, '#4b1b20', 0.4],
@@ -186,9 +186,9 @@ function rudabehHead() {
 		f,
 		tones,
 		[
-			[1.4, 3.2, 0.3],
-			[2.95, 3.68, 0.46],
-			[4.9, 4.32, 0.42],
+			[1.4, 3.34, 0.24],
+			[2.95, 3.8, 0.36],
+			[4.9, 4.21, 0.35],
 			[6.8, 4.55, 0.24],
 			[8.4, 3.75, 0.02]
 		],
@@ -424,8 +424,9 @@ function fatemehFace(skin: string) {
 	return new Visage(
 		skin,
 		[
-			[-16.2, 4.6, 4.2, 5.4, 0.5],
-			[-15.4, 6.7, 6.2, 4.9, 0.76],
+			[-17.1, 3.1, 3.2, 5.1, 0.5],
+			[-16.1, 6.1, 5.75, 5.4, 0.78],
+			[-15.13, 7.35, 7.08, 5.52, 0.91],
 			[-14, 8.5, 8, 4.2, 0.94],
 			[-12.2, 9.8, 9.3, 3.4],
 			[-10, 10.9, 10.5, 2.4],
@@ -483,9 +484,7 @@ function fatemehFace(skin: string) {
 			[0, -14, 4.8, 0.55, dusk, 0.36],
 			[9.9, 4.8, 1.5, 3.4, dusk, 0.32],
 			[0, -8.5, 3.1, 1, '#a83c44', 0.32],
-			[0, -8.48, 2.7, 0.26, dark, 0.6],
-			// The down of a small, fashionable moustache.
-			[1.9, -6.98, 1.75, 0.4, '#3a2024', 0.42]
+			[0, -8.48, 2.7, 0.26, dark, 0.6]
 		],
 		[
 			[-6.5, 1.2, 0],
@@ -662,8 +661,8 @@ function fatemehHead() {
 		f,
 		tones,
 		[
-			[0.03, 3.02, 0.25],
-			[1.95, 3.42, 0.43],
+			[0.09, 3.07, 0.14],
+			[1.95, 3.42, 0.33],
 			[4.4, 4.28, 0.47],
 			[6.6, 4.62, 0.28],
 			[8.4, 3.85, 0.03]
@@ -677,7 +676,7 @@ function fatemehHead() {
 			tones[(i + 4) % 3],
 			[
 				[...f.at(x, y, 0), 0.04],
-				[...f.at(x * 1.15, y + 0.36, 0.14), 0.085],
+				[...f.at(x * 1.15, y + 0.36, 0.14), 0.047],
 				[...f.at(x * 1.45, y + 0.78, 0.06), 0.015]
 			],
 			4
@@ -685,33 +684,6 @@ function fatemehHead() {
 	}
 	modelling(b, f, true);
 	lips(b, f, '#8f1f30', '#b8343f', 1.02);
-	// The moustache is fine separate hairs, flicked up at the tips.
-	for (const s of sides) {
-		const line = (t: number) => -6.74 - 0.95 * t ** 1.4 + 0.4 * ease((t - 0.7) / 0.3);
-		b.sweep(
-			tones[1],
-			steps(6).map((t): Knot => [
-				...f.at(s * (0.4 + 4 * t), line(t), -0.06),
-				0.02 + 0.19 * Math.sin(Math.PI * (0.18 + 0.82 * t))
-			]),
-			5
-		);
-		for (let i = 0; i < 17; i++) {
-			const t = i / 16,
-				x = 0.35 + 3.75 * t,
-				y = line(t);
-			b.sweep(
-				tones[i % 3],
-				[
-					[...f.at(s * x, y + 0.25, 0.02), 0.035],
-					[...f.at(s * (x + 0.42), y - 0.02, 0.13), 0.085],
-					[...f.at(s * (x + 0.85), y - 0.2 + 0.34 * t, 0.05), 0.014]
-				],
-				4
-			);
-		}
-	}
-	b.oval('#2c1316', f.at(-6.2, -6.5, 0.02), 0.22, 0.22, 0.14, 0, 6);
 	auricle(b, f);
 	// A knowing smile: the corners climb, one further than the other, while
 	// the centre of the mouth and both eyes stay exactly where they are.
@@ -783,12 +755,16 @@ function fatemehHead() {
 		// The Qajar love-lock, coiled flat before each ear.
 		b.ribbon(
 			tones[1],
-			steps(15).map((t): Knot => {
-				const r = mix(1.7, 0.42, t),
-					a = 0.9 - t * 7.6;
+			steps(18).map((t): Knot => {
+				const r = mix(1.84, 0.28, t),
+					a = 1.03 - t * 7.2;
 				return [
-					...f.around(s * (1 + (r * Math.cos(a)) / 11), -1.7 + r * Math.sin(a), 0.22),
-					0.46 * (1 - 0.7 * t)
+					...f.around(
+						s * (1.09 + (r * Math.cos(a)) / 11),
+						-1.43 + r * Math.sin(a) + 2.12 * (1 - t) ** 5,
+						0.36
+					),
+					0.54 * (1 - 0.96 * t)
 				];
 			}),
 			5,

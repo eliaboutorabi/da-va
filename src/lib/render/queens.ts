@@ -571,12 +571,12 @@ function features(b: Atelier, face: ReturnType<typeof heroineFace>, id: QueenId)
 	brow(
 		b,
 		face,
-		looks[id].tones,
+		water ? ['#3d282b', '#553d40', '#624241'] : looks[id].tones,
 		water
 			? [
-					[1.55, 3.41, 0.21],
-					[3.25, 3.82, 0.355],
-					[5.2, 4.11, 0.33],
+					[1.55, 3.48, 0.19],
+					[3.25, 3.97, 0.31],
+					[5.2, 4.28, 0.29],
 					[6.71, 4.15, 0.21],
 					[8, 3.9, 0.02]
 				]
@@ -867,8 +867,8 @@ export function head(id: QueenId): Sculpt {
 	Object.assign(
 		f.lids,
 		id === 'anahita'
-			? { reach: 2.35, tilt: 0.055, upper: 0.81, lower: 0.53 }
-			: { reach: 2.44, tilt: 0.16, upper: 0.82, lower: 0.54 }
+			? { reach: 2.51, tilt: 0.065, upper: 0.9, lower: 0.61 }
+			: { reach: 2.48, tilt: 0.24, upper: 0.76, lower: 0.59 }
 	);
 	complexionQueen(f, id);
 	const b = new Atelier(f);

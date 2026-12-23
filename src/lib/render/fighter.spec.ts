@@ -3,7 +3,7 @@ import { Box3, Mesh, Vector3 } from 'three';
 import { expect, test } from 'vitest';
 import { ids, neutral, type Action, type Pose } from '../game/types';
 import { createFighter } from './fighter';
-import { basics, moves, type Move } from '../game/moves';
+import { basics, moves, weapons, type Move } from '../game/moves';
 
 const contact = (move: Move) => move.startup / (move.startup + move.active + move.recovery);
 
@@ -191,7 +191,7 @@ test.each(ids)(
 			closestRibs = Infinity,
 			maxRoll = 0;
 		try {
-			const attacks = { ...basics, ...moves[id] };
+			const attacks = { ...basics, ...moves[id], weapon: weapons[id] };
 			// Sample actual simulation ticks, including the release and recovery
 			// frames where a pole flip can be invisible on the impact keyframe.
 			for (const action of Object.keys(attacks) as (keyof typeof attacks)[]) {

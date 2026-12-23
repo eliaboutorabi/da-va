@@ -241,8 +241,8 @@ export class Visage extends Smooth {
 		this.lids = {
 			...lids,
 			tilt: 0.26 * lids.tilt,
-			upper: 0.25 + 0.66 * lids.upper,
-			lower: 0.97 * lids.lower,
+			upper: 0.256 + 0.665 * lids.upper,
+			lower: 1.045 * lids.lower,
 			front: lids.front - 0.38
 		};
 		this.furrows = furrows;
@@ -275,7 +275,7 @@ export class Visage extends Smooth {
 		const u = Math.abs(this.bearing(i)) / 1.36;
 		if (u > 1) return;
 		const edge = spline(this.growth.outline, u, 1);
-		const k = clamp((edge + 2.8 - p.y) / 2.98);
+		const k = clamp((edge + 3.5 - p.y) / 3.72);
 		color.lerp(this.growth.hair, 0.88 * k * k * (3 - 2 * k));
 	}
 	/** Even columns across the features, however square the section. */
@@ -904,7 +904,7 @@ export function heroineFace(skin: string, id: 'anahita' | 'sudabeh' | 'gordafari
 		warrior = id === 'gordafarid';
 	// Anahita is oval and serene, Sudabeh fine-boned and aquiline, Gordafarid
 	// strong in the cheek and jaw with a proud, high bridge.
-	const jaw = water ? 0.965 : queen ? 0.864 : 1.018;
+	const jaw = water ? 0.965 : queen ? 0.864 : 1.034;
 	const bridge = water ? 0.88 : queen ? 0.99 : 1.04;
 	const hump = water ? 0.08 : queen ? 0.3 : 0.4;
 	const cheek = water ? 0.84 : queen ? 1.02 : 0.92;
@@ -990,9 +990,9 @@ export function heroineFace(skin: string, id: 'anahita' | 'sudabeh' | 'gordafari
 		{
 			x: 4.4,
 			y: 1.15,
-			reach: 2.34,
+			reach: 2.43,
 			tilt: water ? 0.15 : queen ? 0.31 : 0.25,
-			upper: water ? 1.04 : queen ? 0.98 : 0.845,
+			upper: water ? 1.04 : queen ? 0.98 : 0.94,
 			lower: 0.58,
 			front: 11.09
 		},
@@ -1009,9 +1009,9 @@ export function heroineFace(skin: string, id: 'anahita' | 'sudabeh' | 'gordafari
 								[5.08, -4.81]
 							] as [number, number][],
 							side: -1 as const,
-							width: 0.24,
-							depth: 0.23,
-							tint: 0.73,
+							width: 0.19,
+							depth: 0.16,
+							tint: 0.48,
 							healed: new Color('#faad8e')
 						}
 					]
@@ -1086,7 +1086,7 @@ export function gaze(b: Bust, f: Visage, iris: string, woman = false) {
 	for (const s of sides) {
 		const cx = s * e.x;
 		b.strip(
-			'#dccab8',
+			'#c3b6a7',
 			5,
 			16,
 			(row, a, p) => {
@@ -1095,13 +1095,13 @@ export function gaze(b: Bust, f: Visage, iris: string, woman = false) {
 					y = e.y + 0.15 + r * 1.35 * Math.cos(a);
 				p.set(x, y, f.globe(x, y));
 				// The upper lid shades the ball, which turns away at both corners.
-				return 0.82 - 0.44 * r * Math.max(0, Math.cos(a)) - 0.34 * r * r;
+				return 0.81 - 0.48 * r * Math.max(0, Math.cos(a)) - 0.34 * r * r;
 			},
 			false
 		);
 		// Both eyes converge slightly on the opponent.
 		const ix = cx - s * 0.06,
-			iy = e.y + 0.115;
+			iy = e.y + 0.17;
 		b.iris(() => {
 			b.strip(
 				iris,
@@ -1119,8 +1119,8 @@ export function gaze(b: Bust, f: Visage, iris: string, woman = false) {
 			b.oval(
 				highlights.glint,
 				[ix - 0.26, iy + 0.195, f.globe(ix - 0.26, iy + 0.195) + 0.145],
-				0.14,
-				0.15,
+				0.16,
+				0.16,
 				0.1,
 				0,
 				7
@@ -1208,16 +1208,16 @@ export function brow(b: Sculpt, f: Visage, tones: string[], path: Mark[], arch =
 		const shape = path.map(([x, y, r]): Mark => [
 			x,
 			y - 0.16 * (1 - clamp((x - 1.2) / 3)) + arch * s * Math.sin((Math.PI * x) / 9),
-			r * 1.17
+			r * (f.lids.reach >= 2.34 ? 0.93 : 1.29)
 		]);
 		const track = curve(on(f, s, 0, shape), 3).map(([x, y, , r]): Knot => [...f.at(x, y, 0.02), r]),
 			last = track.length - 1;
 		b.sweep(
 			tones[0],
-			track.map(([x, y, z, r]): Knot => [x, y, z - 0.49 * r, r * 0.94]),
+			track.map(([x, y, z, r]): Knot => [x, y, z - 0.63 * r, r * 0.94]),
 			6
 		);
-		const hairs = 19;
+		const hairs = 24;
 		for (let i = 0; i < hairs; i++) {
 			const j = Math.round((i * (last - 1)) / (hairs - 1)),
 				p = track[j],
@@ -1227,7 +1227,7 @@ export function brow(b: Sculpt, f: Visage, tones: string[], path: Mark[], arch =
 				tones[i % tones.length],
 				[
 					[p[0], p[1] - p[3] * 0.7, p[2] + p[3] * 0.25, 0.05],
-					[(p[0] + q[0]) / 2, (p[1] + q[1]) / 2 + 0.08, (p[2] + q[2]) / 2 + p[3] * 0.43, 0.084],
+					[(p[0] + q[0]) / 2, (p[1] + q[1]) / 2 + 0.08, (p[2] + q[2]) / 2 + p[3] * 0.43, 0.057],
 					[q[0], q[1] + q[3] * 0.6 + rise * 0.4, q[2] + 0.06, 0.02]
 				],
 				4
@@ -1242,7 +1242,7 @@ export function modelling(b: Sculpt, f: Visage, woman = false) {
 	const wide = woman ? 0.82 : 1;
 	f.stain([0.13, -4.03, 0.55, 0.44, lit, 0.49], [1.43 * wide, -4.83, 0.85, 0.38, dusk, 0.61]);
 	for (const s of sides)
-		b.oval(dark, f.at(s * 1.22 * wide, -4.89, -0.12), 0.6 * wide, 0.27, 0.58, s * 0.32, 8);
+		b.oval(dark, f.at(s * 1.28 * wide, -4.91, -0.06), 0.54 * wide, 0.21, 0.53, s * 0.29, 8);
 }
 
 /** Lips with a cupid's bow, a drawn-in seam at the hinge of the jaw and a full
@@ -1376,7 +1376,7 @@ function beard(b: Sculpt, f: Visage, tones: string[], g: Groom) {
 	const place = (u: number, v: number, lift: number): V3 => {
 		const e = Math.abs(u);
 		// Uneven growth along the hem, dying out before it reaches the cheek.
-		const ragged = (0.42 * Math.sin(u * 17 + 1) + 0.27 * Math.sin(u * 31)) * clamp(1 - v * 2.5);
+		const ragged = (0.29 * Math.sin(u * 17 + 1) + 0.24 * Math.sin(u * 31)) * clamp(1 - v * 2.5);
 		const y = mix(spline(g.hem, e, 1), spline(g.top, e, 1), v) + ragged,
 			k = clamp((brink - y) / (brink - tip));
 		const p = f.around(u * 1.36, Math.max(y, brink), lift);
@@ -1405,24 +1405,43 @@ function beard(b: Sculpt, f: Visage, tones: string[], g: Groom) {
 				return 0.5;
 			}
 			const u = (2 * i) / (outer - 1) - 1;
-			const flow = Math.sin(u * 23 + v * 5);
-			p.set(...place(u, v, depth(u, v) + 0.09 * flow * Math.min(1, 6 * v * (1 - v))));
+			const flow = Math.sin(u * 39 + v * 5 + 1.4 * Math.sin(12 * v + u * 18));
+			p.set(...place(u, v, depth(u, v) + 0.18 * flow * Math.min(1, 6 * v * (1 - v))));
 			return 0.82 + 0.12 * flow + 0.08 * Math.sin(v * 9 + u * 7);
 		},
 		false
 	);
+	// Overlapping curls under the longer beards bridge the jaw into the chin.
+	if (g.girth > 2) {
+		for (const side of sides)
+			for (let i = 0; i < 5; i++) {
+				const root = 0.14 + i * 0.143;
+				const phase = 1.42 * i + side;
+				b.sweep(
+					tones[i % 2],
+					Array.from({ length: 9 }, (_, j): Knot => {
+						const t = j / 8;
+						const u = side * (root * (1 - 0.18 * t) + 0.058 * Math.sin(8 * t + phase));
+						const v = 0.94 - 0.97 * t;
+						const lift = depth(u, Math.max(0.05, v)) + 0.16 * Math.sin(t * Math.PI);
+						return [...place(u, v, lift), 0.04 + 0.46 * Math.sin(t * Math.PI)];
+					}),
+					5
+				);
+			}
+	}
 	// Fine overlapping strands, rooted in the undercoat and swept towards the chin.
-	const count = g.locks * 7;
+	const count = g.locks * 8;
 	for (let i = 0; i < count; i++) {
 		const u0 = ((i * 0.618034) % 1) * 1.92 - 0.96,
 			from = 0.12 + (0.86 * (i + 0.5)) / count,
 			to = Math.max(-0.1, from - 0.34 - 0.13 * Math.sin(i * 2.9));
-		const r = 0.16 + 0.065 * Math.sin(i * 4.3);
+		const r = (g.girth > 2 ? 0.26 : 0.14) + 0.07 * Math.sin(i * 4.3);
 		b.sweep(
 			tones[(tones.length > 3 && i % 4 === 1) || i % 11 === 5 ? 2 : i % 3 === 0 ? 1 : 0],
 			[0, 0.24, 0.5, 0.76, 1].map((t, j): Knot => {
 				const v = mix(from, to, t),
-					u = u0 * (1 - 0.12 * t) + 0.029 * Math.sin(i * 2.3 + t * 4.5) * t;
+					u = u0 * (1 - 0.12 * t) + 0.035 * Math.sin(i * 2.3 + t * 7.5) * t;
 				const lift = depth(u, Math.max(0.07, v)) + [-0.084, 0.08, 0.16, 0.13, 0.06][j];
 				return [...place(u, v, lift), r * [0.2, 1, 0.85, 0.5, 0.04][j]];
 			}),
@@ -1432,13 +1451,13 @@ function beard(b: Sculpt, f: Visage, tones: string[], g: Groom) {
 
 	// Sparse, uneven growth feathers the cheek line into the skin.
 	for (const s of sides)
-		for (let i = 0; i < 18; i++) {
-			const u = s * mix(0.18, 0.98, i / 17),
-				r = 0.09 + 0.04 * Math.sin(i * 4.7);
+		for (let i = 0; i < 21; i++) {
+			const u = s * mix(0.18, 0.98, i / 20),
+				r = 0.075 + 0.03 * Math.sin(i * 4.7);
 			b.sweep(
 				tones[i % 4 === 1 ? 1 : 0],
 				[
-					[...place(u, 1.035 + 0.035 * Math.sin(i * 2.7), -0.05), 0.01],
+					[...place(u, 1.054 + 0.055 * Math.sin(i * 2.7), 0.035), 0.01],
 					[...place(u * 0.98, 0.95, depth(u, 0.95) + 0.04), r],
 					[...place(u * 0.95, 0.84, depth(u, 0.84) + 0.14), r * 0.8],
 					[...place(u * 0.91, 0.7, depth(u, 0.7) + 0.08), 0.01]
@@ -1446,6 +1465,23 @@ function beard(b: Sculpt, f: Visage, tones: string[], g: Groom) {
 				3
 			);
 		}
+	// Wisps interrupt the sideburn silhouette between the ear and jaw.
+	for (const side of sides) {
+		for (let i = 0; i < 12; i++) {
+			const q = 1.16 + i * 0.019,
+				root = 1.6 - 0.13 * i + 0.61 * Math.sin(1.23 * i);
+			b.sweep(
+				tones[i % 5 === 1 ? 2 : i % 2],
+				[
+					[...f.around(side * q, root, -0.09), 0.023],
+					[...f.around(side * (q + 0.02), root - 1.48, 0.09), 0.058],
+					[...f.around(side * (q - 0.05), root - 3.56, 0.31), 0.09],
+					[...f.around(side * (q - 0.13), root - 5.1, 0.57), 0.018]
+				],
+				3
+			);
+		}
+	}
 }
 
 /** Fine locks combed outwards from the philtrum, tapering into the beard. */
@@ -1461,14 +1497,14 @@ function moustache(b: Sculpt, f: Visage, tones: string[], path: Mark[]) {
 				drape = (k < 0 ? 0.83 : 0.98) * k * r;
 			return [
 				x + s * (drape * 0.42 * t - 0.12 * (1 - t) ** 3),
-				y + drape,
-				z + r * (0.08 + 0.46 * Math.max(0, 1 - k * k) ** 0.5),
+				y + drape - 0.17,
+				z + r * (0.04 + 0.5 * Math.max(0, 1 - k * k) ** 0.5),
 				r
 			];
 		};
 		b.strip(tones[0], track.length, 12, (j, a, p) => {
 			const k = -s * Math.sin(a);
-			const [x, y, z, r] = tuft(k * 0.82, j);
+			const [x, y, z, r] = tuft(k * 0.97, j);
 			p.set(x, y, z - (Math.cos(a) < 0 ? r : 0.08));
 			return 0.63 + 0.26 * k;
 		});
@@ -1484,7 +1520,7 @@ function moustache(b: Sculpt, f: Visage, tones: string[], path: Mark[]) {
 						k0 - 0.24 * t - (0.69 + 0.13 * Math.sin(i * 2 + s)) * t * t,
 						start + Math.round(t * span)
 					);
-					const wide = (0.07 + 0.07 * r) * [0.3, 1, 0.95, 0.72, 0.42, 0.06][n];
+					const wide = (0.046 + 0.043 * r) * [0.3, 1, 0.95, 0.72, 0.42, 0.06][n];
 					return [
 						x - s * (1 - t) * 0.2,
 						y + 0.12 * Math.sin(t * 3 + i),
@@ -1715,7 +1751,7 @@ function rostamHead(skin: string) {
 	b.hairTones = tones;
 	const { lip, flush } = complexion(skin);
 
-	gaze(b, face, '#744528');
+	gaze(b, face, '#794529');
 	brow(
 		b,
 		face,
@@ -1757,20 +1793,21 @@ function rostamHead(skin: string) {
 			[0.078, -9.85],
 			[0.15, -10.04],
 			[0.23, -8.1],
-			[0.36, -6.5],
-			[0.55, -5.7],
-			[0.75, -3.4],
+			[0.36, -6.23],
+			[0.55, -4.6],
+			[0.75, -2.51],
 			[1, 2.5]
 		],
 		hem: [
-			[0, -20.6],
-			[0.36, -20.2],
-			[0.64, -18.4],
+			[0, -19.5],
+			[0.21, -20.6],
+			[0.41, -20.3],
+			[0.64, -18.9],
 			[0.8, -13.6],
 			[1, -8.5]
 		],
-		girth: 2.56,
-		tuck: 0.11,
+		girth: 2.84,
+		tuck: 0.04,
 		jut: 1.18,
 		locks: 17,
 		wave: 0.41
@@ -1779,8 +1816,8 @@ function rostamHead(skin: string) {
 		[0.06, -6.78, 1.24],
 		[1.9, -7.02, 1.66],
 		[3.38, -7.66, 1.66],
-		[5.25, -8.67, 1.27],
-		[6.4, -11.6, 0.04]
+		[5.25, -8.28, 1.32],
+		[6.88, -10.43, 0.04]
 	]);
 
 	pelt(b);
@@ -2001,7 +2038,7 @@ function zahakHead(skin: string, gem: string) {
 	b.hairTones = tones;
 	const { lip } = complexion(skin);
 
-	gaze(b, face, highlights.venom);
+	gaze(b, face, '#aaa536');
 	brow(
 		b,
 		face,
@@ -2024,33 +2061,34 @@ function zahakHead(skin: string, gem: string) {
 	beard(b, face, tones, {
 		top: [
 			[0, -9.45],
-			[0.123, -10.02],
-			[0.23, -9.1],
-			[0.42, -8.36],
+			[0.123, -10.1],
+			[0.23, -11.6],
+			[0.42, -10.0],
 			[0.63, -7.4],
 			[0.8, -5],
 			[1, 1]
 		],
 		hem: [
-			[0, -24.2],
-			[0.12, -22],
-			[0.3, -17.2],
+			[0, -19.2],
+			[0.12, -18.6],
+			[0.3, -16.65],
 			[0.5, -14.1],
 			[0.8, -9.2],
 			[1, -5]
 		],
-		girth: 1.62,
-		tuck: 0.5,
-		jut: 1.9,
+		girth: 1.57,
+		tuck: 0.38,
+		jut: 1.03,
 		locks: 15,
 		wave: 0.28
 	});
 	moustache(b, face, tones, [
 		[0.11, -7, 0.63],
 		[1.67, -7.15, 1.01],
-		[3.54, -7.98, 1.06],
-		[4.54, -9.45, 0.91],
-		[5.4, -11.4, 0.03]
+		[3.54, -7.92, 1.04],
+		[4.72, -8.85, 0.84],
+		[5.84, -8.59, 0.45],
+		[6.15, -7.8, 0.03]
 	]);
 
 	// Heavy waves fall past the shoulders and lift at the ends.
@@ -2441,8 +2479,8 @@ function gordafaridHead(skin: string, gem: string) {
 // Ibn Sina -------------------------------------------------------------------
 
 function ibnSinaHead(skin: string, gem: string) {
-	const hair = '#373034',
-		tones = [hair, '#52484c', '#70696c', '#332a2e'];
+	const hair = '#393238',
+		tones = [hair, '#61595d', '#867f7b', '#453d3e'];
 	const face = heroFace(
 		skin,
 		{
@@ -2468,11 +2506,11 @@ function ibnSinaHead(skin: string, gem: string) {
 	brow(
 		b,
 		face,
-		[hair, '#514245', '#746568'],
+		['#3a2c26', '#625652', '#766967'],
 		[
-			[1.5, 3.55, 0.25],
+			[1.5, 3.55, 0.23],
 			[2.8, 3.9, 0.42],
-			[4.6, 4.25, 0.42],
+			[4.6, 4.25, 0.34],
 			[6.5, 4.15, 0.3],
 			[8.2, 3.2, 0.04]
 		],

@@ -549,7 +549,7 @@ function mask() {
 		],
 		[
 			// Heavy brow lifting to the temples, knotted glabella, deep sockets.
-			[4.6, 4.7, 3.4, 1.5, 1.5],
+			[4.6, 4.1, 3.6, 1.6, 2.1],
 			[8.6, 6, 3, 1.5, 1.2],
 			[0, 3.6, 1.7, 1.6, 1.8],
 			[4.9, 1.6, 2.7, 1.5, -2.2],
@@ -558,11 +558,11 @@ function mask() {
 			[8.2, -2, 3, 2.4, 1.1, 0.5],
 			[9, -6.8, 2.6, 3, -0.7, -0.5],
 			// Broad leonine nose over a full muzzle with heavy whisker pads.
-			[0, -7.2, 5.2, 3.6, 2.1],
+			[0, -7.2, 5.5, 4.2, 3.44],
 			[2.9, -6.3, 1.9, 1.5, 1.1],
 			[0, 0.2, 1.6, 3.2, 2.1],
-			[0, -3.4, 1.88, 1.45, 2.83],
-			[2.55, -4, 1.3, 1.1, 2.2],
+			[0, -3.4, 2.14, 1.56, 3.52],
+			[2.55, -4, 1.3, 1.1, 2.57],
 			[1.55, -5.15, 0.7, 0.5, -1.2],
 			[0, -6.4, 0.45, 1.3, -0.45],
 			// Grim parted mouth over a strong chin.
@@ -650,8 +650,8 @@ function horn(b: Sculpt, s: number) {
 function slit(t: number, open: number): [number, number] {
 	const bow = Math.max(0, 1 - t * t) ** 0.8;
 	return [
-		4.95 + 2.55 * t,
-		1.65 + 0.68 * t + open * bow * (open > 0 ? 0.95 + 0.24 * t : 0.9 - 0.1 * t)
+		4.95 + 2.27 * t,
+		1.65 + 0.6 * t + open * bow * (open > 0 ? 0.83 + 0.19 * t : 0.84 - 0.1 * t)
 	];
 }
 
@@ -724,17 +724,17 @@ function glare(b: Bust, f: Relief) {
 			);
 		}
 		// Frosted brows bristle along the ridge and stream back into the mane.
-		for (let i = 0; i < 6; i++) {
-			const x0 = 1.7 + i * 1.3,
+		for (let i = 0; i < 9; i++) {
+			const x0 = 1.4 + i * 0.86,
 				h = noise(i + 60),
-				y0 = 3.47 + 0.35 * x0,
+				y0 = 3.21 + 0.31 * x0,
 				[x, y, z] = f.at(s * x0, y0, 0.51),
 				[mx, my, mz] = f.at(s * (x0 + 1.5), y0 + 0.76 + 0.3 * h, 1.2);
 			const path = curve(
 				[
 					[x, y, z, 0.35],
-					[mx, my, mz, 0.9 + 0.05 * i],
-					[x + s * (4.2 + 0.6 * i), y + 1.9 + 0.5 * h, z - 1.6 - 0.6 * i, 0.68],
+					[mx, my, mz, 0.69 + 0.05 * i],
+					[x + s * (4.2 + 0.4 * i), y + 1.9 + 0.8 * h, z - 1.6 - 0.4 * i, 0.54],
 					[x + s * (7 + i), y + 1.5 + 2.6 * h, z - 5 - i, 0.04]
 				],
 				3
@@ -921,6 +921,28 @@ export function head(): Sculpt {
 				1.5
 			);
 		}
+	// Fine wisps catch the light under the brow and break up the cheek.
+	for (const s of sides) {
+		for (let i = 0; i < 14; i++) {
+			const y = 4 - i * 0.71 + 1.42 * noise(i + 35),
+				x = 8.9 + 1.38 * noise(i + 11);
+			tress(
+				b,
+				pick(mane, i + 41),
+				[
+					[...f.at(s * x, y, -0.22), 0.11],
+					[...f.at(s * (x + 0.51), y - 0.86, 0.16), 0.42],
+					[s * (x + 1.7), y - 2.9 + noise(i), 7.9 + noise(i), 0.82],
+					[s * (x + 3.5), y - 5.7 + noise(i) * 2, 8.2 + noise(i) * 2, 0.56],
+					[s * (x + 4.7), y - 7.42 - noise(i) * 2.8, 6.72, 0.02]
+				],
+				[s * 0.56, 0.22, 0.82],
+				0.5,
+				4,
+				2
+			);
+		}
+	}
 	// Frosted whiskers begin at the cheek pads and fall behind the tusks.
 	for (const s of sides)
 		for (let i = 0; i < 3; i++)

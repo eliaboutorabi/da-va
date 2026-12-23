@@ -1,3 +1,4 @@
+import { stature } from './stature';
 import type { Arena } from '../game/arenas';
 import {
 	CanvasTexture,
@@ -13,7 +14,6 @@ import {
 	PlaneGeometry,
 	Scene,
 	ShadowMaterial,
-	Vector3,
 	WebGLRenderer
 } from 'three';
 import type { FighterId, GameEvent, Match } from '../game/types';
@@ -100,7 +100,8 @@ export function createArena(
 		scene.add(model.root, contact);
 		return { model, contact, id: f.id };
 	});
-	let effects = new Effects(fx, place.id);
+	const effects = new Effects(fx, place.id);
+	scene.add(effects.root);
 	let width = 1,
 		height = 1,
 		budget = 1900000;
@@ -120,6 +121,7 @@ export function createArena(
 		}
 	}
 	let current = match;
+	let paused = false;
 	const observer = new ResizeObserver(() => {
 		// Updating a canvas's backing size clears it even if play is paused.
 		const lastWidth = width,
@@ -127,7 +129,7 @@ export function createArena(
 		resize();
 		if (lastWidth !== width || lastHeight !== height) {
 			initial = true;
-			draw(current, 0);
+			draw(current, 0, undefined, paused);
 		}
 	});
 	observer.observe(canvas);
@@ -158,8 +160,6 @@ export function createArena(
 			resize();
 		}
 	}
-	const origin = new Vector3(),
-		unit = new Vector3();
 	const distanceFactor = 0.5 / Math.tan(MathUtils.degToRad(camera.fov / 2));
 	const reduceMotion = window.matchMedia('(prefers-reduced-motion: reduce)');
 	let center = 0,
@@ -169,7 +169,8 @@ export function createArena(
 		phase = 0,
 		bgX = NaN,
 		bgY = NaN;
-	function draw(m: Match, dt: number, speech?: { id: FighterId; open: number }) {
+	function draw(m: Match, dt: number, speech?: { id: FighterId; open: number }, pause = false) {
+		paused = pause;
 		current = m;
 		adapt(dt);
 		const ms = MathUtils.clamp(dt, 0, 80);
@@ -185,7 +186,8 @@ export function createArena(
 				actor.model = createFighter(f.id);
 				scene.add(actor.model.root);
 			}
-			actor.model.root.visible = actor.contact.visible = shot.opening < 0.93 || i === shot.speaker;
+			actor.model.root.visible = actor.contact.visible =
+				paused || shot.opening < 0.93 || i === shot.speaker;
 			actor.model.root.position.set(f.x, f.y, 0);
 			actor.model.pose(
 				f,
@@ -217,19 +219,55 @@ export function createArena(
 		lift = MathUtils.lerp(lift, jump * 0.43, jump * 0.43 > lift ? widen : track);
 		initial = false;
 		phase += ms * 0.105;
-		const x = MathUtils.lerp(center, shot.aimX, shot.weight) + Math.sin(phase) * shake;
-		const y =
+		let x = MathUtils.lerp(center, shot.aimX, shot.weight) + Math.sin(phase) * shake;
+		let y =
 			MathUtils.lerp(view * 0.352 + lift, shot.aimY, shot.weight) +
 			0.09 * shot.crane +
 			Math.cos(phase * 1.36) * shake * 0.52;
 		shake *= Math.exp(-ms * 0.021);
 		const push = reduceMotion.matches ? 0 : Math.min(0.062, shot.impact * 0.048);
-		const distance =
+		let distance =
 			MathUtils.lerp(view, Math.max(shot.size, 1.4 / camera.aspect), shot.weight) *
 			distanceFactor *
 			(1 - push + 0.085 * shot.crane);
-		const yaw = shot.yaw * shot.weight - 0.1 * shot.crane;
-		const elevation = MathUtils.lerp(0.71, shot.elevation, shot.weight) + 0.47 * shot.crane;
+		let yaw = shot.yaw * shot.weight - 0.1 * shot.crane;
+		let elevation = MathUtils.lerp(0.71, shot.elevation, shot.weight) + 0.47 * shot.crane;
+		// A lens shift makes room for the menu without changing the simulation
+		// or panning away from either fighter on the next gameplay frame.
+		if (paused || (m.phase === 'over' && m.winner !== null)) {
+			const stacked = canvas.clientWidth <= canvas.clientHeight;
+			const panel = camera.aspect <= 1.4 ? 0.4 : 0.35;
+			const subject = m.fighters[m.winner ?? 0];
+			if (paused) {
+				const field = stacked
+					? Math.max((2.42 + jump) / 0.45, (span + 1.87) / camera.aspect)
+					: Math.max(2.91 + jump, (span + 1.83) / (camera.aspect * (1 - panel)));
+				x = target;
+				y = 1.07 + jump / 2;
+				distance = field * distanceFactor;
+				yaw = 0;
+				elevation = 0.49;
+			} else {
+				x = subject.x;
+				y = stature(subject.id) * 1.34;
+				distance =
+					distanceFactor *
+					Math.max(
+						(stacked ? 4.18 : 2.34) * stature(subject.id),
+						(stacked ? 1.38 : 2.2) / camera.aspect
+					);
+				yaw = subject.facing * 0.74;
+				elevation = -0.23;
+			}
+			camera.setViewOffset(
+				width,
+				height,
+				stacked ? 0 : width * panel * 0.5 * (paused ? 1 : subject.facing),
+				stacked ? height * 0.25 : 0,
+				width,
+				height
+			);
+		} else if (camera.view?.enabled) camera.clearViewOffset();
 		const horiz = Math.sqrt(distance * distance - elevation * elevation);
 		camera.position.set(x + horiz * Math.sin(yaw), y + elevation, horiz * Math.cos(yaw));
 		camera.lookAt(x, y, 0);
@@ -250,11 +288,16 @@ export function createArena(
 		rim.intensity = 4 + gain * 2.5 + portrait * 3.75;
 		flare.color.set(portrait ? place.sun : shot.color);
 		rim.color.copy(sunset).lerp(flare.color, gain * 0.85);
-		flare.position.set(portrait ? shot.aimX : shot.lightX, portrait ? 1.9 : shot.lightY, 0.93);
+		flare.position.set(
+			portrait ? shot.aimX : shot.lightX,
+			portrait ? 1.9 : shot.lightY,
+			0.93 - 0.2 * clampUnit(shot.burst)
+		);
 		flare.intensity =
-			(shot.power * 4.1 + shot.magic * 2.6 + shot.burst * 3.5 + portrait * 0.35) *
+			(shot.power * 4.1 + shot.magic * 2.6 + shot.burst * 2.6 + portrait * 0.35) *
 			(reduceMotion.matches ? 0.48 : 1);
 		stage.draw(m);
+		effects.draw(m, shot, reduceMotion.matches, budget < 1000000, actors);
 		renderer.render(scene, camera);
 		const parallaxX = Math.round(-x * 95 - yaw * 1520);
 		const parallaxY = Math.round(
@@ -281,18 +324,6 @@ export function createArena(
 			') blur(' +
 			(grade * 6 + (place.id === 'damavand' ? 0 : 0.63)) +
 			'px)';
-		// Anchor screen effects to the focus plane even on an oblique close-up.
-		origin.set(x, y, 0).project(camera);
-		unit.set(x, y + 1, 0).project(camera);
-		const scale = (unit.y - origin.y) * height * 0.5;
-		effects.draw(
-			m,
-			(origin.x + 1) * width * 0.5 - x * scale,
-			(1 - origin.y) * height * 0.5 + y * scale,
-			scale,
-			shot,
-			reduceMotion.matches
-		);
 	}
 	function event(e: GameEvent, m: Match) {
 		director.event(e, m);
@@ -317,7 +348,7 @@ export function createArena(
 		initial = true;
 		shake = 0;
 		director = new Director(tallScenery);
-		effects = new Effects(fx, place.id);
+		effects.reset();
 	}
 	function dispose() {
 		observer.disconnect();
@@ -326,6 +357,7 @@ export function createArena(
 			contact.material.dispose();
 		}
 		stage.dispose();
+		effects.dispose();
 		key.shadow.dispose();
 		shadow.material.dispose();
 		plinth.material.dispose();

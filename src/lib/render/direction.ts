@@ -1,3 +1,4 @@
+import { stature } from './stature';
 import type { Match, GameEvent, Side } from '../game/types';
 import { FIRST_INTRO_FRAMES, SUPER_FREEZE } from '../game/combat';
 import { roster } from '../game/roster';
@@ -98,6 +99,11 @@ export class Director {
 		const first = this.tallScenery ? 0.61 + 0.12 * take : 0.13 + 0.39 * take;
 		const answer = (this.tallScenery ? 0.92 : 0.82) - 0.31 * take;
 		const portrait = elevated * 0.51 + (focus.id === 'ibn-sina' ? 0.055 : 0.02);
+		// A distant strike should light the defender and the floor under
+		// the impact. Return to the casting hands as the flash dissipates.
+		const contact = source ? ease(burst * 3) : 1;
+		const castX = source ? source.x + source.facing * (0.51 + source.progress * 1.2) : 0;
+		const castY = source ? source.y + 0.96 * stature(source.id) : 0;
 		return {
 			intro,
 			speaker,
@@ -116,7 +122,10 @@ export class Director {
 			color,
 			weight: reduced ? 0 : Math.max(zoom, opening, victory * 0.8),
 			aimX: focus.x + dx * (opening ? 0.48 - 0.18 * dolly : 0.29 + finalRound * 0.62),
-			aimY: focus.y + (opening ? 1.46 + 0.2 * dolly + portrait : 1.31 + elevated * 0.7 + lift),
+			aimY:
+				focus.y +
+				stature(focus.id) *
+					(opening ? 1.46 + 0.2 * dolly + portrait : 1.31 + elevated * 0.7 + lift),
 			yaw:
 				dx *
 				(opening
@@ -128,8 +137,8 @@ export class Director {
 				elevated +
 				lift +
 				(opening ? shoulder - (shoulder - 0.89) * dolly : 1.84 - 0.33 * unit(charging)),
-			lightX: source ? source.x + source.facing * (0.51 + source.progress * 1.2) : this.hitX,
-			lightY: source ? source.y + 0.96 : Math.max(this.hitY, 0.4)
+			lightX: castX + (this.hitX - castX) * contact,
+			lightY: castY + (Math.max(this.hitY, 0.4) - castY) * contact
 		};
 	}
 }

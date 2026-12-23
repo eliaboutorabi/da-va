@@ -621,14 +621,14 @@ function fullBeard(b: Sculpt, f: Visage) {
 	const brink = -12.4;
 	const place = (u: number, v: number, lift: number): V3 => {
 		const e = Math.abs(u);
-		const ragged = (0.35 * Math.sin(u * 19 + 2) + 0.22 * Math.sin(u * 33)) * clamp(1 - v * 2.5);
+		const ragged = (0.19 * Math.sin(u * 19 + 2) + 0.13 * Math.sin(u * 33)) * clamp(1 - v * 2.5);
 		const y = mix(outline(hem, e), outline(top, e), v) + ragged,
 			k = clamp((brink - y) / (brink + 16.75));
 		const [x, , z] = f.around(u * 1.4, Math.max(y, brink), lift);
 		return [x * (1 - 0.06 * k ** 1.4), y, 5.2 + (z - 5.2) * (1 - 0.3 * k * k) + 0.3 * k];
 	};
 	const depth = (u: number, v: number) =>
-		1.15 * (0.66 + 0.34 * Math.cos(u * 1.4)) * Math.max(0, 4 * v * (1 - v)) ** 0.45;
+		0.75 * (0.66 + 0.34 * Math.cos(u * 1.4)) * Math.max(0, 4 * v * (1 - v)) ** 0.45;
 	const n = 46,
 		outer = 35;
 	b.strip(
@@ -656,7 +656,7 @@ function fullBeard(b: Sculpt, f: Visage) {
 			to = Math.max(-0.08, from - 0.24 - 0.08 * Math.sin(i * 2.9));
 		// The mouth and lower lip stay clear.
 		if (Math.abs(u0) < 0.2 && from > 0.93) continue;
-		const r = 0.2 + 0.06 * Math.sin(i * 4.3),
+		const r = 0.12 + 0.052 * Math.sin(i * 4.3),
 			spin = i % 2 ? 1 : -1;
 		b.sweep(
 			BEARD[i % 13 === 6 ? 2 : [0, 1, 3, 0, 3][i % 5]],
@@ -675,18 +675,18 @@ function whiskers(b: Sculpt, f: Visage) {
 	b.oval(BEARD[3], [0, -13.3, 6.8], 5.8, 3.2, 5.2, 0, 12);
 	fullBeard(b, f);
 	for (const s of sides) {
-		// A full, proud moustache that sweeps down and lifts only at the tips.
+		// Broad salt-and-pepper whiskers, curling back into the cheek at the ends.
 		const stache: Knot[] = [
 			[-s * 0.19, -6.74, 13.44, 1.2],
-			[s * 2.6, -7.19, 14.14, 1.95],
-			[s * 4.78, -8, 13.71, 1.91],
-			[s * 6.3, -9.6, 13.4, 1.57],
-			[s * 7.54, -11.03, 13.2, 1.18],
-			[s * 8.7, -11.44, 12.8, 0.64],
-			[s * 9.6, -10.55, 12.2, 0.04]
+			[s * 2.6, -7.19, 13.41, 1.68],
+			[s * 4.78, -8, 12.58, 1.81],
+			[s * 6.3, -9.37, 11.16, 1.67],
+			[s * 7.54, -10.19, 10.03, 1.34],
+			[s * 8.79, -9.88, 9.35, 0.91],
+			[s * 9.56, -8.25, 8.52, 0.055]
 		];
 		// A slimmer core, so the combed hairs make the outline.
-		b.sweep(BEARD[0], curve(stache.map(([x, y, z, r]): Knot => [x, y, z, r * 0.78])), 8, 0.14);
+		b.sweep(BEARD[0], curve(stache.map(([x, y, z, r]): Knot => [x, y, z, r * 0.92])), 8, 0.08);
 		// Fine dark and silvered hairs sweep down across the roll, towards the tip.
 		const track = curve(stache, 3),
 			end = track.length - 1;
@@ -702,7 +702,7 @@ function whiskers(b: Sculpt, f: Visage) {
 						x,
 						y + 0.92 * r * Math.sin(a),
 						z + 0.92 * r * Math.cos(a),
-						[0.05, 0.24, 0.23, 0.18, 0.11, 0.02][j]
+						[0.03, 0.14, 0.14, 0.12, 0.09, 0.02][j]
 					];
 				}),
 				3
@@ -723,6 +723,25 @@ function whiskers(b: Sculpt, f: Visage) {
 /** Iron-grey curls: a tousled cap and a swept-back forelock. */
 function mane(b: Sculpt) {
 	b.oval(HAIR[3], [0, 4.6, -2.2], 12.8, 12.6, 12, 0, 14);
+	// Short curls settle over the bare temples and turn behind the ear.
+	for (const side of sides) {
+		for (let i = 0; i < 10; i++) {
+			const x = side * (10.4 + 0.37 * Math.sin(i * 1.21)),
+				z = 4.7 - 1.32 * i;
+			const h = 6.8 + 0.38 * Math.sin(i * 1.72) - i * 0.23;
+			b.sweep(
+				HAIR[i % 4],
+				curve([
+					[x, h, z, 0.51],
+					[x * 1.13, h - 1.14, z + 0.57, 0.74],
+					[x * 1.17, h - 2.22, z - 0.35, 0.65],
+					[x * 1.12, h - 3.35, z - 0.7, 0.42],
+					[x * 1.11, h - 4.22, z + 0.13, 0.04]
+				]),
+				5
+			);
+		}
+	}
 	// Elevation, curls in a full turn, bare half-angle left for the face.
 	const rows = [
 		[-0.38, 14, 1.95],

@@ -13,7 +13,7 @@ const pit = '#140c12';
 const lipInk = '#6a2b2a';
 const flesh = '#8a2a20';
 const fang = '#f0dcae';
-const locks = ['#a53f20', '#c65a2b', '#8a2f1b'];
+const locks = ['#d44314', '#ee7423', '#9f2f13'];
 
 // Z, top, underside and half-width of the skull; Z, rim, underside and half-width of the jaw.
 const SKULL = [
@@ -312,6 +312,18 @@ function anatomy(b: Sculpt) {
 	for (const s of sides) {
 		for (let i = 0; i < 8; i++) {
 			const low = i % 2;
+			for (let row = 0; row < 2; row++) {
+				const z = 19.52 - i * 1.42 - 0.61 * row;
+				scale(
+					b,
+					face,
+					(row + low) % 2 ? '#7d4328' : '#704031',
+					z,
+					s * (1.39 + 0.34 * row + 0.07 * low),
+					2.64,
+					0.66
+				);
+			}
 			scale(b, jaw, low ? hide : hideLit, 14 - 1.5 * i, s * (1.98 + low * 0.45), 3.4, 1.15);
 		}
 		// Masseter bridges the skull and mandible behind the lip corner.
@@ -455,8 +467,8 @@ function features(b: Sculpt) {
 		// Brow blade, gilt lower edge and the row of thorns it carries.
 		const brow: number[][] = [
 			[13.6, 1.05, 0.25, 0.42],
-			[11.7, 0.95, 0.45, 0.95],
-			[9.5, 0.92, 0.55, 1.25],
+			[11.7, 0.95, 0.51, 1.24],
+			[9.5, 0.92, 0.7, 1.48],
 			[6.5, 0.93, 0.6, 1.2],
 			[3, 0.98, 0.9, 0.9],
 			[-1.5, 1.0, 3.2, 0.03]
@@ -626,7 +638,7 @@ function mane(b: Sculpt) {
 			curl(
 				b,
 				locks[(j + (near ? 1 : 0)) % 3],
-				near ? [s * 11.2 * x, 3.5 + 11 * y, -1.5] : [s * 12 * x, 3 + 11 * y, -6.5],
+				near ? [s * 11.2 * x, 3.5 + 11 * y, 1.05] : [s * 12 * x, 3 + 11 * y, -6.5],
 				near
 					? [s * 0.8 * x, Math.max(0.7 * y, -0.3), -0.55]
 					: [s * 0.62 * x, Math.max(0.55 * y, -0.4), -0.75],

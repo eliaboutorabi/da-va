@@ -123,8 +123,7 @@ function ringlet(b: Bust, tone: string, c: Curl, knots: number, n: number) {
 	);
 }
 
-/** Square-cut and wide: the combed volume below carries rows of snail curls in
- * the manner of the kings carved at Persepolis, silver either side of the chin. */
+/** Broad and flowing, with two silver streaks flanking the chin. */
 function royalBeard(b: Bust, face: Face, tones: string[]) {
 	const top: [number, number][] = [
 		[0, -9.42],
@@ -165,32 +164,26 @@ function royalBeard(b: Bust, face: Face, tones: string[]) {
 	const depth = (u: number, v: number) =>
 		girth * (0.55 + 0.45 * Math.cos(u * 1.4)) * Math.max(0, 4 * v * (1 - v)) ** 0.45;
 
-	[
-		{ v: 0.51, count: 6, reach: 0.65, size: 1.09 },
-		{ v: 0.28, count: 7, reach: 0.7, size: 1.24 },
-		{ v: 0.07, count: 8, reach: 0.72, size: 1.32 }
-	].forEach(({ v, count, reach, size }, row) => {
-		for (let i = 0; i < count; i++) {
-			const u = ((2 * i) / (count - 1) - 1) * reach,
-				turn = u < 0 ? -1 : 1,
-				silver = row === 1 && (i === 2 || i === 4);
-			b.sweep(
-				silver ? tones[2] : tones[(i + row) % 2 ? 1 : 3],
-				Array.from({ length: 12 }, (_, j): Knot => {
-					const t = j / 11,
-						a = t * 2.64 * Math.PI + 0.34 * Math.sin(i * 2 + row),
-						r = size * (1 - 0.68 * t),
-						du = u + (turn * r * Math.sin(a)) / 11.5,
-						dv = v + (r * Math.cos(a)) / 11.5;
-					return [
-						...place(du, dv, depth(u, Math.max(0.1, v)) + -0.04 + 0.52 * t),
-						0.57 * (1 - 0.84 * t)
-					];
-				}),
-				4
-			);
-		}
-	});
+	for (let i = 0; i < 39; i++) {
+		const u = (i - 19) * 0.042;
+		const silver = Math.abs(Math.abs(u) - 0.34) < 0.083;
+		const phase = i * 1.3;
+		b.sweep(
+			silver ? tones[i % 2 ? 2 : 3] : tones[i % 4 === 0 ? 3 : i % 2],
+			Array.from({ length: 9 }, (_, j): Knot => {
+				const t = j / 8;
+				const du =
+					u + 0.036 * Math.sin(phase + 8 * t) + 0.07 * Math.sin(t * Math.PI) * Math.sign(u);
+				const v = 0.89 - 0.93 * t + 0.05 * Math.sin(phase);
+				const lift = depth(du, Math.max(0.04, Math.min(v, 0.98))) + 0.27 * Math.sin(t * 3.14);
+				return [
+					...place(du, v, lift),
+					0.04 + (0.21 + 0.11 * Math.cos(phase)) * Math.sin(t * Math.PI)
+				];
+			}),
+			4
+		);
+	}
 	// Curled tips break the straight hem into a crisp silhouette.
 	for (let i = 0; i < 9; i++) {
 		const u = (i / 8 - 0.5) * 1.34,
@@ -198,8 +191,8 @@ function royalBeard(b: Bust, face: Face, tones: string[]) {
 		b.sweep(
 			tones[i === 3 || i === 5 ? 2 : i % 2],
 			[
-				[...place(u, 0.14, 0.5), 0.55],
-				[...place(u + turn * 0.025, 0.01, 0.65), 0.68],
+				[...place(u, 0.14, 0.5), 0.34],
+				[...place(u + turn * 0.025, 0.01, 0.65), 0.41],
 				[...place(u + turn * 0.05, -0.1, 0.45), 0.44],
 				[...place(u, -0.13, 0.3), 0.2],
 				[...place(u - turn * 0.02, -0.07, 0.55), 0.03]
@@ -328,7 +321,7 @@ function muralCrown(b: Bust, lapis: string, gem: string) {
 
 function jamshid(): Sculpt {
 	const { skin, base, gem } = courtPalettes.jamshid;
-	const tones = ['#1d171a', '#30272c', '#82747a', '#43393e'];
+	const tones = ['#211c22', '#443e43', '#a39a92', '#685f62'];
 	const face = heroFace(
 		skin,
 		{
@@ -480,8 +473,8 @@ function dandyWhiskers(b: Bust, face: Face, tones: string[]) {
 		const track = curve(
 			on(face, s, 0.2, [
 				[0.1, -7.02, 0.24],
-				[1.3, -7.12, 0.47],
-				[2.9, -7.62 + lift * 0.5, 0.42],
+				[1.3, -7.12, 0.63],
+				[2.9, -7.62 + lift * 0.5, 0.51],
 				[4.4, -7.66 + lift, 0.29],
 				[5.65, -6.95 + lift, 0.19],
 				[6.2, -5.85 + lift, 0.11],

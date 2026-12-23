@@ -3,6 +3,7 @@ import { FIRST_INTRO_FRAMES, FPS, SUPER_FREEZE } from '../game/combat';
 import { openingLine } from '../game/dialogue';
 import type { FighterId, Match } from '../game/types';
 import type { Shot } from './direction';
+import { portrait } from './portrait';
 import { fighterMaterial } from './material';
 
 // Hand timing for muted play, device speech and unavailable recordings.
@@ -45,10 +46,10 @@ export function expression(id: FighterId) {
 	const restingBrow =
 		id === 'kaveh'
 			? 0.47
-			: id === 'rostam' || id === 'gordafarid'
+			: id === 'rostam' || id === 'zahak'
 				? 0.36
-				: id === 'ibn-sina'
-					? 0.15
+				: id === 'ibn-sina' || queen || id === 'rudabeh'
+					? 0.12
 					: 0.24;
 	const material = fighterMaterial();
 	const surface = material.onBeforeCompile.bind(material);
@@ -66,7 +67,7 @@ export function expression(id: FighterId) {
 			float radius = face.w > -6. ? 2.34 : 2.87;
 			float span = 1.-smoothstep(.15,radius,x);
 			float gape = face.x * (.37+.63*span) * (face.w > -6. ? .99 : 1.24);
-			float lip = portraitPoint.y-face.w+gape*.48;
+			float lip = portraitPoint.y-face.w+gape*.49;
 			float part = 1.-smoothstep(.43*gape,.51*gape+.10,abs(lip));
 			float opening = (1.-smoothstep(.67*radius,radius,x))*part*
 				smoothstep(7.,10.,portraitPoint.z)*smoothstep(.01,.28,face.x);
@@ -91,11 +92,11 @@ export function expression(id: FighterId) {
 			float bridge = face.z - portraitPoint.y;
 			vec2 socket = vec2(offset*.34, (bridge+.54)*.52);
 			float arch = exp(-dot(socket,socket)) * front * (1.-glint);
-			outgoingLight *= 1.-vec3(.54,.62,.64)*arch;
+			outgoingLight *= 1.-vec3(.43,.53,.56)*arch;
 			// The brow casts a narrow second shadow just above the lashes.
 			vec2 lidFold=vec2(offset*.4,(bridge+1.14-.12*offset*offset)*1.20);
 			float socketShade=exp(-dot(lidFold,lidFold)) * front * skin;
-			outgoingLight *= 1.-vec3(.52,.64,.68)*socketShade;
+			outgoingLight *= 1.-vec3(.42,.53,.57)*socketShade;
 			float scale = face.w > -6. ? .88 : 1.;
 			vec2 nose = vec2((x/scale-1.45)*1.32,(bridge/scale-5.65)*1.04);
 			float wing = exp(-dot(nose,nose)) * front;
@@ -133,7 +134,7 @@ export function expression(id: FighterId) {
 			float jaw = front*(1.-smoothstep(3.1,10.5,x))*
 				(1.-smoothstep(-.30,.22,position.y-face.w))*smoothstep(-30.,-12.,position.y);
 			float corner = smoothstep(1.2,3.3,x)*(1.-smoothstep(3.3,6.,x));
-			float angle = .098*face.x*jaw*(1.-.73*corner*(1.-smoothstep(.1,2.4,abs(position.y-face.w))));
+			float angle = .095*face.x*jaw*(1.-.52*corner*(1.-smoothstep(.1,2.4,abs(position.y-face.w))));
 			transformed.y -= position.z*angle;
 			transformed.z += (position.y+2.)*angle;
 			float eyeX = face.z>3. ? 3.88 : face.z > 1.4 ? 4.95 : 4.49;
@@ -216,5 +217,6 @@ export function expression(id: FighterId) {
 						? squint + (0.9 - squint) * Math.sin((blink * Math.PI) / 0.14)
 						: squint;
 	}
-	return { material, animate };
+	const sculpt = portrait(id, material);
+	return { material, animate, sculpt };
 }
