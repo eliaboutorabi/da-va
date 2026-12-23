@@ -277,3 +277,27 @@ test('voice gallery plays local Persian recordings and interrupts a playlist on 
 	await expect(gallery.locator('button[aria-pressed=true]')).toHaveCount(0);
 	await expect(gallery.getByText('پخش همه')).toBeVisible();
 });
+
+test('review flags survive a refresh and export the speaker, line and pronunciation', async ({
+	page
+}) => {
+	await page.goto('/?voices=1');
+	const row = page.getByRole('button', { name: 'رویارویی آناهیتا' });
+	await row.click();
+	await page.getByRole('button', { name: 'نیاز به اصلاح' }).click();
+	const note = page.getByRole('textbox', { name: 'توضیح تلفظ' });
+	await note.fill('آب را');
+	await note.press('m');
+	await expect(note).toHaveValue('آب راm');
+	await page.reload();
+	await expect(row).toHaveClass(/marked/);
+	await row.click();
+	await expect(note).toHaveValue('آب راm');
+	const href = await page.getByRole('link', { name: 'دانلود فهرست' }).getAttribute('href');
+	expect(decodeURIComponent(href ?? '')).toContain(
+		'آناهیتا · رویارویی (anahita/rival)\n«ای حکیم، آب را می‌شناسی؟»\nآب راm'
+	);
+	await page.getByRole('button', { name: 'حذف علامت' }).click();
+	await expect(page.locator('.marked')).toHaveCount(0);
+	await expect(note).toHaveCount(0);
+});

@@ -6,6 +6,11 @@
 		Volume2,
 		VolumeX,
 		AudioLines,
+		Flag,
+		Copy,
+		Download,
+		Save,
+		RotateCw,
 		Square,
 		Maximize,
 		Minimize,
@@ -22,7 +27,17 @@
 		LayoutGrid,
 		BookOpen
 	} from '@lucide/svelte';
-	import { GameAudio, hasRecording, type Line } from '../lib/audio';
+	import { GameAudio, hasRecording } from '../lib/audio';
+	import {
+		lineNames,
+		lines,
+		readNotes,
+		reviewKey,
+		storageKey,
+		maxNote,
+		report,
+		type Notes
+	} from '../lib/game/voice-review';
 	import {
 		createMatch,
 		AIR_RECOVERY_COST,
@@ -101,13 +116,60 @@
 	const touchLabels = ['◀', '▶', '▲', '▼', 'م', 'ل', 'د', 'و', '★'];
 	const touchNames = ['چپ', 'راست', 'پرش', 'نشستن', 'مشت', 'لگد', 'دفاع', 'ویژه', 'نهایی'];
 	const audio = new GameAudio();
-	const lineNames = { intro: 'ورود', rival: 'رویارویی', super: 'نهایی', win: 'پیروزی' };
-	const lines = Object.keys(lineNames) as Line[];
 	const cast = ids.filter((id) => lines.some((line) => hasRecording(id, line)));
 	const playlist = cast.flatMap((id) =>
 		lines.filter((line) => hasRecording(id, line)).map((line) => ({ id, line }))
 	);
 	let playing = $state<number | null>(null);
+	let selected = $state(0);
+	let selectedTake = $derived(playlist[selected]);
+	let key = $derived(reviewKey(selectedTake));
+	let notes = $state<Notes>({});
+	let count = $derived(Object.keys(notes).length);
+	let summary = $derived(report(notes));
+	let flagged = $derived(notes[key] !== undefined);
+	let feedback = $state('');
+	let persistent = $state(true);
+	let saving = $state(false);
+	let localReview = $state(false);
+	function updateReview(value?: string) {
+		if (value === undefined) delete notes[key];
+		else notes[key] = value;
+		feedback = '';
+		try {
+			localStorage.setItem(storageKey, JSON.stringify(notes));
+			persistent = true;
+		} catch {
+			persistent = false;
+		}
+	}
+	function hold() {
+		// Keep the current line selected when the listener starts typing.
+		if (continuous) stopPreview();
+	}
+	async function sendReview(toProject: boolean) {
+		hold();
+		const snapshot = summary;
+		saving = true;
+		try {
+			if (toProject) {
+				const response = await fetch('/__dava_voice_review', {
+					method: 'POST',
+					headers: { 'Content-Type': 'application/json' },
+					body: JSON.stringify(notes)
+				});
+				if (response.status !== 201) throw new Error('Local save failed');
+			} else await navigator.clipboard.writeText(snapshot);
+			if (snapshot === summary)
+				feedback = toProject
+					? 'در این رایانه ثبت شد. در گفتگو خبر بده تا بررسی کنم.'
+					: 'فهرست کپی شد. آن را در گفتگو بفرست.';
+		} catch {
+			feedback = 'فهرست را دانلود کن و در گفتگو بفرست.';
+		} finally {
+			saving = false;
+		}
+	}
 	let continuous = $state(false);
 	let failed = $state(false);
 	let previewSession = 0;
@@ -127,6 +189,7 @@
 		continuous = all;
 		for (let i = index; i < playlist.length; i++) {
 			playing = i;
+			selected = i;
 			const { id, line } = playlist[i];
 			const played = await audio.preview(id, line);
 			if (session !== previewSession) return;
@@ -364,6 +427,7 @@
 		}
 	}
 	function keydown(e: KeyboardEvent) {
+		if (e.target instanceof HTMLInputElement || e.isComposing) return;
 		if (e.metaKey || e.altKey || e.ctrlKey) return;
 		audio.unlock();
 		if (screen === 'game' && bindings.has(e.code)) {
@@ -453,6 +517,13 @@
 		for (const s of sides) if (cue[s] && game.frame >= cueTime[s]) cue[s] = '';
 	}
 	onMount(() => {
+		localReview =
+			import.meta.env.DEV && ['localhost', '127.0.0.1', '[::1]'].includes(location.hostname);
+		try {
+			notes = readNotes(JSON.parse(localStorage.getItem(storageKey) ?? '{}'));
+		} catch {
+			persistent = false;
+		}
 		if (new URLSearchParams(location.search).has('voices')) voices();
 		let raf = 0;
 		function frame(now: number) {
@@ -842,15 +913,39 @@
 				{#if continuous}<Square />توقف{:else}<Play />پخش همه{/if}
 			</button>
 		</div>
-		<div class="line-display" aria-live="polite">
-			{#if playing !== null}
-				{const entry = $derived(playlist[playing])}
-				<strong>{roster[entry.id].name}</strong> «{dialogue[entry.id][entry.line]}»
-			{:else if failed}
-				صدا پخش نشد. اتصال اینترنت را بررسی کن.
-			{:else}
-				برای شنیدن هر جمله، دکمهٔ آن را بزن.
+		<div class="review">
+			<div class="listen-line">
+				<button class="replay" aria-label="پخش دوباره" onclick={() => void listen(selected)}>
+					{#if playing === selected}<Square />{:else}<RotateCw />{/if}
+				</button>
+				<div class="line-display" aria-live="polite">
+					<strong>{roster[selectedTake.id].name} · {lineNames[selectedTake.line]}</strong>
+					«{dialogue[selectedTake.id][selectedTake.line]}»
+				</div>
+				<button
+					class="flag"
+					aria-pressed={flagged}
+					onclick={() => {
+						hold();
+						updateReview(flagged ? undefined : '');
+					}}
+				>
+					<Flag />
+					{flagged ? 'حذف علامت' : 'نیاز به اصلاح'}
+				</button>
+			</div>
+			{#if flagged}
+				<input
+					class="note"
+					aria-label="توضیح تلفظ"
+					placeholder="تلفظ درست یا دلیل بازخوانی (اختیاری)"
+					maxlength={maxNote}
+					value={notes[key] ?? ''}
+					onfocus={hold}
+					oninput={(e) => updateReview(e.currentTarget.value)}
+				/>
 			{/if}
+			{#if failed}<small>صدا پخش نشد. اتصال اینترنت را بررسی کن.</small>{/if}
 		</div>
 		{#each cast as id (id)}
 			<div class="voice-row">
@@ -861,17 +956,51 @@
 					)}
 					<button
 						disabled={index < 0}
+						class={{
+							marked: notes[reviewKey({ id, line })] !== undefined,
+							selected: selected === index
+						}}
 						aria-label={lineNames[line] + ' ' + roster[id].name}
 						aria-pressed={playing === index}
 						title={dialogue[id][line]}
 						onclick={() => void listen(index)}
 					>
-						{#if playing === index}<AudioLines />{:else}<Play />{/if}
+						{#if notes[reviewKey({ id, line })] !== undefined}<Flag
+							/>{:else if playing === index}<AudioLines />{:else}<Play />{/if}
 						{lineNames[line]}
 					</button>
 				{/each}
 			</div>
 		{/each}
+		<div class="report">
+			{#if count}
+				<span>بازخوانی ({fa(count)})</span>
+				{#if localReview}
+					<button disabled={saving} onclick={() => void sendReview(true)}>
+						<Save /> ثبت در رایانه
+					</button>
+				{/if}
+				<button disabled={saving} onclick={() => void sendReview(false)}><Copy /> کپی فهرست</button>
+				<a
+					download="dava-retakes.txt"
+					aria-label="دانلود فهرست"
+					title="دانلود فهرست"
+					href={'data:text/plain;charset=utf-8,' + encodeURIComponent(summary.toWellFormed())}
+				>
+					<Download />
+				</a>
+			{:else}
+				<span>هر جمله را بشنو و اگر ایرادی داشت، «نیاز به اصلاح» را بزن.</span>
+			{/if}
+		</div>
+		<small class="save-status" role="status">
+			{feedback ||
+				(!persistent
+					? 'یادداشت‌ها در این مرورگر ذخیره نمی‌شوند.'
+					: count
+						? 'علامت‌ها در این مرورگر ذخیره می‌شوند.'
+						: '')}
+		</small>
 	{:else}
 		<nav>
 			<button class={{ chosen: !moves }} onclick={() => (moves = 0)}>

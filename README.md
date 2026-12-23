@@ -83,6 +83,8 @@
 
 **صدا و زیرنویس** — بعضی مرورگرها برای پخش صدا به یک کلیک یا فشردن یک کلید نیاز دارند. با `M` صدا را قطع و وصل کن. در بخش «صداها» می‌توانی هر یک از ۲۴ جملهٔ ضبط‌شده را جداگانه یا همه را پشت سر هم بشنوی. برای شنیدن گفت‌وگوی رقیبان، رستم را روبه‌روی دیو سپید یا آناهیتا را روبه‌روی ابن‌سینا بگذار. کاوه و گردآفرید در صورت دسترسی به صدای فارسیِ دستگاه صحبت می‌کنند. حتی وقتی صدا قطع است، زیرنویس فارسی نمایش داده می‌شود.
 
+**بازبینی صدا** — در «صداها»، پس از انتخاب هر جمله «نیاز به اصلاح» را بزن. اگر خواستی تلفظ درست را هم بنویس. علامت‌ها در همان مرورگر می‌مانند. با «کپی فهرست» یا دکمهٔ دانلود، فهرست را برای بازخوانی بفرست. در نسخهٔ محلی، «ثبت در رایانه» یک نسخه از فهرست را روی همین دستگاه ذخیره می‌کند.
+
 </div>
 
 ## Develop
@@ -93,6 +95,8 @@ Use Node.js 24 and npm. Run the following commands from the project root.
 npm ci
 npm run dev
 ```
+
+The development server accepts explicit voice review exports from localhost, storing each list in `~/.local/share/da-va/voice-reviews/` outside the repository. The static site supports clipboard and download only. Flags never trigger automatic voice generation.
 
 Checks and browser tests use Vitest and Playwright.
 
