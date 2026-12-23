@@ -55,6 +55,7 @@ export function spar(m: Battle, mode: Drill, pad: Controls) {
 		return input;
 	}
 	if (mode === 'Jump kick' && rival.action === 'jump') {
+		input.up = rival.vy > 0;
 		input.kick = !rival.recovering && rival.vy <= 0;
 		return input;
 	}

@@ -43,7 +43,15 @@ export type Move = {
 
 // Durations in 60 Hz ticks. Distances include the opponent's hurt radius.
 export const basics: Record<Basic | 'throw', Move> = {
-	punch: { startup: 6, active: 3, recovery: 8, damage: 4, reach: 1.3, advance: 0.08 },
+	punch: {
+		startup: 6,
+		active: 3,
+		recovery: 8,
+		damage: 4,
+		reach: 1.3,
+		advance: 0.08,
+		height: 'high'
+	},
 	cross: { startup: 8, active: 4, recovery: 11, damage: 5, reach: 1.4, advance: 0.3 },
 	kick: { startup: 10, active: 4, recovery: 13, damage: 6, reach: 1.46, advance: 0.16 },
 	uppercut: {

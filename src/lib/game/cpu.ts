@@ -1,4 +1,14 @@
-import { basics, isSignature, MIRAGE_REACH, moves, runningCross, sweep, type Move } from './moves';
+import {
+	basics,
+	isSignature,
+	jumpPunch,
+	jumpKick,
+	MIRAGE_REACH,
+	moves,
+	runningCross,
+	sweep,
+	type Move
+} from './moves';
 import { AIR_RECOVERY_COST } from './combat';
 import {
 	neutral,
@@ -26,12 +36,21 @@ const runningRange = punchReach(runningCross);
 function readAttack(f: FighterState) {
 	const move = f.action;
 	if (isSignature(move)) return moves[f.id][move];
+	if (move === 'punch' && f.airborne) return jumpPunch;
+	if (move === 'kick' && f.airborne) return jumpKick;
 	if (move === 'kick' && f.crouching) return sweep;
 	if (move in basics) return basics[move as keyof typeof basics];
 }
 
+// A crouch may be a low guard. Read the stance without inspecting inputs.
+function looksGuarded(foe: FighterState) {
+	return (
+		foe.action === 'block' || foe.action === 'crouch' || (foe.action === 'walk' && foe.moving < 0)
+	);
+}
+
 function wantsDownSpecial(me: FighterState, foe: FighterState) {
-	const blocking = foe.action === 'block';
+	const blocking = looksGuarded(foe);
 	switch (me.id) {
 		case 'rostam':
 			return blocking && !foe.crouching;
@@ -320,7 +339,7 @@ export function createCpu(difficulty: Difficulty, seed = 1951) {
 		if (
 			me.meter === 100 &&
 			distance < power.reach + (power.advance ?? 0) &&
-			(foe.action !== 'block' || power.grab) &&
+			(!looksGuarded(foe) || power.grab) &&
 			random() < 0.65
 		) {
 			c.super = true;
@@ -342,7 +361,7 @@ export function createCpu(difficulty: Difficulty, seed = 1951) {
 		const poke =
 			(me.heat && difficulty === 'hard') ||
 			((me.id === 'rostam' || me.id === 'sudabeh') && distance > 1.54);
-		if (poke && distance < crossRange && foe.action !== 'block' && random() < 0.44) {
+		if (poke && distance < crossRange && !looksGuarded(foe) && random() < 0.44) {
 			c.punch = true;
 			c[forward] = distance >= jabRange;
 			return wait(now, pause, c);
@@ -380,7 +399,7 @@ export function createCpu(difficulty: Difficulty, seed = 1951) {
 			return wait(now, pause, c);
 		}
 		const choice = random();
-		if (foe.action === 'block' && random() < level.caution + 0.15) {
+		if (looksGuarded(foe) && random() < level.caution + 0.15) {
 			if (distance < 1.36 && choice < 0.53) c.punch = c.kick = true;
 			else {
 				c.kick = true;

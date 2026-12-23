@@ -448,7 +448,8 @@ describe('Backstep timing and missed attacks', () => {
 			defender.x = 4;
 			evade(m, overhead, 16, lead);
 			if (lead === 4) {
-				expect(defender).toMatchObject({ action: 'hit', timing: 0, health: 91 });
+				// Still holding away after the dodge window grants an ordinary block.
+				expect(defender).toMatchObject({ action: 'block', timing: 0, health: 100 });
 				return;
 			}
 			expect(m.events).toMatchObject([{ type: 'parry', action: 'dash', side: 1 }]);

@@ -30,6 +30,10 @@ const BEAT_WINDOW = 11;
 const EDGE = 4;
 const BODY = 1.18;
 const GRAVITY = 0.006;
+// Ordinary jumps use a quicker arc than launches, throws and character dives.
+const JUMP_SPEED = 0.145;
+const JUMP_GRAVITY = 0.0096;
+const JUMP_ROLL = 5;
 type Command = Attack | 'jump' | 'dash';
 const ESCAPE_WINDOW = 10;
 const DASH_WINDOW = 13;
@@ -41,6 +45,7 @@ interface Actor extends FighterState {
 	side: Side;
 	vx: number;
 	vy: number;
+	jumpTicks: number;
 	age: number;
 	duration: number;
 	move?: Move;
@@ -94,6 +99,7 @@ function spawn(id: FighterId, side: Side, wins = 0): Actor {
 		y: 0,
 		vx: 0,
 		vy: 0,
+		jumpTicks: 0,
 		health: 100,
 		meter: 20,
 		timing: 0,
@@ -195,11 +201,14 @@ function capture(m: Battle, f: Actor, input: Controls) {
 	const releasedSpecial = (f.pressed & ~mask & 8) !== 0;
 	f.pressed = mask;
 	const direction = +input.right - +input.left;
+	// Finish a diagonal that began during hitstop, even if both keys are
+	// released before the first live tick.
+	if (f.queue?.command === 'jump' && !f.queue.direction && direction) f.queue.direction = direction;
 	// A fresh guard press during launch or hitstop arms an air recovery.
 	if (f.knocked && edges & 128 && f.meter >= AIR_RECOVERY_COST)
 		f.recoveryDirection = direction || -f.facing;
 	const forward = direction === f.facing;
-	const tap = direction !== 0 && !!(edges & 96);
+	const tap = direction !== 0 && !!(edges & 96) && !input.up && !input.down;
 	const dash = tap && f.tapDirection === direction && f.tapAge > 0;
 	if (tap) {
 		f.tapDirection = direction;
@@ -286,6 +295,19 @@ function canChain(from: Action, to: Attack) {
 	return from === 'uppercut' && (to === 'kick' || to === 'cross');
 }
 
+function jumpVelocity(f: Actor, direction: number) {
+	return direction * (direction === f.facing ? 0.092 : 0.07);
+}
+
+function takeOff(m: Battle, f: Actor, direction: number) {
+	change(f, 'jump');
+	f.confirm = f.tapAge = 0;
+	f.jumpTicks = 1;
+	f.vy = JUMP_SPEED;
+	f.vx = jumpVelocity(f, direction);
+	emit(m, 'jump', f);
+}
+
 function command(m: Battle, f: Actor) {
 	const pending = f.queue;
 	if (!pending) return;
@@ -304,11 +326,7 @@ function command(m: Battle, f: Actor) {
 		f.confirm = 0;
 	} else if (key === 'jump') {
 		if (!free || f.airborne) return;
-		change(f, 'jump');
-		f.confirm = 0;
-		f.vy = 0.119;
-		f.vx = direction * 0.057;
-		emit(m, 'jump', f);
+		takeOff(m, f, direction);
 	} else {
 		const cancel =
 			f.confirm > 0 &&
@@ -378,12 +396,27 @@ function act(m: Battle, f: Actor, c: Controls) {
 	// Preserve the dive pose for every frozen frame of the impact.
 	if (f.rebound) change(f, 'jump', 4);
 	if (f.duration && f.age >= f.duration) recover(f, c);
-	command(m, f);
+	const direction = +c.right - +c.left;
+	if (f.queue) command(m, f);
+	else if (c.up && !f.airborne && !f.duration) takeOff(m, f, direction);
 	if (f.buffer > 0 && --f.buffer === 0) f.queue = undefined;
 	if (f.confirm > 0) f.confirm--;
-	const direction = +c.right - +c.left;
-	// Let players feint a running strike by braking into guard.
-	if (f.action === 'dash' && f.age >= DASH_COMMIT && c.block) change(f, 'block');
+	// Start rising immediately. Lock the horizontal direction as soon as the
+	// second key/stick axis arrives. A quick forward tap gives a short hop.
+	if (f.jumpTicks > 1 && f.jumpTicks <= JUMP_ROLL + 1) {
+		if (!f.vx && direction) f.vx = jumpVelocity(f, direction);
+		if (!c.up && f.jumpTicks <= 4 && f.vx * f.facing > 0) {
+			f.vy = Math.min(f.vy, 0.068);
+			f.vx = f.facing * 0.067;
+		}
+	}
+	// Brake a run with back. Down-back also plants a low guard mid-retreat.
+	if (
+		f.action === 'dash' &&
+		f.age >= DASH_COMMIT &&
+		(c.block || (direction === -f.facing && (f.moving > 0 || c.down)))
+	)
+		change(f, 'idle');
 	if (f.action === 'dash' || f.action === 'rise') {
 		const velocity = f.action === 'dash' ? f.dashSpeed : 0.062;
 		f.x += velocity * f.moving * f.facing * (1.2 - (f.age / f.duration) * 0.65);
@@ -448,7 +481,7 @@ function act(m: Battle, f: Actor, c: Controls) {
 	f.progress = f.duration
 		? Math.min(1, f.age / f.duration)
 		: f.airborne
-			? Math.max(0, Math.min(1, 0.5 - f.vy / 0.238))
+			? Math.max(0, Math.min(1, 0.5 - f.vy / (f.jumpTicks ? 2 * JUMP_SPEED : 0.238)))
 			: 0;
 }
 
@@ -457,7 +490,11 @@ function physics(f: Actor) {
 	f.x = clamp(f.x + f.vx);
 	f.y = Math.max(0, f.y + f.vy);
 	f.airborne = f.y > 0;
-	f.vy = f.airborne ? f.vy - GRAVITY : 0;
+	f.vy = f.airborne ? f.vy - (f.jumpTicks ? JUMP_GRAVITY : GRAVITY) : 0;
+	if (f.jumpTicks) {
+		if (f.airborne) f.jumpTicks++;
+		else f.vx = f.jumpTicks = 0;
+	}
 	const drifting = f.airborne && f.action !== 'hit' && f.action !== 'ko' && f.action !== 'thrown';
 	if (!drifting) f.vx = f.action === 'jump' ? 0 : f.vx * 0.82;
 }
@@ -519,7 +556,7 @@ function missed(f: Actor) {
 const starlight: Move = { ...moves.jamshid.forward, height: 'high', damage: 5 };
 const double: Move = { ...moves.akvan.special, damage: 7 };
 
-function detect(from: Actor, to: Actor): Contact | undefined {
+function detect(from: Actor, to: Actor, defense: Controls): Contact | undefined {
 	if (
 		to.action === 'downed' ||
 		to.action === 'rise' ||
@@ -592,8 +629,15 @@ function detect(from: Actor, to: Actor): Contact | undefined {
 	}
 	if (height === 'high' && to.crouching) return;
 	const low = height === 'low';
-	const guarding =
-		to.action === 'block' && !(low && !to.crouching) && !(height === 'overhead' && to.crouching);
+	// Re-evaluate away at contact, after any vault or side switch. An attack
+	// or hit reaction cannot hide behind a held direction.
+	const away = +defense.right - +defense.left === -to.facing;
+	const retreat =
+		away &&
+		(to.action === 'walk' ||
+			to.action === 'crouch' ||
+			(to.action === 'dash' && to.moving < 0 && to.age >= DASH_COMMIT));
+	const guarding = !to.airborne && (to.action === 'block' || retreat) && low === to.crouching;
 	const countering =
 		to.move?.counter &&
 		to.age < to.move.active &&
@@ -613,7 +657,8 @@ function detect(from: Actor, to: Actor): Contact | undefined {
 	else if (move.grab) result = 'grab';
 	else if (key !== 'super' && countering) result = 'counter';
 	else if (guarding)
-		result = key !== 'super' && !to.duration && to.guardTime <= 7 ? 'parry' : 'block';
+		result =
+			key !== 'super' && !to.duration && to.guardTime > 0 && to.guardTime <= 7 ? 'parry' : 'block';
 	else if (to.armored && key in basics) result = 'armor';
 	return {
 		from,
@@ -647,7 +692,7 @@ function damage(from: Actor, to: Actor, amount: number, scale = true) {
 }
 
 function hurt(f: Actor, stun: number, push: number, lift = 0) {
-	f.confirm = 0;
+	f.confirm = f.jumpTicks = 0;
 	f.vx = push;
 	if (f.airborne) {
 		// Pop low juggles up slightly, but don't stack another launch on a jump.
@@ -1000,8 +1045,8 @@ export function step(m: Battle, inputs: [Controls, Controls]): void {
 		if (f.grapple) grapple(m, m.fighters[1 - f.side], f);
 	}
 	// Snapshot BOTH contacts before changing either actor. This preserves trades and double KOs.
-	const left = detect(a, b);
-	const right = detect(b, a);
+	const left = detect(a, b, inputs[1]);
+	const right = detect(b, a, inputs[0]);
 	// A clean strike beats a throw. Simultaneous grabs push both fighters apart.
 	if (left?.result === 'grab' && right?.result === 'grab') {
 		escape(m, a, b);

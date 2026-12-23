@@ -25,6 +25,8 @@ export const keys: Record<keyof Controls, string>[] = [
 	}
 ];
 export const bindings = new Set(keys.flatMap((k) => Object.values(k)));
+const motion = ['left', 'right', 'up', 'down'] as const;
+const directionKeys = new Set(keys.flatMap((layout) => motion.map((key) => layout[key])));
 const actions = Object.keys(neutral()) as (keyof Controls)[];
 export type Command =
 	| 'left'
@@ -57,11 +59,14 @@ export function decodePad(p: Gamepad) {
 	const b = (i: number) => !!p.buttons[i]?.pressed;
 	const x = p.axes[0] ?? 0,
 		y = p.axes[1] ?? 0;
+	// A diagonal splits deflection between axes. Avoid losing the vertical
+	// input when the stick is held at an angle with a lighter touch.
+	const vertical = Math.abs(x) > 0.45 ? 0.45 : 0.55;
 	const directions = {
 		left: b(14) || x < -0.45,
 		right: b(15) || x > 0.45,
-		up: b(12) || y < -0.55,
-		down: b(13) || y > 0.55
+		up: b(12) || y < -vertical,
+		down: b(13) || y > vertical
 	};
 	return {
 		controls: {
@@ -105,10 +110,14 @@ export class Input {
 			this.taps.add(action);
 		} else this.touch.delete(id);
 	}
-	reset() {
-		this.held.clear();
+	reset({ keepDirections = false } = {}) {
+		// Skipping an intro must not eat movement already held on the way in.
+		// Pause and loss of focus still need a full release.
+		for (const code of this.held)
+			if (!keepDirections || !directionKeys.has(code)) this.held.delete(code);
+		for (const [id, action] of this.touch)
+			if (!keepDirections || !motion.some((key) => action === key)) this.touch.delete(id);
 		this.buffered.clear();
-		this.touch.clear();
 		this.taps.clear();
 		for (const pending of this.padTaps) pending.clear();
 	}
