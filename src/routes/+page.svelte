@@ -103,6 +103,11 @@
 			'هنگام خیز به جلو مشت یا لگد بزن تا ضربه قدرت بیشتری بگیرد. با دفاع می‌توانی خیز را متوقف کنی.'
 		],
 		['ضربه‌های پی‌درپی', 'دو بار مشت بزن، لگد بزن و تا حلقه روشن است ضربهٔ ویژه را اجرا کن.'],
+		['پرش مورب', 'بالا و جلو یا عقب را با هم نگه دار. برای پرش کوتاه، بالا را زود رها کن.'],
+		[
+			'دفاع',
+			'عقب را نگه دار تا ضربه‌های بالا و میانی را بگیری. برای مهار زیرپا، پایین و عقب را هم‌زمان نگه دار.'
+		],
 		['پرتاب به هوا', 'پایین + مشت. حریف را در هوا با لگد یا مشت مستقیم بگیر.'],
 		['مشت مستقیم', 'جلو + مشت. فاصله را کم کن و به حمله ادامه بده.'],
 		['ضربه از بالا', 'جلو + لگد دفاع نشسته را می‌شکند. برای مهار آن ایستاده دفاع کن.'],
@@ -466,7 +471,7 @@
 	function skip() {
 		if (game.phase !== 'ready' || screen !== 'game') return;
 		game.phaseFrame = (game.round === 1 ? FIRST_INTRO_FRAMES : READY_FRAMES) - 1;
-		input.reset();
+		input.reset({ keepDirections: true });
 	}
 	function resetPractice() {
 		if (screen !== 'game' || !training || game.phase === 'ready') return;
@@ -474,7 +479,7 @@
 		arena?.reset();
 		audio.resetPractice();
 		cue = ['', ''];
-		input.reset();
+		input.reset({ keepDirections: true });
 		clock.reset(performance.now());
 		audio.play('select');
 	}
