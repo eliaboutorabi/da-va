@@ -15,7 +15,7 @@ export default defineConfig({
 			},
 
 			adapter: adapter(),
-			paths: { base: process.env.BASE_PATH ?? '' }
+			paths: { base: (process.env.BASE_PATH ?? '') as '' | `/${string}` }
 		})
 	],
 	test: {
