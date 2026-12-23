@@ -17,13 +17,11 @@ import {
 	SRGBColorSpace,
 	TextureLoader,
 	TorusGeometry,
-	Vector3,
 	type BufferGeometry,
 	type Material,
 	type Texture
 } from 'three';
 import type { FighterState, Match } from '../game/types';
-import { roster } from '../game/roster';
 
 // Noise is advected vertically in local space so each translucent plume can
 // grow from its own source, with no need for video textures or a post pass.
@@ -39,7 +37,6 @@ uniform vec3 hue;
 uniform float t;
 uniform float energy;
 uniform float seed;
-uniform float vapour;
 float hash(vec2 a) {
  vec3 p=fract(vec3(a.xyx)*vec3(.1031,.1030,.0973));
  p += dot(p,p.yzx+33.33);
@@ -63,7 +60,7 @@ void main(){
  float glow=pow(max(0.,1.-length(vec2(x*1.8,y))),3.);
  float alpha=(smoothstep(-.05,.14,flame)*.84+glow*.58)*smoothstep(0.,.12,y)*smoothstep(0.,.13,.5-abs(uv.x-.5));
  vec3 col=mix(hue*.65,hue*1.6,core)+vec3(pow(core,3.))*.79;
- gl_FragColor=vec4(col,alpha*energy*(1.-vapour*.24));
+ gl_FragColor=vec4(col,alpha*energy);
 }`;
 
 function plume() {
@@ -77,8 +74,7 @@ function plume() {
 			t: { value: 0 },
 			seed: { value: 0 },
 			hue: { value: new Color() },
-			energy: { value: 1 },
-			vapour: { value: 0 }
+			energy: { value: 1 }
 		}
 	});
 }
@@ -325,11 +321,6 @@ export function terrace(venue: Arena) {
 		root.add(chains);
 	}
 
-	const streams = Array.from({ length: 8 }, (_, i) => {
-		const mesh = place(board, plume(), 0, 0, 0);
-		mesh.material.uniforms.seed.value = 2.3 + i;
-		return mesh;
-	});
 	const shard: BufferGeometry = new ConeGeometry(0.15, 1, 5);
 	const ice = new MeshPhongMaterial({
 		color: 0x7fadc9,
@@ -344,7 +335,10 @@ export function terrace(venue: Arena) {
 		specular: 0xec9a41
 	});
 	materials.add(ore);
-	const spikes = Array.from({ length: 17 }, () => place(shard, ice, 0, 0, 0));
+	const spikes = new InstancedMesh(shard, ice, 17);
+	spikes.frustumCulled = false;
+	root.add(spikes);
+	solids.add(shard);
 	const rock = new DodecahedronGeometry(1);
 	const scatter = new InstancedMesh(rock, ore, 44);
 	scatter.frustumCulled = false;
@@ -388,68 +382,26 @@ export function terrace(venue: Arena) {
 		}
 		scatter.instanceMatrix.needsUpdate = true;
 	}
-	const zero = new Vector3(0, 0, 0);
+
 	const sat = (v: number) => Math.max(0, Math.min(1, v));
-	function show(f: FighterState, at: number) {
-		const p = f.progress;
-		const down = f.action === 'down';
-		const alive = down || f.action === 'super' || f.action === 'forward' || f.action === 'special';
-		const big = f.action === 'super';
-		const blast =
-			(down && ['kaveh', 'anahita'].includes(f.id)) ||
-			(big && f.id !== 'zahak' && f.id !== 'ibn-sina' && f.id !== 'gordafarid') ||
-			(f.action === 'forward' && ['kaveh', 'anahita', 'div-e-sepid', 'sudabeh'].includes(f.id));
-		const scale = big ? 1 : down && f.id === 'anahita' ? 0.76 : 0.48;
-		const fire = f.id === 'sudabeh',
-			water = f.id === 'anahita';
-		for (let i = 0; i < 4; i++) {
-			const m = streams[at + i],
-				u = i / 3;
-			const life = sat((p - 0.15 - i * 0.032) * 9) * sat((0.96 - p - i * 0.035) * 3);
-			m.visible = alive && blast && life > 0;
-			if (!m.visible) continue;
-			const h =
-				(water || fire ? 3.7 : f.id === 'kaveh' ? 2.74 : 1.73) *
-				scale *
-				life *
-				(0.84 + 0.27 * Math.sin(12 * p + i * 3));
-			m.scale.set((1.3 + life * 0.58) * scale, h, 1);
-			const x = down
-				? water
-					? 0.06 + 0.86 * u
-					: 0.91 + 0.54 * u
-				: fire && big
-					? 1.12 + (i < 2 ? -1 : 1) * (1.6 - 1.25 * sat(p * 1.55) + (i % 2) * 0.21)
-					: (0.54 + u * (big ? 2.37 : 1.53)) * sat(p * 3.2);
-			m.position.set(f.x + f.facing * x, h * 0.46, -0.48 + 0.28 * (i % 2));
-			m.rotation.z = -f.facing * (fire || water ? 0.08 : 0.38);
-			const shader = m.material.uniforms;
-			shader.t.value = f.time * 1.36;
-			(shader.hue.value as Color).set(fire ? '#ff5017' : roster[f.id].color);
-			shader.vapour.value = water ? 1 : 0;
-			shader.energy.value = life * (big ? 1.2 : 0.77);
-		}
-	}
 	function draw(match: Match) {
 		const t = match.frame / 60;
 		wind.value = t;
 		for (const p of poles) p.material.uniforms.t.value = t;
-		show(match.fighters[0], 0);
-		show(match.fighters[1], 4);
 		const f = match.fighters.find(
 			(f) =>
 				(f.action === 'super' && ['div-e-sepid', 'rostam', 'kaveh'].includes(f.id)) ||
 				(f.action === 'down' && ['div-e-sepid', 'rostam'].includes(f.id))
 		);
 		fracture(f);
-		for (let i = 0; i < spikes.length; i++) {
-			const part = spikes[i];
-			part.visible = !!f;
-			if (!f) continue;
+		spikes.visible = !!f;
+		if (!f) return;
+		spikes.geometry = f.id === 'div-e-sepid' ? shard : rock;
+		spikes.material = f.id === 'div-e-sepid' ? ice : ore;
+		for (let i = 0; i < spikes.count; i++) {
+			const part = chunk;
 			const p = f.progress;
 			const a = sat((p - 0.235 - 0.007 * i) * 10) * sat((0.89 + 0.005 * i - p) * 3.6);
-			part.geometry = f.id === 'div-e-sepid' ? shard : rock;
-			part.material = f.id === 'div-e-sepid' ? ice : ore;
 			const h =
 				(f.action === 'down' ? 0.51 : 1) *
 				(0.71 + 0.43 * Math.sin(i * 15.43)) *
@@ -468,14 +420,17 @@ export function terrace(venue: Arena) {
 				-f.facing * (0.31 + 0.43 * Math.cos(5 * i)),
 				'ZXY'
 			);
-			if (!a) part.scale.copy(zero);
+			part.updateMatrix();
+			spikes.setMatrixAt(i, part.matrix);
 		}
+		spikes.instanceMatrix.needsUpdate = true;
 	}
 	return {
 		root,
 		draw,
 		dispose() {
 			chains?.dispose();
+			spikes.dispose();
 			scatter.dispose();
 			for (const m of materials) m.dispose();
 			for (const s of solids) s.dispose();
