@@ -16,7 +16,7 @@
 
 ## انتخاب مبارز و میدان
 
-با `A` و `D` مبارز اول و با پیکان‌های چپ و راست حریف را انتخاب کن. با `Q` به میدان قبلی و با `E` به میدان بعدی برو. برای شروع روی «نبرد» بزن یا `Enter` را فشار بده. برای رد کردن معرفی مبارزان، حتی در تمرین، دوباره `Enter` بزن.
+با `A` و `D` مبارز اول و با پیکان‌های چپ و راست حریف را انتخاب کن. با `Q` به میدان قبلی و با `E` به میدان بعدی برو. برای شروع روی «نبرد» بزن یا `Enter` را فشار بده. برای رد کردن نمایش میدان یا معرفی مبارزان، در همان بخش `Enter` بزن.
 
 اگر از دسته استفاده می‌کنی، برای اتصال هر دسته یکی از دکمه‌هایش را بزن. با جهت‌های چپ و راست مبارز را عوض کن. اگر یک دسته داری، با `RB` بین دو طرف جابه‌جا شو. با `LB` حالت بازی، با `Y` درجهٔ سختی و با `B` میدان را عوض کن. برای شروع و رد کردن معرفی از `A` استفاده کن.
 
@@ -83,6 +83,8 @@
 
 **صدا و زیرنویس** — بعضی مرورگرها برای پخش صدا به یک کلیک یا فشردن یک کلید نیاز دارند. با `M` صدا را قطع و وصل کن. در بخش «صداها» می‌توانی هر یک از ۲۴ جملهٔ ضبط‌شده را جداگانه یا همه را پشت سر هم بشنوی. برای شنیدن گفت‌وگوی رقیبان، رستم را روبه‌روی دیو سپید یا آناهیتا را روبه‌روی ابن‌سینا بگذار. کاوه و گردآفرید در صورت دسترسی به صدای فارسیِ دستگاه صحبت می‌کنند. حتی وقتی صدا قطع است، زیرنویس فارسی نمایش داده می‌شود.
 
+**پژواک** — در بخش «صداها» با کلید «پژواک» همان جمله را با یا بدون بازتاب صدا بشنو. این تنظیم در نبرد هم اعمال می‌شود. هر میدان طنین خودش را دارد و پژواکِ فن نهایی طولانی‌تر است.
+
 **انتخاب صدا** — در «صدای مبارزان» با پیکان‌ها بین ۱۱ جملهٔ بازخوانی‌شده جابه‌جا شو. «مقایسه» برداشت‌های تازهٔ همان جمله را پشت سر هم پخش می‌کند. با «قبلی» نسخهٔ پیشین را بشنو. دکمهٔ برداشت دلخواهت را بزن و «انتخاب برای بازی» را بزن تا آن را در نبرد بعدی بشنوی. «لغو انتخاب» صدای پیش‌فرض را برمی‌گرداند.
 
 **بازبینی صدا** — برای هر برداشت می‌توانی «نیاز به اصلاح» را بزنی و تلفظ درست را بنویسی. انتخاب‌ها و یادداشت‌ها در همان مرورگر ذخیره می‌شوند. با «کپی فهرست» یا دکمهٔ دانلود، فهرست را برای بازخوانی بفرست. در نسخهٔ محلی، «ثبت در رایانه» یک نسخه از فهرست را روی همین دستگاه ذخیره می‌کند.
@@ -98,7 +100,7 @@ npm ci
 npm run dev
 ```
 
-The development server accepts explicit voice review exports from localhost, storing each list in `~/.local/share/da-va/voice-reviews/` outside the repository. The static site supports clipboard and download only. Flags never trigger automatic voice generation.
+The development server accepts explicit voice review exports from localhost, storing each list in `~/.local/share/da-va/voice-reviews/` outside the repository. The static site supports clipboard and download only. Flags never trigger automatic voice generation. The optional [ElevenLabs audition tool](docs/voice-audition.md) runs separately on the developer’s machine. Its samples stay outside the game.
 
 Checks and browser tests use Vitest and Playwright.
 
@@ -123,7 +125,7 @@ BASE_PATH=/da-va npm run preview
 
 - [Combat](src/lib/game/combat.ts) runs at 60 ticks per second independently of the browser refresh rate. The [clock](src/lib/game/clock.ts) carries fractional time forward and limits catch-up, following the [fixed timestep pattern](https://new.gafferongames.com/post/fix_your_timestep/). A seeded [CPU](src/lib/game/cpu.ts) reacts to visible poses and emits the same actions as a player.
 - [Input](src/lib/game/input.ts) combines two keyboard layouts, touch buttons for P1 and two standard controllers via the [Gamepad API](https://developer.mozilla.org/en-US/docs/Web/API/Gamepad_API/Using_the_Gamepad_API). Losing a controller pauses the match.
-- [Three.js fighters](src/lib/render/fighter.ts) share a two-segment inverse kinematics rig. [Geometry is combined](https://threejs.org/manual/pages/optimize-lots-of-objects.html) per moving part. The arena adjusts shadow cost and render resolution under sustained load. [Camera cuts and lighting](src/lib/render/direction.ts) follow the combat clock. Stage meshes and shaders handle fire and erupted stone. A separate canvas draws trails, sparks, pressure waves and traps.
-- [Audio](src/lib/audio.ts) mixes two local instrumental tracks and 48 sound cues. [Persian dialogue](src/lib/game/dialogue.ts) has captions even when the game is muted. Six fighters have four recorded lines each in `static/audio/fa/<id>/{intro,rival,super,win}.mp3`. Each take was generated with Sound and edited for timing, pronunciation and level. For 11 of the lines, 26 new takes are available alongside the originals. The numbered MP3 suffix matches the [review menu](src/lib/game/voice-review.ts). Each match loads only the chosen or default take for each cue it needs. Only the final MP3s are public. The mixer uses local recordings when available and derives jaw movement from the decoded voice. It falls back to an installed Persian voice exposed by the browser. Without either, captions remain available. No runtime keys are required.
+- [Three.js fighters](src/lib/render/fighter.ts) share a two-segment inverse kinematics rig. [Geometry is combined](https://threejs.org/manual/pages/optimize-lots-of-objects.html) per moving part. The [hands](scripts/hands/README.md) use four poses baked from a CC0 hand rig. A single mesh at each wrist blends between a fist, a partial curl and an open palm. Kaveh has a dedicated hammer grip. The arena adjusts shadow cost and render resolution under sustained load. [Camera cuts and lighting](src/lib/render/direction.ts) follow the combat clock. Stage meshes and shaders handle fire and erupted stone. A separate canvas draws trails, sparks, pressure waves and traps.
+- [Audio](src/lib/audio.ts) mixes two local instrumental tracks and 48 sound cues. [Persian dialogue](src/lib/game/dialogue.ts) has captions even when the game is muted. Six fighters have four recorded lines each in `static/audio/fa/<id>/{intro,rival,super,win}.mp3`. Each take was generated with Sound and edited for timing, pronunciation and level. For 11 of the lines, 26 new takes are available alongside the originals. The numbered MP3 suffix matches the [review menu](src/lib/game/voice-review.ts). Each match loads only the chosen or default take for each cue it needs. Only the final MP3s are public. The [menu mixer](src/lib/menu-audio.ts) layers different cues for fighters, modes, arenas and the opening shot. The [arena echo](src/lib/echo.ts) gives each space its own reflections, with a longer return for supers. The mixer uses local recordings when available and derives jaw movement from the decoded voice. It falls back to an installed Persian voice exposed by the browser. Without either, captions remain available. No runtime keys are required.
 
-This prototype requires WebGL 2. Multiplayer is local. The models are procedural and some cloth or armor may intersect during moves. Controller tests simulate standard gamepads. Physical pads and lower-end hardware still need hands-on testing.
+This prototype requires WebGL 2. Multiplayer is local. Most of the models are procedural and some cloth or armor may intersect during moves. Controller tests simulate standard gamepads. Physical pads and lower-end hardware still need hands-on testing.
