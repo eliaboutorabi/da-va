@@ -549,3 +549,50 @@ test('a link to Anahita keeps the same speaker for two new readings and can skip
 	await expect(page.locator('.ballot-quote')).toContainText(dialogue.anahita.super);
 	await expect(page.locator('.ballot-end span')).toHaveText('۲ از ۳۲ رأی');
 });
+
+test('Sudabeh’s re-recordings keep the previous vote and note while a trial skips the flagged reading', async ({
+	page
+}) => {
+	await openSelection(page);
+	const saved = { 'sudabeh/win': 3, 'kaveh/intro': 0 };
+	await page.evaluate((picks) => {
+		localStorage.setItem('dava:voice-picks:1', JSON.stringify(picks));
+		localStorage.setItem(
+			'dava:voice-votes:1',
+			JSON.stringify({ 'sudabeh/win': { vote: 6 }, 'kaveh/intro': { vote: 5 } })
+		);
+		localStorage.setItem(
+			'dava:voice-review:1',
+			JSON.stringify({ 'sudabeh/win-6': 'تکیه روی خوردی' })
+		);
+	}, saved);
+	const files = trackVoices(page);
+	await page.goto('/?voices=sudabeh/win');
+	const options = page.locator('.performance');
+	await expect(options).toHaveCount(5);
+	await expect(options.nth(2).locator('.vote')).toHaveAttribute('aria-pressed', 'true');
+	await options.nth(2).locator('.annotate').click();
+	await expect(options.nth(2).locator('input')).toHaveValue('تکیه روی خوردی');
+	await options.nth(2).locator('.annotate').click();
+	const trial = page.locator('.try-votes');
+	await expect(trial).toContainText('۱ رأی');
+	await trial.click();
+	await expect(options.first().locator('.apply')).toHaveAttribute('aria-pressed', 'true');
+	for (const i of [3, 4]) {
+		await options.nth(i).locator('.sample').click();
+		await expect.poll(() => files.at(-1)).toBe('sudabeh/win-' + (i + 4) + '.mp3');
+	}
+	await options.last().locator('.vote').click();
+	await expect(options.last().locator('.apply')).toContainText('آزمایشی');
+	await trial.click();
+	await expect(trial).toContainText('۲ رأی');
+	await expect(options.first().locator('.apply')).toHaveAttribute('aria-pressed', 'true');
+	await trial.click();
+	await page.reload();
+	await expect(trial).toHaveAttribute('aria-pressed', 'false');
+	await expect(options.first().locator('.apply')).toHaveAttribute('aria-pressed', 'true');
+	await expect(options.last().locator('.vote')).toHaveAttribute('aria-pressed', 'true');
+	expect(await page.evaluate(() => localStorage.getItem('dava:voice-picks:1'))).toBe(
+		JSON.stringify(saved)
+	);
+});

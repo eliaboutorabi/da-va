@@ -9,6 +9,7 @@ import {
 	noteKey,
 	report,
 	type Notes,
+	type Picks,
 	reviewKey,
 	takeNumbers,
 	variantNames,
@@ -109,4 +110,19 @@ export function ballotReport(votes: Votes, notes: Notes) {
 		}
 	}
 	return [voteReport(votes), report(comments)].filter(Boolean).join('\n\n');
+}
+
+// Convert votes to an optional match preview. A retake flag belongs to one
+// recording only. Unrated lines and rejected or flagged votes keep their
+// existing playback setting.
+export function trialPicks(votes: Votes, notes: Notes): Picks {
+	const picks: Picks = {};
+	for (const take of allLines) {
+		const key = reviewKey(take);
+		const vote = votes[key]?.vote;
+		if (!vote || vote === 'neither' || !isVote(take, vote)) continue;
+		const v = vote === 'game' ? defaultVariant(take) : vote === 'eleven' ? eleven : vote;
+		if (notes[noteKey(take, v)] === undefined) picks[key] = v;
+	}
+	return picks;
 }

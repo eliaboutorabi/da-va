@@ -154,7 +154,7 @@ test('all 32 lines preserve the original IDs and accept only their recorded perf
 		for (const line of lines) {
 			const take = { id, line };
 			const key = reviewKey(take);
-			const extra = key === 'rostam/rival' || key === 'anahita/intro';
+			const extra = ['rostam/rival', 'anahita/intro', 'sudabeh/win'].includes(key);
 			const numbers = takeNumbers(take);
 			expect(numbers).toEqual([0, ...(old[key] ?? []), 5, 6, ...(extra ? [7, 8] : [])]);
 			for (const variant of numbers) {
@@ -170,7 +170,7 @@ test('all 32 lines preserve the original IDs and accept only their recorded perf
 	expect(readPicks(picks)).toEqual(picks);
 	expect(readNotes(notes)).toEqual(notes);
 	const entries = retakes(readNotes(notes), readPicks(picks));
-	expect(entries).toHaveLength(132);
+	expect(entries).toHaveLength(134);
 	expect(entries.filter((entry) => entry.chosen)).toHaveLength(32);
 	expect(entries.every((entry) => entry.note === '')).toBe(true);
 });

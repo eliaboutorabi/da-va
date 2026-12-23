@@ -1,7 +1,14 @@
 import { expect, test } from 'vitest';
 import { ids } from './types';
 import { defaultVariant, lines, maxNote, retakes, reviewKey, variantNames } from './voice-review';
-import { ballotReport, readVotes, voteEntries, voteReport, votesKey } from './voice-votes';
+import {
+	trialPicks,
+	ballotReport,
+	readVotes,
+	voteEntries,
+	voteReport,
+	votesKey
+} from './voice-votes';
 
 test('only the original six auditioned lines accept the legacy ElevenLabs vote', () => {
 	const all = Object.fromEntries(
@@ -46,15 +53,20 @@ test('all 32 ballots accept the released take, both new performances and neither
 	}
 });
 
-test('the two extended ballots allow performances three and four without widening other ballots', () => {
+test('the three extended ballots allow performances three and four without widening other ballots', () => {
 	for (const vote of [7, 8] as const) {
 		const input = Object.fromEntries(
 			ids.flatMap((id) => lines.map((line) => [reviewKey({ id, line }), { vote }]))
 		);
-		expect(readVotes(input)).toEqual({ 'rostam/rival': { vote }, 'anahita/intro': { vote } });
+		expect(readVotes(input)).toEqual({
+			'rostam/rival': { vote },
+			'anahita/intro': { vote },
+			'sudabeh/win': { vote }
+		});
 		expect(voteEntries(input)).toMatchObject([
 			{ key: 'rostam/rival', baseVariant: 2, candidateVariant: vote, vote },
-			{ key: 'anahita/intro', baseVariant: 2, candidateVariant: vote, vote }
+			{ key: 'anahita/intro', baseVariant: 2, candidateVariant: vote, vote },
+			{ key: 'sudabeh/win', baseVariant: 3, candidateVariant: vote, vote }
 		]);
 		expect(voteReport(readVotes(input))).toContain('رأی من · ' + variantNames[vote]);
 	}
@@ -154,4 +166,29 @@ test('copying ballot feedback includes candidate notes and leaves retired takes 
 	expect(text).toContain('لحن کاوه');
 	expect(text).toContain('نمونهٔ اول');
 	expect(text).not.toContain('تلفظ قبلی');
+});
+
+test('trial playback maps ballot IDs and excludes only the voted recordings needing a retake', () => {
+	const votes = readVotes({
+		'rostam/rival': { vote: 8 },
+		'zahak/rival': { vote: 'eleven' },
+		'anahita/intro': { vote: 'game' },
+		'kaveh/intro': { vote: 'game' },
+		'kaveh/rival': { vote: 5 },
+		'gordafarid/win': { vote: 'neither' },
+		'ibn-sina/intro': { note: 'لحن' },
+		'sudabeh/win': { vote: 6 }
+	});
+	const notes = { 'anahita/intro': 'old', 'kaveh/rival-5': '', 'sudabeh/win-6': 'تکیه روی خوردی' };
+	const picks = trialPicks(votes, notes);
+	expect(picks).toEqual({
+		'rostam/rival': 8,
+		'zahak/rival': 4,
+		'anahita/intro': 2,
+		'kaveh/intro': 0
+	});
+	expect(votes['sudabeh/win']?.vote).toBe(6);
+	votes['sudabeh/win'] = { vote: 7 };
+	expect(trialPicks(votes, notes)['sudabeh/win']).toBe(7);
+	expect(notes['sudabeh/win-6']).toBe('تکیه روی خوردی');
 });

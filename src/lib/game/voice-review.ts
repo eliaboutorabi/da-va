@@ -41,7 +41,7 @@ const editions: Partial<Record<Key, Edition>> = {
 	'div-e-sepid/super': { count: 3, release: 2, audition: true },
 	'div-e-sepid/win': { count: 2, release: 1 },
 	'sudabeh/super': { count: 3, release: 1, audition: true },
-	'sudabeh/win': { count: 3, release: 3 }
+	'sudabeh/win': { count: 3, release: 3, extra: true }
 };
 export const defaultVariant = (take: Take): Variant => editions[reviewKey(take)]?.release ?? 0;
 export function takeNumbers(take: Take) {

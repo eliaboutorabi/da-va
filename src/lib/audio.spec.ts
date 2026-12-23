@@ -16,7 +16,10 @@ test.each(ids)('%s has the original and every published take for all four cues',
 		expect(hasRecording(id, line), line).toBe(true);
 		expect(takes, line).toEqual(takeNumbers({ id, line }));
 		expect(takes, line).toContain(defaultVariant({ id, line }));
-		const extra = (id === 'rostam' && line === 'rival') || (id === 'anahita' && line === 'intro');
+		const extra =
+			(id === 'rostam' && line === 'rival') ||
+			(id === 'anahita' && line === 'intro') ||
+			(id === 'sudabeh' && line === 'win');
 		expect(
 			takes.filter((n) => n >= 5),
 			line
@@ -249,9 +252,16 @@ test('the two extra performances play only on the lines that have them', async (
 	const { audio, requests, played } = recordings();
 	await audio.preview('rostam', 'rival', 8);
 	await audio.preview('anahita', 'intro', 7);
+	await audio.preview('sudabeh', 'win', 7);
+	await audio.preview('sudabeh', 'win', 8);
 	expect(await audio.preview('rostam', 'intro', 8)).toBe(false);
 	expect(await audio.preview('anahita', 'rival', 7)).toBe(false);
-	expect(requests).toEqual(['./audio/fa/rostam/rival-8.mp3', './audio/fa/anahita/intro-7.mp3']);
+	expect(requests).toEqual([
+		'./audio/fa/rostam/rival-8.mp3',
+		'./audio/fa/anahita/intro-7.mp3',
+		'./audio/fa/sudabeh/win-7.mp3',
+		'./audio/fa/sudabeh/win-8.mp3'
+	]);
 	expect(played).toEqual(requests);
 	audio.dispose();
 });

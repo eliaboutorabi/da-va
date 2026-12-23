@@ -98,7 +98,9 @@ const stock: Prompt[] = [
 	['sudabeh', 'super', 5, 'Lily', '[angry] دَر آتَش بِسوز!'],
 	['sudabeh', 'super', 6, 'Lily', '[shouts] دَر آتَش، بِسوز!'],
 	['sudabeh', 'win', 5, 'Lily', '[smug] فَریبَم را خوردی.'],
-	['sudabeh', 'win', 6, 'Lily', '[amused] فَریبَم را خُوردی!']
+	['sudabeh', 'win', 6, 'Lily', '[amused] فَریبَم را خُوردی!'],
+	['sudabeh', 'win', 7, 'Lily', '[amused] /fæˈɾi.bæm ɾɒ/ [triumphant] خُوردی!'],
+	['sudabeh', 'win', 8, 'Lily', '[slyly] فریبم‌ را [emphasis] خُوردی!']
 ];
 
 const model = 'eleven_v4';

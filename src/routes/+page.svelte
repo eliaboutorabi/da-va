@@ -36,6 +36,7 @@
 	import { GameAudio, hasRecording, variants } from '../lib/audio';
 	import {
 		ballotReport,
+		trialPicks,
 		readVotes,
 		votesKey,
 		voteReport,
@@ -204,16 +205,28 @@
 	let candidates = $derived(performances(selectedTake));
 	let position = $derived(revised.indexOf(selected));
 	let voicePicks = $state<Picks>({});
+	let notes = $state<Notes>({});
+	let trial = $state(false);
+	let trialVoices = $derived(trialPicks(votes, notes));
+	let trialCount = $derived(Object.keys(trialVoices).length);
+	let playback = $derived(trial ? { ...voicePicks, ...trialVoices } : voicePicks);
+	function toggleTrial() {
+		stopPreview();
+		audition = undefined;
+		trial = !trial;
+		feedback = trial
+			? 'در نبرد، اجراهای برگزیده را می‌شنوی. اجراهای علامت‌خورده کنار گذاشته می‌شوند.'
+			: 'صداهای ذخیره‌شدهٔ بازی برگشتند.';
+	}
 	let lineKey = $derived(reviewKey(selectedTake));
 	let currentVote = $derived(votes[lineKey]);
 	function gameTake(take: Take) {
-		return voicePicks[reviewKey(take)] ?? defaultVariant(take);
+		return playback[reviewKey(take)] ?? defaultVariant(take);
 	}
 	let preferred = $derived(gameTake(selectedTake));
 	let audition = $state<Variant | undefined>();
 	let variant = $derived(audition ?? preferred);
 	let key = $derived(noteKey(selectedTake, variant));
-	let notes = $state<Notes>({});
 	let count = $derived(Object.keys(notes).length);
 	let choices = $derived(Object.keys(voicePicks).length);
 	let summary = $derived([voteSummary, report(notes, voicePicks)].filter(Boolean).join('\n\n'));
@@ -230,10 +243,9 @@
 				votes = readVotes(JSON.parse(localStorage.getItem(votesKey) ?? '{}'));
 			if (!storage || storage === storageKey)
 				notes = readNotes(JSON.parse(localStorage.getItem(storageKey) ?? '{}'));
-			if (!storage || storage === picksKey) {
+			if (!storage || storage === picksKey)
 				voicePicks = readPicks(JSON.parse(localStorage.getItem(picksKey) ?? '{}'));
-				audio.setPicks(voicePicks);
-			}
+			if (!trialCount) trial = false;
 		} catch {
 			persistent = false;
 		}
@@ -241,6 +253,7 @@
 	function persistReview(storage: string, value: Notes | Picks | Votes) {
 		feedback = '';
 		try {
+			if (!trialCount) trial = false;
 			localStorage.setItem(storage, JSON.stringify(value));
 			persistent = true;
 		} catch {
@@ -256,8 +269,11 @@
 		hold();
 		if (voicePicks[lineKey] === take) delete voicePicks[lineKey];
 		else voicePicks[lineKey] = take;
-		audio.setPicks(voicePicks);
 		persistReview(picksKey, voicePicks);
+		if (trial) {
+			trial = false;
+			if (persistent) feedback = 'آزمایش پایان یافت. صدای بازی به‌روز شد.';
+		}
 	}
 	function hold() {
 		// Keep the current line selected when the listener starts typing.
@@ -489,6 +505,8 @@
 		notice = '';
 		audio.unlock();
 		audio.play('confirm');
+		// Freeze the mix for the match. Auditions pass an explicit version to the mixer.
+		audio.setPicks({ ...playback });
 		const opening = audio.prepare(...picks);
 		subtitle = '';
 		game = createMatch(...picks);
@@ -785,12 +803,12 @@
 			<h1><span>انتخاب مبارز</span></h1>
 			<div class="utilities">
 				<button
-					class="hear"
+					class={{ hear: true, trial }}
 					aria-label="صدای مبارزان"
-					title="صدای مبارزان"
+					title={trial ? 'آزمایش رأی‌ها در بازی' : 'صدای مبارزان'}
 					onclick={() => voices()}
 				>
-					<AudioLines /><span>صداها</span>
+					<AudioLines /><span>{trial ? 'آزمایش صدا' : 'صداها'}</span>
 				</button>
 				<button aria-label={muted ? 'وصل صدا' : 'قطع صدا'} onclick={sound}>
 					{#if muted}<VolumeX />{:else}<Volume2 />{/if}
@@ -1209,11 +1227,19 @@
 							class="apply"
 							aria-label={'انتخاب برای بازی، ' + label}
 							aria-pressed={applied}
-							title={voicePicks[lineKey] === v ? 'بازگشت به پیش‌فرض' : 'انتخاب برای بازی'}
-							disabled={applied && voicePicks[lineKey] === undefined}
+							title={trial
+								? 'پایان آزمایش و تغییر صدای بازی'
+								: voicePicks[lineKey] === v
+									? 'بازگشت به پیش‌فرض'
+									: 'انتخاب برای بازی'}
+							disabled={applied && !trial && voicePicks[lineKey] === undefined}
 							onclick={() => chooseTake(v)}
 						>
-							<Gamepad2 />{applied ? 'در بازی' : 'برای بازی'}
+							<Gamepad2 />{applied
+								? trial && trialVoices[lineKey] === v
+									? 'آزمایشی'
+									: 'در بازی'
+								: 'برای بازی'}
 						</button>
 						<button
 							class={{ annotate: true, written: notes[takeKey] !== undefined }}
@@ -1332,7 +1358,11 @@
 				{/if}
 				<div class="take-actions">
 					{#if position >= 0}
-						<span>در بازی · {variantNames[preferred]}</span>
+						<span>
+							{trial && trialVoices[lineKey] !== undefined ? 'آزمایشی' : 'در بازی'} · {variantNames[
+								preferred
+							]}
+						</span>
 						<button
 							class="pick"
 							aria-pressed={voicePicks[lineKey] === variant}
@@ -1409,11 +1439,22 @@
 		{/if}
 		<div class="report">
 			{#if count || choices || hasVotes}
-				<span>
-					{#if voting}{persistent
-							? 'رأی‌ها و انتخاب‌ها در این مرورگر ذخیره می‌شوند.'
-							: ''}{:else}{fa(choices)} انتخاب · {fa(count)} علامت{/if}
-				</span>
+				{#if trial || (voting && trialCount)}
+					<button
+						class="try-votes"
+						aria-pressed={trial}
+						onclick={toggleTrial}
+						title="آزمایش موقت رأی‌ها در نبرد، بدون تغییر صداهای ذخیره‌شده"
+					>
+						<Gamepad2 />{trial ? 'پایان آزمایش' : 'آزمایش ' + fa(trialCount) + ' رأی در بازی'}
+					</button>
+				{:else}
+					<span>
+						{#if voting}{persistent
+								? 'رأی‌ها و انتخاب‌ها در این مرورگر ذخیره می‌شوند.'
+								: ''}{:else}{fa(choices)} انتخاب · {fa(count)} علامت{/if}
+					</span>
+				{/if}
 				{#if localReview}
 					<button disabled={saving} onclick={() => void sendReview(true)}>
 						<Save /> ثبت در رایانه

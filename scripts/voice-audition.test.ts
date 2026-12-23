@@ -73,13 +73,13 @@ await test('preview lists all six prompts offline and only one valid render targ
 	assert.equal(existsSync(folder), false);
 });
 
-await test('all 76 stock performances are individually addressable offline by published ID', async (t) => {
+await test('all 78 stock performances are individually addressable offline by published ID', async (t) => {
 	const { local, folder, calls } = await fixture(t);
 	Object.defineProperty(local.env, 'ELEVENLABS_API_KEY', {
 		get: () => assert.fail('Unexpected credential lookup')
 	});
 	const rows = (await audition(['preview', '--catalog'], local)).split('\n').slice(1);
-	assert.equal(rows.length, 76);
+	assert.equal(rows.length, 78);
 	const fighters = [
 		'rostam',
 		'zahak',
@@ -94,7 +94,7 @@ await test('all 76 stock performances are individually addressable offline by pu
 		for (const cue of ['intro', 'rival', 'super', 'win']) {
 			const variants = ['5', '6'];
 			if (fighter === 'kaveh' || fighter === 'gordafarid') variants.push('0');
-			if (fighter + '/' + cue === 'rostam/rival' || fighter + '/' + cue === 'anahita/intro')
+			if (['rostam/rival', 'anahita/intro', 'sudabeh/win'].includes(fighter + '/' + cue))
 				variants.push('7', '8');
 			for (const variant of variants) {
 				const preview = await audition(['preview', fighter, cue, variant], local);
@@ -109,6 +109,15 @@ await test('all 76 stock performances are individually addressable offline by pu
 	assert.ok(rows.includes('ibn-sina/rival-5 · George · [calmly] هَر /ɢætˈɾe/، جَهانی‌ست.'));
 	assert.ok(rows.includes('gordafarid/super-0 · Alice · [shouts] پَرواز کُن!'));
 	assert.ok(rows.includes('anahita/intro-7 · Sarah · صِدایِ آب را /ˈbeʃno/.'));
+	assert.deepEqual(
+		rows.filter((line) => line.startsWith('sudabeh/win-')),
+		[
+			'sudabeh/win-5 · Lily · [smug] فَریبَم را خوردی.',
+			'sudabeh/win-6 · Lily · [amused] فَریبَم را خُوردی!',
+			'sudabeh/win-7 · Lily · [amused] /fæˈɾi.bæm ɾɒ/ [triumphant] خُوردی!',
+			'sudabeh/win-8 · Lily · [slyly] فریبم‌ را [emphasis] خُوردی!'
+		]
+	);
 	assert.equal(calls.length, 0);
 	assert.equal(existsSync(folder), false);
 });

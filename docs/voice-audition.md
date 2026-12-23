@@ -7,7 +7,7 @@ node scripts/voice-audition.ts preview
 node scripts/voice-audition.ts preview rostam
 ```
 
-Use `preview --catalog` to list the 76 additional performances. Each row gives the fighter, cue, file variant, premade voice and exact Persian prompt. A cue alone after the fighter lists its available takes, including the original audition where applicable.
+Use `preview --catalog` to list the 78 additional performances. Each row gives the fighter, cue, file variant, premade voice and exact Persian prompt. A cue alone after the fighter lists its available takes, including the original audition where applicable.
 
 ```sh
 node scripts/voice-audition.ts preview --catalog
@@ -17,12 +17,14 @@ node scripts/voice-audition.ts preview rostam rival 5
 
 The cues are `intro`, `rival`, `super` and `win`. Use the file ID for the variant. For example, the gallery’s «اجرای ۱» is variant `5`.
 
-| Variant | Availability                            |
-| ------- | --------------------------------------- |
-| 0       | All four cues for Kaveh and Gordafarid  |
-| 4       | The six original auditions              |
-| 5 and 6 | All 32 cues                             |
-| 7 and 8 | Rostam’s rival line and Anahita’s intro |
+| Variant | Availability                                               |
+| ------- | ---------------------------------------------------------- |
+| 0       | All four cues for Kaveh and Gordafarid                     |
+| 4       | The six original auditions                                 |
+| 5 and 6 | All 32 cues                                                |
+| 7 and 8 | Rostam’s rival line, Anahita’s intro and Sudabeh’s victory |
+
+Run `node scripts/voice-audition.ts preview sudabeh win` to see Lily’s four victory prompts. Variants 7 and 8 shift the emphasis from «را» to «خوردی». Lily pauses briefly before «خوردی» in variant 7 and delivers the line continuously in variant 8.
 
 For rendering, the tool looks for `ELEVENLABS_API_KEY` first in the environment, then in the gitignored `.env.local` and `.env` files. It also accepts a plain key in `~/.config/da-va/elevenlabs.key` as a fallback. Keep the chosen file private and never put the key in the command.
 
