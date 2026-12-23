@@ -2337,7 +2337,7 @@ function zahakHead(skin: string, gem: string) {
 		];
 		leaf(
 			b,
-			tall ? gold : '#e09a30',
+			tall ? gold : bronze,
 			[
 				at(10.9, 0.985, w * 0.94),
 				at(12.6, 1, w),
@@ -2348,6 +2348,18 @@ function zahakHead(skin: string, gem: string) {
 			[x, 0.08, z],
 			0.55
 		);
+		// Dark enamel follows the inner curve on either side of each rib.
+		for (const side of sides) {
+			b.sweep(
+				bronze,
+				[0, 0.22, 0.53, 0.84].map((h): Knot => {
+					const [u, y, v] = at(12.25 + (top - 12.25) * h, 1.059 + h * 0.064, 0);
+					const across = side * w * (0.62 - 0.54 * h);
+					return [u + z * across, y, v - x * across, 0.24 - 0.17 * h];
+				}),
+				4
+			);
+		}
 		if (tall) {
 			// Raised spine, with a cabochon at each root.
 			b.sweep(

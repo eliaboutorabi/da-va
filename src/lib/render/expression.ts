@@ -52,7 +52,9 @@ export function expression(id: FighterId) {
 				: id === 'ibn-sina' || queen || id === 'rudabeh'
 					? 0.12
 					: 0.24;
-	const material = fighterMaterial();
+	// Reuse the fighter's cloth and metal maps across the collar, headdress
+	// and crown. Skin and eyes retain their independent portrait pigment.
+	const material = fighterMaterial(id, true);
 	const surface = material.onBeforeCompile.bind(material);
 	material.customProgramCacheKey = () => 'face';
 	material.onBeforeCompile = (shader, renderer) => {

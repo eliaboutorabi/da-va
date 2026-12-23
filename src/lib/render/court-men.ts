@@ -228,11 +228,15 @@ function muralCrown(b: Bust, lapis: string, gem: string) {
 	for (let i = 0; i < 10; i++) {
 		const a = (i * Math.PI) / 5,
 			rise = i ? 0.64 : 1.12;
-		merlon(b, a, 0.215, 14.3, 16.6 + rise, gold);
-		merlon(b, a, 0.142, 16.5 + rise, 18.3 + 2 * rise, gold);
-		merlon(b, a, 0.07, 18.2 + 2 * rise, 19.8 + 3 * rise, shine);
-		// A turquoise eye in each battlement.
-		b.oval(gem, [13.6 * Math.sin(a), 15.8 + rise, -0.5 + 14.6 * Math.cos(a)], 0.6, 0.75, 0.6, 0, 6);
+		const height = 18.3 + 2.6 * rise;
+		merlon(b, a, 0.219, 14.3, 16.5 + rise, gold);
+		merlon(b, a, 0.155, 16.4 + rise, height, gold);
+		merlon(b, a, 0.173, height - 0.47, height + 0.17, shine);
+		// A raised bezel follows each merlon so the stones remain visible in profile.
+		const stone = (r: number, y: number): V3 => [r * Math.sin(a), y, -0.5 + (r + 1) * Math.cos(a)];
+		b.oval(shine, stone(13.79, 16.42 + rise), 1.18, 1.52, 1.18, 0, 7);
+		b.oval('#113278', stone(14.25, 16.42 + rise), 0.92, 1.19, 0.92, 0, 7);
+		b.oval('#7bbff9', stone(15.1, 16.92 + rise), 0.17, 0.23, 0.17, 0, 5);
 		// Lapis field: oval cabochons alternate with slim golden pilasters.
 		const m = a + Math.PI / 10,
 			x = Math.sin(m),
@@ -254,7 +258,7 @@ function muralCrown(b: Bust, lapis: string, gem: string) {
 		}
 		b.oval(shine, [13.2 * x, 8.45, -0.5 + 14.2 * z], 0.55, 0.55, 0.55, 0, 5);
 	}
-	jewel(b, [0, 11.4, 14], 2.5, gem);
+	jewel(b, [0, 11.4, 14.15], 3.05, '#123682');
 	// The sun's rays spread behind the great stone.
 	for (let i = 0; i < 9; i++) {
 		const a = ((i - 4) * Math.PI) / 5.5,

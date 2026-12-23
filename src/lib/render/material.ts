@@ -62,7 +62,7 @@ function textiles(id: FighterId, material: MeshPhongMaterial) {
 	return { steel, cloth, hide };
 }
 
-export function fighterMaterial(id?: FighterId) {
+export function fighterMaterial(id?: FighterId, head = false) {
 	const grain = grainMap();
 	const material = new MeshPhongMaterial({ vertexColors: true, specular: 0x1d191b, shininess: 18 });
 	material.addEventListener('dispose', () => grain.dispose());
@@ -144,21 +144,27 @@ export function fighterMaterial(id?: FighterId) {
 		if (maps) {
 			shader.uniforms.weave = { value: maps.cloth.map };
 			shader.uniforms.steelMap = { value: maps.steel.map };
+			shader.uniforms.headdress = { value: head ? 1 : 0 };
 			shader.uniforms.clothScale = {
 				value: maps.hide ? new Vector3(0.042, 0.028, 0.482) : new Vector3(0.018, 0.016, 0.502)
 			};
 			shader.uniforms.clothReady = maps.cloth.ready;
 			shader.uniforms.steelReady = maps.steel.ready;
 			shader.fragmentShader =
-				'uniform sampler2D weave, steelMap; uniform float clothReady, steelReady; uniform vec3 clothScale;\n' +
+				'uniform sampler2D weave, steelMap; uniform float clothReady, steelReady, headdress; uniform vec3 clothScale;\n' +
 				shader.fragmentShader.replace(
 					'#include <lights_phong_fragment>',
 					`
 				// Use the unposed part so the embroidery follows the sleeves and coat.
 				vec2 st = vec2(localPoint.x + .68*localPoint.z,localPoint.y);
-				float yarn = (texture2D(weave,st * clothScale.xy * (1.-.28*silk)).r - clothScale.z)*clothReady;
+				float yarn = (texture2D(weave,st * clothScale.xy * (1.-.28*silk + .92*headdress)).r - clothScale.z)*clothReady;
 				float pits = (texture2D(steelMap,uv*.035).r - .396)*steelReady;
-				float detail = yarn * (1.-step(.5,finishId)+silk) + pits * metal;
+				float pile = 1.-step(.5,finishId)+silk;
+				// The shorter coat of hair on a pelt hood follows the grain.
+				// Keep the lips and the whites of the eyes free of cloth detail.
+				float hood = smoothstep(.025,.04,clothScale.x);
+				pile *= mix(1.,max(silk,hood * smoothstep(6.,11.,length(localPoint.xy))),headdress);
+				float detail = yarn * pile * (1.+.48*headdress*hood) + pits * metal;
 				diffuseColor.rgb*=clamp(1. + 2.35*detail,.52,1.52);
 				// Gilt threads pick up the light along the raised vines. The
 				// mip chain naturally fades the pattern at combat distance.
