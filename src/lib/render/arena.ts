@@ -232,7 +232,7 @@ export function createArena(
 		camera.position.set(x + horiz * Math.sin(yaw), y + elevation, horiz * Math.cos(yaw));
 		camera.lookAt(x, y, 0);
 		const gain = shot.power + 0.42 * shot.magic;
-		key.intensity = (place.id === 'isfahan' ? 2.52 : 2.06) - 0.98 * gain;
+		key.intensity = (place.id === 'isfahan' ? 2.23 : 2.06) - 0.98 * gain;
 		ambient.intensity = (place.id === 'isfahan' ? 1.21 : 0.91) - 0.4 * gain;
 		rim.intensity = 4 + gain * 2.5;
 		flare.color.set(shot.color);

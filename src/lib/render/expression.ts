@@ -36,6 +36,7 @@ export function expression(id: FighterId) {
 	material.customProgramCacheKey = () => 'face';
 	material.onBeforeCompile = (shader, renderer) => {
 		surface(shader, renderer);
+		shader.fragmentShader = '#define PORTRAIT\n' + shader.fragmentShader;
 		shader.uniforms.face = { value: features };
 		shader.vertexShader =
 			'uniform vec4 face;\n' +

@@ -247,7 +247,7 @@ function trap(c: Paint, x: number, r: number, life: number, id: FighterId) {
 	c.restore();
 }
 
-function ultimate(c: Paint, f: FighterState, shot: Shot, tint: string) {
+function ultimate(c: Paint, f: FighterState, shot: Shot, tint: string, gap: number) {
 	const { progress: p, id, time: t } = f;
 	const build = unit(shot.charging),
 		release = ease((p - 0.18) / 0.22);
@@ -291,11 +291,25 @@ function ultimate(c: Paint, f: FighterState, shot: Shot, tint: string) {
 		}
 		case 'zahak': {
 			for (const s of [-1, 1]) {
-				const u = front * (1 + s * 0.056),
-					v = 1.14 + 0.31 * Math.sin(t * 12 + s * 2);
-				arc(c, tint, -0.34, 2.15, u, v, s * 0.38, 0.151, t, 0.31 * s);
-				spray(c, u, v, tint, age, 50, 0.83, 0.31, 0.88, 0.76);
-				flare(c, u, v, 0.32, tint);
+				const travel = ease((p - (s > 0 ? 0.16 : 0.29)) / 0.19);
+				if (!travel) continue;
+				const u = Math.min(3.54, gap - 0.14) * travel,
+					v = 1.42 + 0.12 * s + 0.06 * Math.sin(t * 12 + s * 2),
+					width = Math.min(1, gap * 0.32);
+				arc(
+					c,
+					tint,
+					s > 0 ? -0.32 : 0.24,
+					s > 0 ? 2.26 : 2.04,
+					u,
+					v,
+					(s > 0 ? 0.47 : 0.12) * width,
+					0.121,
+					t,
+					0.17 * width * s
+				);
+				spray(c, u, v, tint, age, 41, 0.74, 0.3, 0.8, 0.75);
+				bloom(c, u, v, 0.29, 0.22, tint, 0.55);
 			}
 			break;
 		}
@@ -444,10 +458,10 @@ function downStrike(c: Paint, f: FighterState, tint: string) {
 	}
 }
 
-function attack(c: Paint, f: FighterState, shot: Shot) {
+function attack(c: Paint, f: FighterState, shot: Shot, gap: number) {
 	const { action, id, progress: p, time: t } = f,
 		tint = roster[id].color;
-	if (action === 'super') return ultimate(c, f, shot, tint);
+	if (action === 'super') return ultimate(c, f, shot, tint, gap);
 	if (f.chill > 0) bloom(c, 0, 0.15, 0.59, 0.41, '#87d6ff', 0.44);
 	if (action === 'down') return downStrike(c, f, tint);
 	const reach = ease((p - 0.115) / 0.26),
@@ -477,8 +491,9 @@ function attack(c: Paint, f: FighterState, shot: Shot) {
 			arc(c, tint, -0.56, 0.12, u, 0.12, 0.19, 0.17, t, 0.14);
 			spray(c, 0, 0.02, tint, p, 60, forward ? 2.86 : 1.37, 0.63, 0.74, 0.83);
 		} else if (id === 'zahak' && !forward) {
-			arc(c, tint, -0.35, 1.92, reach * 2.6, 1.34, 0.34, 0.079, t);
-			spray(c, 2.53 * reach, 1.25, tint, p, 31, 0.31, 0.23, 0.53, 0.46);
+			const fang = reach * Math.min(gap - 0.09, 2.6);
+			arc(c, tint, -0.35, 1.92, fang, 1.34, 0.34, 0.079, t);
+			spray(c, fang, 1.25, tint, p, 31, 0.31, 0.23, 0.53, 0.46);
 		} else if (id === 'kaveh' || (id === 'gordafarid' && !forward)) {
 			arc(c, tint, -0.24, 0.12, 1.06, 1.84, -0.55, 0.18, t);
 			spray(c, 0.63, 0.3, tint, p, 48, 0.64, 1.25, 0.81, 0.41);
@@ -600,7 +615,7 @@ export class Effects {
 			c.save();
 			c.translate(f.x, f.y);
 			c.scale(f.facing, 1);
-			attack(c, f, shot);
+			attack(c, f, shot, Math.abs(m.fighters[0].x - m.fighters[1].x));
 			c.restore();
 		}
 		for (let i = this.bursts.length - 1; i >= 0; i--) {

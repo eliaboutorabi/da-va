@@ -285,8 +285,9 @@ export function createFighter(id: FighterId) {
 	const torso = part(art.torso(id), 'torso'),
 		head = part(art.head(id), 'head'),
 		sash = part(art.sash(id), 'sash');
-	torso.scale.set(build, 1, build);
-	head.scale.setScalar(div ? 0.985 : hero ? 0.88 : queen ? 0.86 : 0.835);
+	const torsoWidth = warrior || king || hero || scholar ? 1.077 : 1;
+	torso.scale.set(build * torsoWidth, 1, build * torsoWidth);
+	head.scale.setScalar(div ? 0.985 : hero ? 0.946 : queen ? 0.88 : smith ? 0.835 : 0.87);
 	const limbs = sides.map((s) => {
 		const side = s === -1 ? 'rear' : 'lead';
 		const hand = part(art.fist(id), side + ' fist'),
@@ -322,7 +323,15 @@ export function createFighter(id: FighterId) {
 	const back = gear.back ? part(gear.back, 'mantle') : null;
 	const grasp = gear.hand ? grip(part(gear.hand, 'weapon')) : null;
 	const hair = gear.hair ? part(gear.hair, 'hair') : null;
-	const anchor = new Vector3();
+	const train =
+		back && (smith || queen) ? details.drape(back, smith ? 'streamers' : 'train') : undefined;
+	const locks =
+		hair && queen ? details.drape(hair, 'locks') : veil ? details.drape(veil, 'braid') : undefined;
+	let lastX = 0,
+		lastY = 0,
+		lastFacing = 0;
+	const anchor = new Vector3(),
+		bitePoint = new Vector3();
 	const previousHip = torso.position.clone();
 	const previousTorso = torso.quaternion.clone();
 	const previousHead = head.quaternion.clone();
@@ -710,7 +719,22 @@ export function createFighter(id: FighterId) {
 			);
 		}
 
-		windCloth?.(t, (1 - fall) * (0.6 + dash + 0.5 * lead + 0.6 * lift));
+		// Use actual motion so fabric also responds to knockback and side changes.
+		const x = (state.x ?? 0) + hipX * facing * 0.01,
+			y = (state.y ?? 0) + hipY * 0.01;
+		const velocity =
+			dt > 0 && dt < 0.11 && lastFacing === facing
+				? ((x - lastX) * facing + 0.48 * (lastY - y)) / dt
+				: 0;
+		lastX = x;
+		lastY = y;
+		lastFacing = facing;
+		const drag =
+			Math.max(-0.36, Math.min(1.63, velocity * 0.19)) + 0.35 * Math.sin(Math.PI * spinAngle);
+		const free = (1 - fall) * (1 - 0.6 * tuck);
+		train?.(t, dt, drag + 0.33 * dash, free);
+		locks?.(t, dt, drag + 0.21 * lift, free);
+		windCloth?.(t, free * (0.6 + dash + 0.5 * lead + 0.6 * lift + 0.31 * drag));
 		for (const { s, palm, hand, boot, arm, leg } of limbs) {
 			const near = s === -1;
 			const ankleSwing = walkWeight * Math.max(0, s * walkSign * Math.cos(gait * Math.PI * 0.5));
@@ -802,7 +826,22 @@ export function createFighter(id: FighterId) {
 				// The second head bites on the second damage pulse.
 				const bite = near ? lift : lift * ease((p - beat + 0.03) / 0.17);
 				const rise = near ? bloom * ease((p - beat + 0.03) / 0.19) : bloom;
-				snakes[near ? 0 : 1](anchor, t, cast, snare, bite, fall, salute + win, wind, rise);
+				const range = superMove ? moves.zahak.super.reach : moves.zahak.special.reach;
+				const height = superMove && rival?.crouching ? 1.01 : 1.46;
+				const riseOfTarget = Math.min(0.39, rival?.y ?? 0);
+				bitePoint.set(Math.min(gap, range) * 100, (height + riseOfTarget) * 100, 0);
+				snakes[near ? 0 : 1](
+					anchor,
+					t,
+					cast,
+					snare,
+					bite,
+					fall,
+					salute + win,
+					wind,
+					rise,
+					rival ? bitePoint : undefined
+				);
 			}
 			arm.start
 				.set(s * 26 * build, 49, 0)
@@ -826,7 +865,7 @@ export function createFighter(id: FighterId) {
 			if (scholar) arm.aim(salute, near ? 29 : 52, hipY + (near ? 33 : 64), -s * 18);
 			if (warrior) arm.aim(salute, near ? 22 : 49, hipY + (near ? 59 : 73), -s * 21);
 			if (smith) arm.aim(salute, near ? 2 : 57, hipY + (near ? 43 : 44), -s * 38);
-			if (water) arm.aim(salute, near ? -18 : 53, hipY + (near ? 27 : 92), -s * 38);
+			if (water) arm.aim(salute, near ? 17 : 58, hipY + (near ? 30 : 85), -s * (near ? 32 : 23));
 			if (div) arm.aim(salute, near ? -38 : 57, hipY + (near ? 13 : 22), -s * 54);
 			if (veilMage) arm.aim(salute, near ? 31 : 52, hipY + (near ? 51 : 39));
 			arm.aim(airborneGuard, near ? 16 : 64, hipY + (near ? 55 : 67), -s * 34);

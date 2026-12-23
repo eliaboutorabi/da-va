@@ -23,9 +23,9 @@ export const arenas = [
 		id: 'isfahan',
 		name: 'باغِ اصفهان',
 		art: 'isfahan',
-		sun: 0xc8e1ff,
+		sun: 0xffe3cc,
 		rim: 0x8ce3ff,
-		sky: 0xafcaff,
+		sky: 0xdce1ff,
 		ground: 0x566692,
 		tile: 0x9abadb
 	},

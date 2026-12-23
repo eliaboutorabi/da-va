@@ -240,3 +240,31 @@ test('the White Div raises his arms during the super close-up with a paused pose
 		model.dispose();
 	}
 });
+
+test('Zahak stops the serpent bite at a close rival and respects the range at a distance', () => {
+	const model = createFighter('zahak');
+	try {
+		const viper = model.root.getObjectByName('lead viper')!;
+		for (const gap of [1.18, 2.46, 4.25]) {
+			for (const facing of [1, -1] as const) {
+				model.pose(
+					{
+						...rest,
+						action: 'special',
+						progress: contact(moves.zahak.special),
+						facing,
+						x: 0,
+						y: 0
+					},
+					1,
+					{ ...rest, x: facing * gap, y: 0 }
+				);
+				const bite = viper.position.x / 100;
+				expect(bite).toBeGreaterThan(Math.min(gap, 2.67) - 0.5);
+				expect(bite).toBeLessThan(Math.min(gap, 2.67) - 0.25);
+			}
+		}
+	} finally {
+		model.dispose();
+	}
+});

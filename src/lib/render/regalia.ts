@@ -261,6 +261,7 @@ export function serpent(attach: (shape: Sculpt) => Mesh, side: number) {
 	tube.sweep(ink, path, samples);
 	const line = attach(tube),
 		head = attach(serpentHead());
+	head.name = side < 0 ? 'rear viper' : 'lead viper';
 	const { position, normal, color } = line.geometry.attributes;
 	const c = new Color();
 	for (let i = 0; i < position.count; i++) {
@@ -294,13 +295,14 @@ export function serpent(attach: (shape: Sculpt) => Mesh, side: number) {
 		fall: number,
 		salute: number,
 		rear: number,
-		bloom: number
+		bloom: number,
+		target?: Vector3
 	) {
 		const near = side === -1;
 		const extend = (near ? 0 : attack) + lift * (near ? 0.98 : 0.85);
 		const idle = (near ? 1 : 0.55) * Math.sin(t * 3 + side);
 		const depth = near ? 10 : -13;
-		const dx =
+		let dx =
 			(near ? -46 : 36) +
 			idle * 4 +
 			141 * extend +
@@ -309,7 +311,7 @@ export function serpent(attach: (shape: Sculpt) => Mesh, side: number) {
 			13 * rear +
 			side * 14 * salute +
 			(near ? 164 : 78) * bloom;
-		const dy =
+		let dy =
 			(near ? 51 : 47) +
 			idle * 6 -
 			64 * extend -
@@ -318,6 +320,13 @@ export function serpent(attach: (shape: Sculpt) => Mesh, side: number) {
 			15 * salute +
 			11 * rear +
 			(near ? 51 : 29) * bloom;
+		// The throat ends behind the teeth. Bend the neck toward the actual
+		// chest instead of extending the jaw through a point-blank opponent.
+		if (target) {
+			const bite = Math.max(near ? 0 : attack, lift);
+			dx += (target.x - start.x - 38 - dx) * bite;
+			dy += (target.y - start.y + (near ? 10 : -9) - dy) * bite;
+		}
 		const bow = near ? -86 : 34;
 		const cx1 = bow * (1 - extend) + (near ? -68 : 37) * extend + (near ? 62 : 40) * bloom;
 		const cx2 = dx - 26 + 34 * bloom;
@@ -354,5 +363,68 @@ export function serpent(attach: (shape: Sculpt) => Mesh, side: number) {
 		head.scale.setScalar(1.2 + 0.33 * extend);
 		head.rotation.z = -0.32 + idle * 0.18 + 0.28 * extend + 0.99 * bloom;
 		position.needsUpdate = normal.needsUpdate = true;
+	};
+}
+
+// Keep the root sewn to its attachment and bend progressively along the
+// length of each lock or strip of silk. Vertices on the embroidery follow
+// the same field as the cloth so it cannot peel away from the garment.
+type Drapery = 'braid' | 'train' | 'locks' | 'streamers';
+export function drape(mesh: Mesh, kind: Drapery) {
+	const p = mesh.geometry.attributes.position;
+	const base = new Float32Array(p.array);
+	const segment = new Float32Array(p.count);
+	const links = 12;
+	const bend = new Float32Array(links + 1),
+		velocity = new Float32Array(links + 1);
+	const tail = kind === 'streamers',
+		braid = kind === 'braid';
+	for (let i = 0; i < p.count; i++) {
+		const x = p.getX(i),
+			y = p.getY(i);
+		const length = tail
+			? (-x - 53) / 42
+			: braid
+				? (Math.hypot(x, y) - 10) / 72
+				: kind === 'locks'
+					? (-y - 12) / 73
+					: -y / 56;
+		segment[i] = Math.max(0, Math.min(1, length)) * links;
+	}
+	const amplitude = tail ? 11 : braid ? 6 : kind === 'locks' ? 8 : 10;
+	return (t: number, dt: number, force: number, weight: number) => {
+		if (dt === 0) return;
+		if (dt < 0 || dt > 0.11) {
+			bend.fill(0);
+			velocity.fill(0);
+		} else {
+			// Substeps keep the damped response stable at 30 and 60 Hz alike.
+			const n = Math.ceil(dt * 120),
+				h = dt / n;
+			for (let j = 0; j < n; j++) {
+				for (let k = 1; k <= links; k++) {
+					const v = k / links;
+					const wind = Math.sin(t * 5.9 - 4.8 * v) + 0.39 * Math.cos(t * 9 - 8 * v);
+					const target = v * (v * force + 0.28 * wind);
+					const omega = 28 - 16 * v;
+					velocity[k] += (omega * omega * (target - bend[k]) - 1.25 * omega * velocity[k]) * h;
+					bend[k] += velocity[k] * h;
+				}
+			}
+		}
+		for (let i = 0; i < p.count; i++) {
+			const s = segment[i];
+			if (!s) continue;
+			const k = Math.min(links - 1, Math.floor(s));
+			const d = (bend[k] + (bend[k + 1] - bend[k]) * (s - k)) * weight * amplitude;
+			const j = i * 3;
+			p.setXYZ(
+				i,
+				base[j] - (braid ? 0.62 : 0) * d,
+				base[j + 1] + (tail ? 0.7 : 0.34) * d,
+				base[j + 2] - (braid ? 0.31 : 1) * d
+			);
+		}
+		p.needsUpdate = true;
 	};
 }

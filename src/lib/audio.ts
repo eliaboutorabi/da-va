@@ -170,6 +170,7 @@ const variation = () => 0.92 + Math.random() * 0.16;
 export class GameAudio {
 	onLine?: (id: FighterId, line: Line | null) => void;
 	private line?: ActiveLine;
+	private opponents?: readonly [FighterId, FighterId];
 	private voices = new Map<string, Promise<AudioBuffer | undefined>>();
 	private match?: Match;
 	private phase?: Match['phase'];
@@ -234,6 +235,7 @@ export class GameAudio {
 		if (this.abort.signal.aborted) return;
 		this.clearLine();
 		this.entrant = undefined;
+		this.opponents = [a, b];
 		this.match = undefined;
 		this.phase = undefined;
 		this.fighting = false;
@@ -373,7 +375,12 @@ export class GameAudio {
 			return;
 		const synth = speechSynthesis;
 		if (synth.speaking || synth.pending) return;
-		const voice = synth.getVoices().find((v) => v.localService && /^fa(?:-IR)?$/i.test(v.lang));
+		// If the device offers multiple voices, give the two fighters distinct
+		// voices and keep each voice attached to its role through side switches.
+		const voices = synth
+			.getVoices()
+			.filter((v) => v.localService && /^fa(?:[-_]IR)?$/i.test(v.lang));
+		const voice = voices.length > 1 && this.opponents?.[1] === current.id ? voices[1] : voices[0];
 		if (!voice) {
 			if (!current.waiting && synth.addEventListener) {
 				const requested = performance.now();
@@ -399,7 +406,9 @@ export class GameAudio {
 		phrase.lang = voice.lang;
 		phrase.voice = voice;
 		phrase.pitch = Math.max(0.83, profile[id].pitch);
-		phrase.rate = kind === 'super' ? 1.1 : 1;
+		phrase.rate =
+			(kind === 'super' ? 1.12 : kind === 'rival' ? 1.05 : 1) *
+			(id === 'div-e-sepid' ? 0.91 : id === 'gordafarid' ? 1.045 : 1);
 		current.utterance = phrase;
 		phrase.onend = phrase.onerror = () => {
 			if (this.line === current && current.utterance === phrase) {

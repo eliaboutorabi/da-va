@@ -47,11 +47,18 @@ export function fighterMaterial() {
 				vec3 base = diffuseColor.rgb;
 				float metal = smoothstep(.23,.65,base.r) * smoothstep(.19,.45,base.g/max(.001,base.r)) *
 					(1.-smoothstep(.34,.67,base.b/max(.001,base.g)));
-				vec2 uv = localPoint.xy + localPoint.z * vec2(.53,.72);
+				// Keep skin and hair softer than embossed metal and woven cloth.
+    float skin = 0.;
+    #ifdef PORTRAIT
+      skin = smoothstep(3.,9.,localPoint.z) * (1.-smoothstep(5.5,9.,localPoint.y)) *
+        smoothstep(-22.,-14.,localPoint.y) * (1.-smoothstep(9.,13.,abs(localPoint.x)));
+      metal *= 1.-.94*skin;
+    #endif
+    vec2 uv = localPoint.xy + localPoint.z * vec2(.53,.72);
 				vec4 fine = texture2D(grain,uv*.014) - .5;
 				vec4 marks = texture2D(grain,(localPoint.zy+localPoint.x*vec2(-.56,.25))*.0023) - .5;
 				float wear = fine.r*.54 + marks.g*.36 + marks.a*.16;
-				diffuseColor.rgb *= 1.+wear;
+				diffuseColor.rgb *= 1.+wear*(1.-.53*skin);
 				normal = normalize(normal + (fine.gba+marks.rba*.48) * (.075+.073*metal));
 			`
 				)
@@ -71,8 +78,9 @@ export function fighterMaterial() {
 				float key = smoothstep(-.35,.49,normal.y+.21*normal.x);
 				outgoingLight *= mix(vec3(.45,.49,.66), vec3(1.14,1.12,1.09),key);
 				outgoingLight += edge*mix(vec3(.022,.034,.063),vec3(.53,.29,.135),key);
+                outgoingLight += skin*base*vec3(.084,.054,.038)*(1.-.55*key);
                 float value = dot(outgoingLight, vec3(.2126,.7152,.0722));
-                outgoingLight = mix(vec3(value),outgoingLight,.87);
+                outgoingLight = mix(vec3(value),outgoingLight,.91+.014*skin);
                 // Soften hot highlights and preserve detail in bright fur.
                 vec3 lit=max(outgoingLight-.36,0.);
                 outgoingLight=min(outgoingLight,vec3(.36))+lit/(1.+lit*1.24);

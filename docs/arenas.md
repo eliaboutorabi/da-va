@@ -19,3 +19,12 @@ Generate a single ultra-wide 16:9 cinematic photorealistic premium 3D environmen
 ```text
 Generate a single ultra-wide 16:9 cinematic photorealistic premium 3D environment background plate for an original Persian fighting game. Inside Kaveh's immense mythical ancient Persian blacksmith forge deep in a volcano. On extreme left and right edges colossal dark ancient Persian sculpted winged stone lion guardians with basalt columns, dangling heavy black chains. View outward across a great abyss towards immense vaulted ancient Sasanian brick arches, dramatic cavern depth and flowing orange molten metal waterfalls far in the background feeding glowing ravines and distant furnaces. Atmospheric smoke, deep russet and molten bronze glow, rich near-black shadow, a warm hazy orange center with pale rays of daylight from a small hole high in the cavern ceiling. The warm light defines the fighters against a deep backdrop. Legendary industrial scale, dark and gritty but beautifully composed. The camera looks straight out HORIZONTALLY from eye level. Symmetric wide framing with all important details above the bottom quarter (the 3D platform will occlude the bottom 35% in-game). Very close architectural elements ONLY in the far left and right edges. Distant environment in the central 75% remains one unobstructed, atmospheric landscape. No foreground floor, no characters, no people, no graphics, no letters or text, no watermark. Live action film still, high fidelity realistic architectural textures, strong controlled color grading, elegant cinematic production quality.
 ```
+
+## نماهایی از بازی
+
+| میدان        | مبارزان                                                     |
+| ------------ | ----------------------------------------------------------- |
+| دامنهٔ دماوند | [رستم و ضحاک](screenshots/rostam-zahak.webp)                |
+| تخت جمشید    | [گردآفرید و ابن‌سینا](screenshots/gordafarid-ibn-sina.webp) |
+| باغ اصفهان   | [آناهیتا و سودابه](screenshots/anahita-sudabeh.webp)        |
+| کورهٔ کاوه    | [کاوه و دیو سپید](screenshots/uprising.webp)                |

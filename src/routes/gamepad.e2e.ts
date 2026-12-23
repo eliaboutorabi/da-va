@@ -53,7 +53,11 @@ test('two gamepads select fighters, trade hits and keep their slots after a disc
 
 	await pad(0, { button: 0 }); // A
 	await expect(page.locator('.timer')).toBeVisible({ timeout: 15000 });
-	await pad(0, { x: 1 }); // Hold the left stick toward P2 through the opening countdown.
+	await expect(page.locator('.overlay')).toHaveCount(0, { timeout: 15000 });
+	await pad(0); // Release the menu's confirm before skipping the entrances.
+	await pad(0, { button: 0, x: 1 });
+	await pad(0, { x: 1 });
+	await expect(page.locator('.skip')).toHaveCount(0);
 	await expect(page.locator('.timer')).toHaveText(/۵[۰-۹]/, { timeout: 16000 });
 	await pad(0, { button: 2 }); // X, punch
 	await expect(page.locator('.side1 .health')).toHaveAttribute(

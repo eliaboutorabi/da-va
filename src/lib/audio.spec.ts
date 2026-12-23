@@ -22,7 +22,7 @@ function session() {
 function speech(voices: { lang: string; localService: boolean }[]) {
 	const synth = Object.assign(new EventTarget(), {
 		getVoices: () => voices,
-		speak: vi.fn(),
+		speak: vi.fn<(line: SpeechSynthesisUtterance) => void>(),
 		cancel: vi.fn()
 	});
 	vi.stubGlobal('document', { hidden: false });
@@ -154,5 +154,21 @@ test('rivals challenge each other during their respective close-ups', () => {
 	]);
 	audio.play('fight');
 	expect(caption).toHaveBeenLastCalledWith('zahak', null);
+	audio.dispose();
+});
+
+test('a second on-device Farsi voice stays with the opponent after crossing sides', () => {
+	const first = { lang: 'fa-IR', localService: true },
+		second = { lang: 'fa_IR', localService: true };
+	const synth = speech([first, second]);
+	const { audio, match } = session();
+	audio.motion(match);
+	expect(synth.speak.mock.calls[0][0].voice).toBe(first);
+	match.phaseFrame = Math.ceil(FIRST_INTRO_FRAMES * 0.41);
+	audio.motion(match);
+	expect(synth.speak.mock.calls[1][0].voice).toBe(second);
+	match.fighters[1].x = -3;
+	audio.play('super', 0, 'zahak');
+	expect(synth.speak.mock.calls[2][0].voice).toBe(second);
 	audio.dispose();
 });
