@@ -552,11 +552,11 @@ function akvanCloak(b: Sculpt, s: Surface) {
 
 	// Curling clan marks on the bare breast and shoulder blade.
 	for (const [a, h, side] of [
-		[-0.62, 47, -1],
+		[-0.51, 45, -1],
 		[-2.35, 46, 1]
 	]) {
-		inlay(b, s, tattoo, a, h, tendril(3.7, side, 1.5, 17), 0.62, -0.22);
-		inlay(b, s, tattoo, a, h - 1, tendril(2.5, -side, 1.4, 14), 0.52, -0.2);
+		inlay(b, s, tattoo, a, h, tendril(5.9, side, 1.5, 21), 1.38, 0.08);
+		inlay(b, s, tattoo, a, h - 1, tendril(3.8, -side, 1.4, 18), 1.18, 0.05);
 	}
 }
 
@@ -883,18 +883,20 @@ function armSize(id: MythicId) {
 /** Skin on show gets the finer mesh; feathers and scales hide the rest. */
 const bare = (id: MythicId) => id === 'akvan' || id === 'manticore';
 
-/** Lapis shoulder shell with pointed lappets and gold islimi. */
-function spaulder(b: Sculpt) {
+/** Fitted shoulder shells with pointed lappets and gold islimi. */
+function spaulder(b: Sculpt, id: 'ezhdeha' | 'manticore' | 'simurgh') {
 	const n = 40,
-		top = 12;
+		dragon = id === 'ezhdeha',
+		radius = dragon ? 16.4 : id === 'manticore' ? 15.6 : 13.2,
+		top = radius - 1.2;
 	const cap: Surface = (a, y, lift = 0) => {
-		const h = min(0.999, max(0, (y + 3) / 15));
-		const r = 13.2 * Math.sqrt(1 - h * h) + 0.06 * max(0, -3 - y) + lift;
+		const h = min(0.999, max(0, (y + 3) / (top + 3)));
+		const r = radius * Math.sqrt(1 - h * h) + 0.06 * max(0, -3 - y) + lift;
 		return [sin(a) * r, y, cos(a) * r];
 	};
 	const hem = (a: number) => -6.6 - 5.8 * pow(abs(cos(2 * a)), 1.6);
 	b.strip(
-		indigo,
+		dragon ? alloys.dragonMid : indigo,
 		12,
 		n,
 		(row, a, p) => {
@@ -908,14 +910,15 @@ function spaulder(b: Sculpt) {
 	cord(b, cap, giltLit, (a) => hem(a) + 2.4, 0.36, 0.2, n);
 	for (let j = 0; j < 4; j++) {
 		const a = (j * PI) / 2;
-		palmette(b, cap, a, -3.6, 2.7, giltLit, 0.46, 0.2);
+		palmette(b, cap, a, -3.6, 3.2, giltLit, 0.5, 0.25);
+		rosette(b, cap, a, 5.3, 3.3, alloys.gold, 0.45, 0.36);
 		b.sweep(
 			gilt,
-			range(9).map((t) => knot(cap(a + PI / 4, mix(-5, 11, t), 0.1), 0.62 - 0.25 * t)),
+			range(9).map((t) => knot(cap(a + PI / 4, mix(-5, top - 1, t), 0.1), 0.62 - 0.25 * t)),
 			5
 		);
 	}
-	b.oval(alloys.gold, [0, 11.5, 0], 3.3, 1.4, 3.3, 0, 10);
+	b.oval(alloys.gold, [0, top - 0.5, 0], 3.3, 1.4, 3.3, 0, 10);
 }
 
 /** Deltoid, biceps and triceps, symmetric so either arm may wear them. */
@@ -960,26 +963,28 @@ export function upperArm(id: MythicId): Sculpt {
 	);
 	if (id === 'akvan') {
 		for (const side of sides) {
-			inlay(b, s, tattoo, side * 1.15, 1, tendril(5, side, 1.55, 19), 0.72, -0.25);
-			inlay(b, s, tattoo, side * 1.15, 0, tendril(3.4, -side, 1.45, 15), 0.6, -0.22);
-			inlay(b, s, tattoo, side * 1.5, -11, tendril(2.7, side, 1.4, 14), 0.52, -0.2);
+			inlay(b, s, tattoo, side * 1.15, 1, tendril(6.7, side, 1.55, 22), 1.38, 0.06);
+			inlay(b, s, tattoo, side * 1.15, 0, tendril(3.4, -side, 1.45, 15), 1.1, 0.05);
+			inlay(b, s, tattoo, side * 1.5, -11, tendril(4.6, side, 1.4, 18), 1.25, 0.08);
+			inlay(b, s, tattoo, side * 1.23, -20, tendril(4.5, -side, 1.45, 17), 1.18, 0.05);
+			const slash = range(14).map((t): Flat => [side * 5.7 * sin(5 * t), 12 * t - 6]);
+			inlay(b, s, tattoo, side * 0.82, -9, slash, 1.27, 0.09);
 		}
 	} else if (id === 'simurgh') {
 		plumage(b, s, teal, -15, PI, 10, 3.6, 18);
 		plumage(b, s, cream, -7, PI, 10, 3.9, 16, 0.31, featherRim);
-		spaulder(b);
+		spaulder(b, id);
 	} else if (id === 'ezhdeha') {
-		// Shoulder shields grow broad enough to stand in for armour.
+		spaulder(b, id);
 		plumage(b, s, shale, -24, PI, 9, 4.4, 13);
 		plumage(b, s, shale, -15, PI, 10, 4.7, 13.5, 0.31);
 		plumage(b, s, shale, -6, PI, 10, 5.3, 14.5, 0, scaleRim, 0.5);
-		plumage(b, s, shale, 3, PI, 8, 6.6, 15, 0.39, scaleRim, 1.3);
-		plumage(b, s, shale, 10, PI, 5, 6, 13, 0, scaleRim, 1.8);
+		plumage(b, s, shale, 1, PI, 8, 6, 15, 0.39, scaleRim, 0.15);
 		for (const side of sides) fissure(b, s, side * 1.2, -8, 19, 2 + side);
 	} else {
 		plumage(b, s, pelt, -12, PI, 9, 4, 13, 0.2);
 		plumage(b, s, pelt, -3, PI, 9, 4.4, 13);
-		plumage(b, s, carmine, 9, PI, 8, 5.2, 15, 0.2, undefined, 0.8);
+		spaulder(b, id);
 	}
 	return b;
 }
@@ -1024,7 +1029,7 @@ export function forearm(id: MythicId): Sculpt {
 		const loose: Surface = (a, y, lift = 0) => s(a, y, 1.9 + lift);
 		welt(b, loose, giltLit, (a) => -22.8 + 0.5 * sin(a), 1.35, 0.1, 28);
 		for (const side of sides)
-			inlay(b, s, tattoo, side * 1.3, -11, tendril(2.8, side, 1.45, 15), 0.52, -0.2);
+			inlay(b, s, tattoo, side * 1.3, -11, tendril(4.1, side, 1.45, 15), 1.1, 0.03);
 	} else if (id === 'manticore') {
 		// Longer feathering trails off the point of the elbow.
 		plumage(b, s, pelt, 1, PI, 8, 4, 13);
@@ -1125,8 +1130,9 @@ export function thigh(id: MythicId): Sculpt {
 		0.24
 	);
 	if (id === 'manticore') {
-		plumage(b, s, pelt, -14, 1.5, 6, 4.2, 14, PI);
-		plumage(b, s, pelt, -26, 1.5, 6, 4, 13, PI + 0.2);
+		plumage(b, s, pelt, -26, PI, 12, 4.5, 13, 0.2);
+		plumage(b, s, pelt, -16, PI, 12, 4.5, 13);
+		plumage(b, s, carmine, -6, 0.93, 5, 4.3, 13);
 		// The haunch cloth hangs longest on the flank, clear of a raised knee.
 		const hem = (a: number) => -5 - 17 * pow(abs(sin(a)), 1.5);
 		wrap(b, s, indigo, 3, hem, 2.5, 0.22);
@@ -1226,8 +1232,14 @@ export function shin(id: MythicId): Sculpt {
 		for (let i = 0; i < 3; i++) plumage(b, s, shale, 6 - i * 9, PI, 9, 4.6, 13.5, i % 2 ? 0.35 : 0);
 		vambrace(b, s, bronze, -43, -28, 16, false);
 	} else {
-		plumage(b, s, pelt, -4, 1.7, 7, 4, 14, PI);
-		plumage(b, s, pelt, -15, 2.1, 8, 3.8, 14, PI + 0.2);
+		plumage(b, s, pelt, -15, PI, 10, 3.8, 14, 0.2);
+		plumage(b, s, pelt, -4, PI, 10, 4, 14);
+		// A bronze knee guard picks up the same lapis as the harness.
+		const knee: Surface = (a, y, lift = 0) => s(a, y, 2.1 + lift);
+		const ridge = (a: number) => -8 - 6 * dome(turn(a), 0.78);
+		wrap(b, s, indigo, 0.6, ridge, 2.1, 0.5);
+		cord(b, knee, alloys.gold, ridge, 0.72, 0.28, 30);
+		palmette(b, knee, 0, -7.4, 2.6, alloys.gold, 0.43, 0.6);
 		// Feathering breaks over the paw in place of an anklet.
 		plumage(b, s, pelt, -29, PI, 9, 3.7, 13);
 	}
