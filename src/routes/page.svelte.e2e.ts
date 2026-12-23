@@ -3,6 +3,9 @@ import { expect, test } from '@playwright/test';
 test('pick fighters, inspect controls, fight and return to selection', async ({ page }) => {
 	const errors: string[] = [];
 	page.on('pageerror', (e) => errors.push(e.message));
+	page.on('response', (r) => {
+		if (r.status() >= 400) errors.push(r.url());
+	});
 	await page.goto('/');
 	await expect(page.getByRole('heading', { name: 'Fighter Select' })).toBeVisible();
 	await page.getByRole('button', { name: 'Local VS' }).click();

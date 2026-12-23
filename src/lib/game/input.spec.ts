@@ -26,6 +26,16 @@ describe('Input sampling', () => {
 		expect(lost).toHaveBeenCalledWith(0);
 		expect(input.take(1).left).toBe(true);
 	});
+	it('keeps a gamepad press and its direction between simulation ticks', () => {
+		const input = new Input(),
+			devices = [pad(0, 3, 0.8)];
+		vi.stubGlobal('navigator', { getGamepads: () => devices });
+		input.poll(vi.fn(), vi.fn());
+		devices[0] = pad(0, -1);
+		input.poll(vi.fn(), vi.fn());
+		expect(input.take(0)).toMatchObject({ right: true, special: true });
+		expect(input.take(0)).toMatchObject({ right: false, special: false });
+	});
 	it('captures brief keyboard and pointer taps exactly once, and clears held inputs on pause', () => {
 		const input = new Input();
 		input.key('KeyF', true);

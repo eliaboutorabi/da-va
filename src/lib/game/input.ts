@@ -25,6 +25,7 @@ export const keys: Record<keyof Controls, string>[] = [
 	}
 ];
 export const bindings = new Set(keys.flatMap((k) => Object.values(k)));
+const actions = Object.keys(neutral()) as (keyof Controls)[];
 export type Command =
 	| 'left'
 	| 'right'
@@ -85,6 +86,7 @@ export class Input {
 	private held = new Set<string>();
 	private buffered = new Set<string>();
 	private pads: (ReturnType<typeof decodePad> | undefined)[] = [];
+	private padTaps = [new Set<keyof Controls>(), new Set<keyof Controls>()];
 	private slots: (number | null)[] = [null, null];
 	private touch = new Map<number, keyof Controls>();
 	private taps = new Set<keyof Controls>();
@@ -105,6 +107,7 @@ export class Input {
 		this.buffered.clear();
 		this.touch.clear();
 		this.taps.clear();
+		for (const pending of this.padTaps) pending.clear();
 	}
 	// Slots remain stable when the other player disconnects.
 	poll(onCommand: (command: Command, side: Side) => void, onLost: (side: Side) => void) {
@@ -114,6 +117,7 @@ export class Input {
 			if (slot !== null && !devices[slot]?.connected) {
 				this.slots[side] = null;
 				this.pads[side] = undefined;
+				this.padTaps[side].clear();
 				onLost(side);
 			}
 		}
@@ -128,6 +132,10 @@ export class Input {
 			const pad = decodePad(p);
 			const prev = this.pads[slot];
 			this.pads[slot] = pad;
+			// On high-refresh displays a whole press can fit between simulation ticks.
+			for (const k of actions) {
+				if (pad.controls[k] && !prev?.controls[k]) this.padTaps[slot].add(k);
+			}
 			for (const cmd of commands)
 				if (pad.menu[cmd] && !prev?.menu[cmd]) onCommand(cmd, slot as Side);
 		}
@@ -136,11 +144,16 @@ export class Input {
 	take(side: Side) {
 		const c = neutral(),
 			pad = this.pads[side]?.controls;
-		for (const key of Object.keys(c) as (keyof Controls)[]) {
+		for (const key of actions) {
 			const code = keys[side][key];
-			c[key] = !!pad?.[key] || this.held.has(code) || this.buffered.has(code);
+			c[key] =
+				!!pad?.[key] ||
+				this.padTaps[side].has(key) ||
+				this.held.has(code) ||
+				this.buffered.has(code);
 			this.buffered.delete(code);
 		}
+		this.padTaps[side].clear();
 		if (side === 0) {
 			for (const key of this.touch.values()) c[key] = true;
 			for (const key of this.taps) c[key] = true;

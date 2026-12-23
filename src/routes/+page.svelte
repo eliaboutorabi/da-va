@@ -20,8 +20,9 @@
 		BookOpen
 	} from '@lucide/svelte';
 	import { GameAudio } from '../lib/audio';
-	import { createMatch, step, FPS, type Battle } from '../lib/game/combat';
+	import { createMatch, step, type Battle } from '../lib/game/combat';
 	import { createCpu } from '../lib/game/cpu';
+	import { FightClock } from '../lib/game/clock';
 	import { Input, bindings, type Command } from '../lib/game/input';
 	import {
 		ids,
@@ -77,8 +78,7 @@
 	let canvas: HTMLCanvasElement, fx: HTMLCanvasElement, bg: HTMLDivElement;
 	let dialog: HTMLDialogElement;
 	let cpu = createCpu('normal');
-	let last = 0,
-		accumulator = 0;
+	const clock = new FightClock();
 	let notice = $state(''),
 		cue = $state(['', '']);
 	let cueTime = [0, 0];
@@ -123,8 +123,7 @@
 		notice = '';
 		screen = 'game';
 		input.reset();
-		last = performance.now();
-		accumulator = 0;
+		clock.reset(performance.now());
 		audio.setScene('fight');
 	}
 	function pause(reason = '') {
@@ -298,19 +297,10 @@
 			});
 			if (next[0] !== pads[0] || next[1] !== pads[1]) pads = next;
 			if (screen !== 'game') return;
-			const dt = Math.max(0, Math.min(100, now - last));
-			last = now;
-			accumulator += dt;
-			// RAF timestamps can straddle a tick by a fraction of a millisecond.
-			// Preserve that remainder instead of alternating skipped and double frames.
-			if (accumulator + 0.25 < 1000 / FPS) return;
-			let ticks = 0;
-			while (accumulator + 0.25 >= 1000 / FPS && ticks < 6) {
-				update();
-				accumulator -= 1000 / FPS;
-				ticks++;
-			}
-			arena?.draw(game, ticks > 1 ? dt : 1000 / FPS);
+			const ticks = clock.advance(now);
+			if (!ticks) return;
+			for (let i = 0; i < ticks; i++) update();
+			arena?.draw(game, clock.drawMs);
 			game = { ...game };
 			if (game.phase === 'over') {
 				screen = 'over';
