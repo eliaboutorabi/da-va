@@ -85,3 +85,105 @@ test('two gamepads select fighters, trade hits and keep their slots after a disc
 	);
 	expect(errors).toEqual([]);
 });
+
+test('simultaneous gamepad input cannot leak across skip, pause, resume or disconnect', async ({
+	page
+}) => {
+	type State = { buttons?: number[]; x?: number; y?: number; disconnected?: boolean };
+	const start = new Date('2026-01-01T00:00:00Z');
+	await page.clock.install({ time: start });
+	await page.addInitScript(() => {
+		let states: State[] = [];
+		Object.defineProperty(navigator, 'getGamepads', {
+			value: () =>
+				states.map((state, index) =>
+					state.disconnected
+						? null
+						: {
+								index,
+								connected: true,
+								mapping: 'standard',
+								axes: [state.x ?? 0, state.y ?? 0, 0, 0],
+								buttons: Array.from({ length: 17 }, (_, i) => ({
+									pressed: state.buttons?.includes(i) ?? false
+								}))
+							}
+				)
+		});
+		window.addEventListener('pads', (e) => {
+			states = (e as CustomEvent<State[]>).detail;
+		});
+	});
+	await page.goto('/');
+	await page.locator('#svelte-announcer').waitFor({ state: 'attached' });
+	await page.clock.pauseAt(new Date(start.getTime() + 60000));
+
+	// Sample both gamepads in the same browser frame.
+	async function frame(one: State, two: State, ticks = 1) {
+		await page.evaluate(
+			(detail) => window.dispatchEvent(new CustomEvent('pads', { detail })),
+			[one, two]
+		);
+		for (let i = 0; i < ticks; i++) await page.clock.fastForward(100);
+	}
+	const accept = { buttons: [0] },
+		weapon = { buttons: [1] },
+		menu = { buttons: [9] };
+	const disconnected = { disconnected: true };
+	const p1 = page.locator('.side0 .health');
+	const p2 = page.locator('.side1 .health');
+	await frame({}, {});
+	await page.getByRole('button', { name: 'تمرین' }).click();
+	await page.locator('.fight').click();
+	await page.locator('.skip').waitFor({ timeout: 15000 });
+	await frame(accept, weapon, 5);
+	await expect(page.locator('.practice')).toContainText('L3');
+	await frame({}, {});
+	// Reset puts both players in weapon range. A simultaneous weapon input
+	// must be released before the new practice exchange can start.
+	await frame({ buttons: [10] }, weapon, 5);
+	await expect(p1).toHaveAttribute('aria-label', /۱۰۰$/);
+	await frame({}, {});
+	await frame(menu, menu);
+	await expect(page.getByRole('heading', { name: 'مکث' })).toBeVisible();
+	await frame({}, {});
+	await frame(weapon, weapon, 6);
+	await expect(page.locator('.overlay')).toHaveCount(0);
+	await expect(p1).toHaveAttribute('aria-label', /۱۰۰$/);
+	await expect(p2).toHaveAttribute('aria-label', /۱۰۰$/);
+
+	// A fresh B is a weapon. L3 resets the drill, even from the other pad.
+	await frame({}, {});
+	await frame({}, weapon, 3);
+	await expect(p1).toHaveAttribute('aria-label', /۹۲$/);
+	await frame({ buttons: [10] }, {});
+	await expect(p1).toHaveAttribute('aria-label', /۱۰۰$/);
+	await frame(disconnected, weapon);
+	await expect(page.getByText('ارتباط با دسته قطع شد')).toBeVisible();
+	await frame(disconnected, {});
+	await frame(disconnected, menu);
+	await expect(page.locator('.overlay')).toHaveCount(0);
+
+	// The remaining controller still belongs to player two. Player one
+	// can use a keyboard to escape a grab and continue the same round.
+	await frame(disconnected, { buttons: [6] }, 2);
+	await expect(page.locator('.side0 .escape kbd')).toHaveText('B');
+	await page.keyboard.press('b');
+	await frame(disconnected, {}, 5);
+	await expect(page.locator('.side0 .escape')).toHaveCount(0);
+	await expect(p1).toHaveAttribute('aria-label', /۱۰۰$/);
+	await page.keyboard.press('v');
+	await frame(disconnected, {}, 4);
+	await expect(p2).toHaveAttribute('aria-label', /۹۰$/);
+	// P2 resets and answers both a weapon and a sweep with the stick alone.
+	await frame(disconnected, { buttons: [10] });
+	await page.keyboard.press('v');
+	await frame(disconnected, { x: 0.6 }, 4);
+	await expect(p2).toHaveAttribute('aria-label', /۱۰۰$/);
+	await frame(disconnected, { buttons: [10] });
+	await page.keyboard.down('s');
+	await page.keyboard.press('g');
+	await frame(disconnected, { x: 0.56, y: 0.56 }, 2);
+	await page.keyboard.up('s');
+	await expect(p2).toHaveAttribute('aria-label', /۱۰۰$/);
+});

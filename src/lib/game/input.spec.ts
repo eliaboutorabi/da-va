@@ -1,11 +1,14 @@
 import { describe, expect, it, vi, afterEach } from 'vitest';
 import { Input } from './input';
-function pad(index: number, button: number, x = 0) {
+import { step } from './combat';
+import { practicePair } from './training';
+function pad(index: number, button: number | number[], x = 0, y = 0) {
+	const buttons = Array.isArray(button) ? button : [button];
 	return {
 		index,
 		connected: true,
-		axes: [x, 0],
-		buttons: Array.from({ length: 16 }, (_, i) => ({ pressed: button === i }))
+		axes: [x, y],
+		buttons: Array.from({ length: 16 }, (_, i) => ({ pressed: buttons.includes(i) }))
 	};
 }
 describe('Input sampling', () => {
@@ -104,5 +107,55 @@ describe('Input sampling', () => {
 		devices[0] = pad(0, 1);
 		input.poll(vi.fn(), vi.fn());
 		expect(input.take(0)).toMatchObject({ weapon: true, right: false });
+	});
+	it.each(['stick', 'D-pad'])(
+		'guards at the correct height on P2 with the %s on either side',
+		(source) => {
+			for (const away of [1, -1] as const) {
+				for (const [attack, frames, standing, crouched] of [
+					[2, 7, 'block', 'crouch'], // High jab passes over the crouching player.
+					[1, 17, 'block', 'hit'], // A weapon cuts through down-back.
+					[[0, 13], 11, 'hit', 'block'] // A sweep gets under standing back.
+				] as const) {
+					for (const low of [false, true]) {
+						const m = practicePair('rostam', 'zahak');
+						const [p1, p2] = m.fighters;
+						p1.x = 2.82 * away;
+						p2.x = 4 * away;
+						p1.facing = away;
+						p2.facing = away === 1 ? -1 : 1;
+						const back = away === 1 ? 15 : 14;
+						const defender =
+							source === 'stick'
+								? pad(1, [], 0.5 * away, low ? 0.5 : 0)
+								: pad(1, low ? [back, 13] : back);
+						const devices = [pad(0, typeof attack === 'number' ? attack : [...attack]), defender];
+						vi.stubGlobal('navigator', { getGamepads: () => devices });
+						const input = new Input();
+						input.poll(vi.fn(), vi.fn());
+						for (let i = 0; i < frames; i++) step(m, [input.take(0), input.take(1)]);
+						const expected = low ? crouched : standing;
+						expect(p2.action).toBe(expected);
+						expect(p2.health === 100).toBe(expected !== 'hit');
+						expect(p2.timing).toBe(0);
+					}
+				}
+			}
+		}
+	);
+	it('preserves simultaneous weapon trades and lets grab take priority over a held guard', () => {
+		const m = practicePair('sudabeh', 'anahita');
+		const input = new Input();
+		const devices = [pad(0, 1), pad(1, 1)];
+		vi.stubGlobal('navigator', { getGamepads: () => devices });
+		input.poll(vi.fn(), vi.fn());
+		for (let i = 0; i < 13; i++) step(m, [input.take(0), input.take(1)]);
+		expect(m.fighters.map((f) => f.health)).toEqual([93, 93]);
+		const next = practicePair('sudabeh', 'anahita');
+		devices[0] = pad(0, 4);
+		devices[1] = pad(1, [4, 6]);
+		input.poll(vi.fn(), vi.fn());
+		for (let i = 0; i < 9; i++) step(next, [input.take(0), input.take(1)]);
+		expect(next.fighters[0].action).toBe('thrown');
 	});
 });

@@ -104,6 +104,7 @@ export class Input {
 	private buffered = new Set<string>();
 	private pads: (ReturnType<typeof decodePad> | undefined)[] = [];
 	private padTaps = [new Set<keyof Controls>(), new Set<keyof Controls>()];
+	private pending: [Command, Side][] = [];
 	private waitForRelease = [neutral(), neutral()];
 	private slots: (number | null)[] = [null, null];
 	private touch = new Map<number, keyof Controls>();
@@ -121,6 +122,9 @@ export class Input {
 		} else this.touch.delete(id);
 	}
 	reset({ keepDirections = false } = {}) {
+		// A screen change consumes this poll. A second Start press must not
+		// immediately undo a pause, including a pause caused by a disconnect.
+		this.pending.length = 0;
 		// Skipping an intro must not eat movement already held on the way in.
 		// Pause and loss of focus still need a full release.
 		for (const code of this.held)
@@ -136,14 +140,15 @@ export class Input {
 			const held = this.pads[side]?.controls;
 			if (!held) continue;
 			for (const key of actions) {
-				if (held[key] && (!keepDirections || !motion.some((k) => key === k)))
-					this.waitForRelease[side][key] = true;
+				this.waitForRelease[side][key] =
+					held[key] && (!keepDirections || !motion.some((k) => key === k));
 			}
 		}
 	}
 	// Slots remain stable when the other player disconnects.
 	poll(onCommand: (command: Command, side: Side) => void, onLost: (side: Side) => void) {
 		const devices = navigator.getGamepads?.() ?? [];
+		const lost: Side[] = [];
 		for (const side of [0, 1] as const) {
 			const slot = this.slots[side];
 			if (slot !== null && !devices[slot]?.connected) {
@@ -151,7 +156,7 @@ export class Input {
 				this.pads[side] = undefined;
 				this.padTaps[side].clear();
 				this.waitForRelease[side] = neutral();
-				onLost(side);
+				lost.push(side);
 			}
 		}
 		for (const p of devices) {
@@ -171,8 +176,13 @@ export class Input {
 				else if (!prev?.controls[k]) this.padTaps[slot].add(k);
 			}
 			for (const cmd of commands)
-				if (pad.menu[cmd] && !prev?.menu[cmd]) onCommand(cmd, slot as Side);
+				if (pad.menu[cmd] && !prev?.menu[cmd]) this.pending.push([cmd, slot as Side]);
 		}
+		// Sample both controllers before any callback can reset input. A button
+		// already down on the second controller is then latched on the same tick.
+		for (const side of lost) onLost(side);
+		for (const [cmd, side] of this.pending) onCommand(cmd, side);
+		this.pending.length = 0;
 		return this.slots.map((s) => s !== null);
 	}
 	take(side: Side) {
