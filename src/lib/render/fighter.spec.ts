@@ -1,6 +1,7 @@
+import { createMatch, step } from '../game/combat';
 import { Box3, Mesh, Vector3 } from 'three';
 import { expect, test } from 'vitest';
-import { ids, type Action, type Pose } from '../game/types';
+import { ids, neutral, type Action, type Pose } from '../game/types';
 import { createFighter } from './fighter';
 import { basics, moves, type Move } from '../game/moves';
 
@@ -266,5 +267,37 @@ test('Zahak stops the serpent bite at a close rival and respects the range at a 
 		}
 	} finally {
 		model.dispose();
+	}
+});
+
+test.each(ids)('%s sweeps the rear hand below the shoulder without a one-frame reversal', (id) => {
+	const actor = createFighter(id);
+	const hand = actor.root.getObjectByName('rear fist')!;
+	const previous = hand.quaternion.clone();
+	try {
+		for (const low of [true, false]) {
+			const battle = createMatch(id, id === 'rostam' ? 'zahak' : 'rostam');
+			battle.phase = 'fight';
+			const [fighter, rival] = battle.fighters;
+			fighter.x = -0.62;
+			rival.x = 0.62;
+			let rotation = 0;
+			for (let tick = -3; tick < 62; tick++) {
+				const player = neutral();
+				if (tick === 0) {
+					player.kick = true;
+					player.down = low;
+					player.right = !low;
+				}
+				step(battle, [player, neutral()]);
+				actor.pose(fighter, 1, rival);
+				if (tick === 0) expect(fighter.action).toBe(low ? 'kick' : 'roundhouse');
+				if (tick >= 0) rotation = Math.max(rotation, previous.angleTo(hand.quaternion));
+				previous.copy(hand.quaternion);
+			}
+			expect(rotation).toBeLessThan(Math.PI / 3);
+		}
+	} finally {
+		actor.dispose();
 	}
 });

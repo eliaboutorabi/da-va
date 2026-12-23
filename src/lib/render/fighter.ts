@@ -888,7 +888,7 @@ export function createFighter(id: FighterId) {
 				const arc = ease((p - beat + 0.02) / 0.15);
 				arm.aim(upper, 94 - 23 * arc, 161 + 42 * arc, 11);
 				arm.aim(kick, round ? -84 : hipX + 8, hipY + (round ? 14 : 50), 33);
-				arm.aim(sweep, -49, 22, 35);
+				arm.aim(sweep, arm.start.x - 14, arm.start.y - 46, 35);
 				arm.aim(flip, -86, hipY + 13, 35);
 				arm.aim(riposte, 96, hipY + 59, 13);
 			} else {
@@ -986,6 +986,13 @@ export function createFighter(id: FighterId) {
 			// the elbow. Respect the character's shoulder width and head size.
 			const wrist = arm.target;
 			const outside = -s;
+			// Route the counterbalancing hand under the shoulder on sweeping kicks.
+			// Passing directly across the shoulder axis makes the elbow reverse
+			// its bend in the middle of a single frame.
+			if (near && (round || sweep || flip)) {
+				const across = ease((55 - Math.abs(wrist.x - arm.start.x)) / 46) * ease(legStrike / 0.45);
+				wrist.y = mix(wrist.y, Math.min(wrist.y, arm.start.y - 37), across);
+			}
 			const dy = wrist.y - arm.start.y;
 			const inFront = 1 - Math.max(near ? legStrike : 0, fall, entry * salute, hurt, win);
 			const minForward = 27 * inFront * (1 - ease((Math.abs(dy) - 10) / 18));
