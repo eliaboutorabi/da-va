@@ -7,6 +7,7 @@ import {
 	moves,
 	runningCross,
 	sweep,
+	weapons,
 	type Move
 } from './moves';
 import { AIR_RECOVERY_COST } from './combat';
@@ -36,6 +37,7 @@ const runningRange = punchReach(runningCross);
 function readAttack(f: FighterState) {
 	const move = f.action;
 	if (isSignature(move)) return moves[f.id][move];
+	if (move === 'weapon') return weapons[f.id];
 	if (move === 'punch' && f.airborne) return jumpPunch;
 	if (move === 'kick' && f.airborne) return jumpKick;
 	if (move === 'kick' && f.crouching) return sweep;
@@ -133,6 +135,8 @@ export function createCpu(difficulty: Difficulty, seed = 1951) {
 				? MIRAGE_REACH
 				: down.reach + (down.advance ?? 0) - (down.retreat?.[0] ?? 0));
 		const tactical = withinDown && wantsDownSpecial(me, foe);
+		const weapon = weapons[me.id];
+		const withinWeapon = distance < weapon.reach + weapon.advance;
 		const attack = readAttack(foe);
 		const mobile =
 			me.action === 'idle' ||
@@ -197,7 +201,13 @@ export function createCpu(difficulty: Difficulty, seed = 1951) {
 			else if (me.action === 'punch' && choice < 0.73) {
 				c.punch = true;
 				c.down = random() < 0.42;
-			} else if ((me.action === 'cross' || me.action === 'uppercut') && choice < 0.72) {
+			} else if (
+				withinWeapon &&
+				(me.action === 'cross' || me.action === 'uppercut' || me.action === 'kick') &&
+				choice < 0.38
+			)
+				c.weapon = true;
+			else if ((me.action === 'cross' || me.action === 'uppercut') && choice < 0.72) {
 				c.kick = true;
 				c[forward] = me.action === 'cross' && random() < 0.4;
 			} else {
@@ -215,7 +225,7 @@ export function createCpu(difficulty: Difficulty, seed = 1951) {
 		if (me.action === 'thrown') {
 			if (!wasGrabbed && me.progress >= level.reaction / 36) {
 				wasGrabbed = true;
-				if (random() < level.caution) c.punch = c.kick = true;
+				if (random() < level.caution) c.grab = true;
 			}
 			return wait(now, 1, c);
 		}
@@ -371,6 +381,10 @@ export function createCpu(difficulty: Difficulty, seed = 1951) {
 			return wait(now, pause, c);
 		}
 		if (distance > 1.54) {
+			if (withinWeapon && !foe.airborne && random() < (foe.crouching ? 0.5 : 0.21)) {
+				c.weapon = true;
+				return wait(now, pause, c);
+			}
 			const option = moves[me.id].special;
 			const close = !reactive && distance < option.reach + (option.advance ?? 0);
 			if (distance < 2.56 && random() < 0.36) {
@@ -400,7 +414,7 @@ export function createCpu(difficulty: Difficulty, seed = 1951) {
 		}
 		const choice = random();
 		if (looksGuarded(foe) && random() < level.caution + 0.15) {
-			if (distance < 1.36 && choice < 0.53) c.punch = c.kick = true;
+			if (distance < 1.36 && choice < 0.53) c.grab = true;
 			else {
 				c.kick = true;
 				c[forward] = foe.crouching;
@@ -408,7 +422,7 @@ export function createCpu(difficulty: Difficulty, seed = 1951) {
 			}
 		} else if (choice < 0.08 && Math.abs(me.x) < 3.2) c[back] = true;
 		else if (choice < 0.17) c.block = true;
-		else if (choice < 0.24 && distance < 1.36) c.punch = c.kick = true;
+		else if (choice < 0.24 && distance < 1.36) c.grab = true;
 		else if (choice < 0.42) {
 			c.special = true;
 			c[forward] = !!reactive || random() < (me.id === 'div-e-sepid' ? 0.2 : 0.55);

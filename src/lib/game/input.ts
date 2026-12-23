@@ -8,6 +8,8 @@ export const keys: Record<keyof Controls, string>[] = [
 		down: 'KeyS',
 		punch: 'KeyF',
 		kick: 'KeyG',
+		weapon: 'KeyV',
+		grab: 'KeyB',
 		special: 'KeyH',
 		block: 'KeyR',
 		super: 'KeyT'
@@ -19,6 +21,8 @@ export const keys: Record<keyof Controls, string>[] = [
 		down: 'ArrowDown',
 		punch: 'KeyJ',
 		kick: 'KeyK',
+		weapon: 'KeyU',
+		grab: 'KeyP',
 		special: 'KeyL',
 		block: 'KeyI',
 		super: 'KeyO'
@@ -40,6 +44,7 @@ export type Command =
 	| 'mode'
 	| 'level'
 	| 'other'
+	| 'reset'
 	| 'drill';
 const commands: Command[] = [
 	'left',
@@ -53,6 +58,7 @@ const commands: Command[] = [
 	'mode',
 	'level',
 	'other',
+	'reset',
 	'drill'
 ];
 export function decodePad(p: Gamepad) {
@@ -73,8 +79,10 @@ export function decodePad(p: Gamepad) {
 			...directions,
 			punch: b(2),
 			kick: b(0),
+			weapon: b(1),
+			grab: b(6),
 			special: b(3),
-			block: b(4) || b(6),
+			block: b(4),
 			super: b(5) || b(7)
 		},
 		menu: {
@@ -86,6 +94,7 @@ export function decodePad(p: Gamepad) {
 			mode: b(4),
 			level: b(3),
 			other: b(5),
+			reset: b(10),
 			drill: b(8)
 		}
 	};
@@ -95,6 +104,7 @@ export class Input {
 	private buffered = new Set<string>();
 	private pads: (ReturnType<typeof decodePad> | undefined)[] = [];
 	private padTaps = [new Set<keyof Controls>(), new Set<keyof Controls>()];
+	private waitForRelease = [neutral(), neutral()];
 	private slots: (number | null)[] = [null, null];
 	private touch = new Map<number, keyof Controls>();
 	private taps = new Set<keyof Controls>();
@@ -119,7 +129,17 @@ export class Input {
 			if (!keepDirections || !motion.some((key) => action === key)) this.touch.delete(id);
 		this.buffered.clear();
 		this.taps.clear();
-		for (const pending of this.padTaps) pending.clear();
+		for (const [side, pending] of this.padTaps.entries()) {
+			pending.clear();
+			// A held menu button (especially B/Circle) must not become a
+			// combat action immediately when a player resumes the round.
+			const held = this.pads[side]?.controls;
+			if (!held) continue;
+			for (const key of actions) {
+				if (held[key] && (!keepDirections || !motion.some((k) => key === k)))
+					this.waitForRelease[side][key] = true;
+			}
+		}
 	}
 	// Slots remain stable when the other player disconnects.
 	poll(onCommand: (command: Command, side: Side) => void, onLost: (side: Side) => void) {
@@ -130,6 +150,7 @@ export class Input {
 				this.slots[side] = null;
 				this.pads[side] = undefined;
 				this.padTaps[side].clear();
+				this.waitForRelease[side] = neutral();
 				onLost(side);
 			}
 		}
@@ -146,7 +167,8 @@ export class Input {
 			this.pads[slot] = pad;
 			// On high-refresh displays a whole press can fit between simulation ticks.
 			for (const k of actions) {
-				if (pad.controls[k] && !prev?.controls[k]) this.padTaps[slot].add(k);
+				if (!pad.controls[k]) this.waitForRelease[slot][k] = false;
+				else if (!prev?.controls[k]) this.padTaps[slot].add(k);
 			}
 			for (const cmd of commands)
 				if (pad.menu[cmd] && !prev?.menu[cmd]) onCommand(cmd, slot as Side);
@@ -159,7 +181,7 @@ export class Input {
 		for (const key of actions) {
 			const code = keys[side][key];
 			c[key] =
-				!!pad?.[key] ||
+				(!!pad?.[key] && !this.waitForRelease[side][key]) ||
 				this.padTaps[side].has(key) ||
 				this.held.has(code) ||
 				this.buffered.has(code);

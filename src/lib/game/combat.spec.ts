@@ -699,6 +699,7 @@ describe('Fight scenarios', () => {
 			'cross',
 			'uppercut',
 			'roundhouse',
+			'weapon',
 			'downed',
 			'rise',
 			'super'

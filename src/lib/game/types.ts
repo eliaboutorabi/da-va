@@ -29,6 +29,7 @@ export type Action =
 	| 'cross'
 	| 'uppercut'
 	| 'roundhouse'
+	| 'weapon'
 	| 'throw'
 	| 'thrown'
 	| 'downed'
@@ -42,7 +43,17 @@ export type Action =
 	| 'ko'
 	| 'victory';
 export type Controls = Record<
-	'left' | 'right' | 'up' | 'down' | 'punch' | 'kick' | 'block' | 'special' | 'super',
+	| 'left'
+	| 'right'
+	| 'up'
+	| 'down'
+	| 'punch'
+	| 'kick'
+	| 'weapon'
+	| 'grab'
+	| 'block'
+	| 'special'
+	| 'super',
 	boolean
 >;
 export const neutral = (): Controls => ({
@@ -52,6 +63,8 @@ export const neutral = (): Controls => ({
 	down: false,
 	punch: false,
 	kick: false,
+	weapon: false,
+	grab: false,
 	block: false,
 	special: false,
 	super: false

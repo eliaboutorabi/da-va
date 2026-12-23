@@ -13,7 +13,8 @@ const partners = [
 	['Launcher', 'پرتاب به هوا'],
 	['Running mix-up', 'خیز و ضربه'],
 	['Dodge and punish', 'جا خالی و پاسخ'],
-	['Signature', 'زمان‌بندیِ ویژه']
+	['Signature', 'زمان‌بندیِ ویژه'],
+	['Weapon combo', 'مشت، مستقیم و سلاح']
 ] as const;
 export const drills = partners.map(([mode]) => mode);
 export const drillNames = partners.map(([, name]) => name);
@@ -36,6 +37,12 @@ export function spar(m: Battle, mode: Drill, pad: Controls) {
 	const away = toward === 'left' ? 'right' : 'left';
 	const beat = m.phaseFrame % 90;
 
+	if (mode === 'Weapon combo' && rival.timing > 0) {
+		// Confirm each hit before continuing. A block ends the string.
+		input.punch = rival.action === 'punch';
+		input.weapon = rival.action === 'cross';
+		return input;
+	}
 	if (mode === 'Signature') {
 		// Alternate neutral and advancing specials. A counter has nothing
 		// to catch against an idle player, so demonstrate the attack instead.
@@ -95,8 +102,9 @@ export function spar(m: Battle, mode: Drill, pad: Controls) {
 		}
 	} else if (distance > 1.26) input[toward] = true;
 	else if (!beat) {
-		input.punch = mode === 'Jab' || mode === 'Throw' || mode === 'Launcher';
-		input.kick = mode === 'Sweep' || mode === 'Throw';
+		input.grab = mode === 'Throw';
+		input.punch = mode === 'Jab' || mode === 'Weapon combo' || mode === 'Launcher';
+		input.kick = mode === 'Sweep';
 		input.down = mode === 'Sweep' || mode === 'Launcher';
 	}
 	return input;

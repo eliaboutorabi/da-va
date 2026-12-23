@@ -2,7 +2,7 @@ import type { Action, FighterId } from './types';
 
 export type Basic = 'punch' | 'cross' | 'uppercut' | 'kick' | 'roundhouse';
 export type Signature = 'special' | 'forward' | 'down' | 'super';
-export type Attack = Basic | Signature | 'throw';
+export type Attack = Basic | Signature | 'throw' | 'weapon';
 
 export const MIRAGE_REACH = 2.32;
 
@@ -75,6 +75,31 @@ export const basics: Record<Basic | 'throw', Move> = {
 	},
 	throw: { startup: 8, active: 3, recovery: 18, damage: 12, reach: 1.37, grab: true }
 };
+// Keep impact near 37% of each animation. Heavier strikes sacrifice
+// startup and recovery for damage. Reach is measured after the step in.
+const swift = { startup: 12, active: 4, recovery: 16, damage: 7 };
+const balanced = { startup: 14, active: 5, recovery: 19, damage: 8 };
+const heavy = { startup: 16, active: 5, recovery: 22, damage: 10 };
+type Weapon = Move & { name: string; advance: number };
+export const weapons: Record<FighterId, Weapon> = {
+	rostam: { name: 'گرز گاوسر', ...heavy, reach: 1.86, advance: 0.36 },
+	zahak: { name: 'شمشیر خمیده', ...balanced, reach: 1.84, advance: 0.41 },
+	gordafarid: { name: 'نیزه', ...balanced, reach: 1.95, advance: 0.46 },
+	'ibn-sina': { name: 'عصای حکیم', ...balanced, reach: 1.9, advance: 0.32 },
+	kaveh: { name: 'پتک آهنگری', ...heavy, reach: 1.78, advance: 0.4 },
+	anahita: { name: 'تیغهٔ آب', ...swift, reach: 1.76, advance: 0.4 },
+	'div-e-sepid': { name: 'گرز یخی', ...heavy, reach: 1.94, advance: 0.25 },
+	sudabeh: { name: 'خنجر', ...swift, reach: 1.65, advance: 0.49 },
+	jamshid: { name: 'عصای زرین', ...balanced, reach: 1.85, advance: 0.31 },
+	akvan: { name: 'گرز استخوانی', ...heavy, reach: 1.88, advance: 0.33 },
+	barbad: { name: 'بربط', ...balanced, reach: 1.78, advance: 0.38 },
+	'fatemeh-khanum': { name: 'بادبزن', ...swift, reach: 1.67, advance: 0.43 },
+	ezhdeha: { name: 'تیغهٔ آتش', ...heavy, reach: 1.92, advance: 0.32 },
+	rudabeh: { name: 'تازیانهٔ گیسو', ...balanced, reach: 1.95, advance: 0.32 },
+	simurgh: { name: 'شاه‌پر', ...swift, reach: 1.78, advance: 0.42 },
+	manticore: { name: 'نیش زهرآگین', ...swift, reach: 1.72, advance: 0.47 }
+};
+
 export const jumpPunch: Move = { ...basics.punch, height: 'overhead', damage: 5 };
 export const jumpKick: Move = { ...basics.kick, height: 'overhead', damage: 7 };
 export const sweep: Move = { ...basics.kick, height: 'low', launch: 0.053 };

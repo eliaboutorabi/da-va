@@ -12,6 +12,7 @@ import {
 	runningKick,
 	speeds,
 	sweep,
+	weapons,
 	type Attack,
 	type Height,
 	type Move
@@ -196,7 +197,9 @@ function capture(m: Battle, f: Actor, input: Controls) {
 		(+input.super << 4) |
 		(+input.left << 5) |
 		(+input.right << 6) |
-		(+input.block << 7);
+		(+input.block << 7) |
+		(+input.weapon << 8) |
+		(+input.grab << 9);
 	const edges = mask & ~f.pressed;
 	const releasedSpecial = (f.pressed & ~mask & 8) !== 0;
 	f.pressed = mask;
@@ -216,7 +219,8 @@ function capture(m: Battle, f: Actor, input: Controls) {
 	}
 	// A new kick with a long-held punch is still a kick. Allow two ticks
 	// of separation for the throw chord, including during impact freezes.
-	f.throwBreak = (edges & 6) === 6 || (!!(edges & 6) && (mask & 6) === 6 && f.chordAge > 0);
+	f.throwBreak =
+		!!(edges & 512) || (edges & 6) === 6 || (!!(edges & 6) && (mask & 6) === 6 && f.chordAge > 0);
 	f.chordAge = edges & 6 ? 2 : Math.max(0, f.chordAge - 1);
 	if ((f.beat === 'tap' && edges & 8) || (f.beat === 'release' && releasedSpecial)) {
 		timeSpecial(m, f);
@@ -226,6 +230,7 @@ function capture(m: Battle, f: Actor, input: Controls) {
 	if (edges & 16 && f.meter === 100) command = 'super';
 	else if (edges & 8) command = input.down ? 'down' : forward ? 'forward' : 'special';
 	else if (f.throwBreak && !f.airborne) command = 'throw';
+	else if (edges & 256) command = 'weapon';
 	else if (edges & 4) command = forward && !input.down && !f.airborne ? 'roundhouse' : 'kick';
 	else if (edges & 2)
 		command = f.airborne
@@ -249,7 +254,13 @@ function attack(m: Battle, f: Actor, key: Attack, low: boolean, cancel: boolean)
 	const returning = f.action === 'dash' && f.moving < 0 && cancel;
 	if ((running || returning) && key === 'punch') key = 'cross';
 	if (running && key === 'kick') key = 'roundhouse';
-	let data = isSignature(key) ? moves[f.id][key] : key === 'kick' && low ? sweep : basics[key];
+	let data = isSignature(key)
+		? moves[f.id][key]
+		: key === 'weapon'
+			? weapons[f.id]
+			: key === 'kick' && low
+				? sweep
+				: basics[key];
 	if (perfect && data.counter) data = riposte;
 	if ((running || returning) && key === 'cross') data = runningCross;
 	if (running && key === 'roundhouse') data = runningKick;
@@ -279,7 +290,7 @@ function attack(m: Battle, f: Actor, key: Attack, low: boolean, cancel: boolean)
 	const sound =
 		key === 'roundhouse'
 			? 'kick'
-			: key === 'throw' || key === 'uppercut' || key === 'cross'
+			: key === 'throw' || key === 'uppercut' || key === 'cross' || key === 'weapon'
 				? 'punch'
 				: key;
 	emit(m, sound === 'down' ? 'special' : sound, f);
@@ -290,6 +301,8 @@ function attack(m: Battle, f: Actor, key: Attack, low: boolean, cancel: boolean)
 // special after contact can always take the shorter route out of the string.
 function canChain(from: Action, to: Attack) {
 	if (isSignature(to)) return true;
+	if (to === 'weapon')
+		return from === 'punch' || from === 'cross' || from === 'kick' || from === 'uppercut';
 	if (from === 'punch') return to === 'cross' || to === 'kick' || to === 'uppercut';
 	if (from === 'cross') return to === 'uppercut' || to === 'roundhouse' || to === 'kick';
 	return from === 'uppercut' && (to === 'kick' || to === 'cross');
@@ -330,8 +343,8 @@ function command(m: Battle, f: Actor) {
 	} else {
 		const cancel =
 			f.confirm > 0 &&
-			((canChain(f.action, key) && (timed || key in basics)) ||
-				(f.action === 'dash' && timed && key in basics && key !== 'throw'));
+			((canChain(f.action, key) && (timed || !isSignature(key))) ||
+				(f.action === 'dash' && timed && !isSignature(key) && key !== 'throw'));
 		// The two throw buttons need not share the exact same display frame.
 		const chord =
 			key === 'throw' &&
@@ -659,7 +672,7 @@ function detect(from: Actor, to: Actor, defense: Controls): Contact | undefined 
 	else if (guarding)
 		result =
 			key !== 'super' && !to.duration && to.guardTime > 0 && to.guardTime <= 7 ? 'parry' : 'block';
-	else if (to.armored && key in basics) result = 'armor';
+	else if (to.armored && !isSignature(key)) result = 'armor';
 	return {
 		from,
 		to,
@@ -671,7 +684,7 @@ function detect(from: Actor, to: Actor, defense: Controls): Contact | undefined 
 		perfect: zone ? from.chargedTrap : from.perfect,
 		pulse,
 		interrupt: !!to.move && to.age < to.move.startup,
-		punish: result === 'hit' && key in basics && missed(to)
+		punish: result === 'hit' && !isSignature(key) && missed(to)
 	};
 }
 
@@ -785,7 +798,7 @@ function silkMirage(a: Actor, b: Actor) {
 
 function resolve(m: Battle, h: Contact, trade = false) {
 	const { from, to, move, height, key, zone, result, perfect, pulse } = h;
-	const basic = key in basics;
+	const basic = !isSignature(key);
 	const power = key === 'super';
 	const sign = from.x === to.x ? from.facing : from.x < to.x ? 1 : -1;
 	const ground = height === 'low' || (power && (from.id === 'rostam' || from.id === 'kaveh'));
@@ -938,7 +951,7 @@ function resolve(m: Battle, h: Contact, trade = false) {
 		damage(from, to, amount + (opening ? 2 : 0) + (antiAir ? 4 : 0), !power);
 		hurt(to, stun + (opening ? 4 : 0), sign * push, lift);
 		if (height === 'low') to.reaction = 'sweep';
-		else if (key === 'cross' || key === 'roundhouse') to.reaction = 'cross';
+		else if (key === 'cross' || key === 'roundhouse' || key === 'weapon') to.reaction = 'cross';
 		else if (vertical || lift > 0) to.reaction = 'rising';
 		else if (key === 'kick' || crumple || (key === 'forward' && from.id === 'rostam'))
 			to.reaction = 'body';
@@ -958,7 +971,7 @@ function resolve(m: Battle, h: Contact, trade = false) {
 		meter(from, power ? 0 : basic ? 10 : 13);
 		meter(to, power ? 18 : basic ? 7 : 10);
 	}
-	const heavy = !basic || key === 'uppercut' || key === 'roundhouse';
+	const heavy = !basic || key === 'uppercut' || key === 'roundhouse' || key === 'weapon';
 	emit(m, heavy ? 'heavy' : 'hit', from, x, y, h.punish);
 	m.freeze = Math.max(m.freeze, !last ? 4 : power ? 16 : heavy || h.punish ? 8 : 5);
 	if (from.id === 'simurgh' && key === 'forward' && perfect && !trade) {
