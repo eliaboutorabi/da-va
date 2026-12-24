@@ -19,11 +19,37 @@ import { createMatch, FPS, step } from '../game/combat';
 import { neutral } from '../game/types';
 import { Director } from './direction';
 import { createFighter } from './fighter';
-import { attachRostam } from './rostam';
+import { loadRostam } from './rostam';
+import { loadZahak } from './zahak';
 
-export type StudyPose = 'rest' | 'idle' | 'punch' | 'kick' | 'weapon';
-export type StudyView = 'front' | 'quarter' | 'back' | 'face' | 'hand';
+const costumes = { rostam: loadRostam, zahak: loadZahak };
+export type StudyFighter = keyof typeof costumes;
+export type StudyPose = 'rest' | 'idle' | 'punch' | 'kick' | 'weapon' | 'special';
+export type StudyView = 'front' | 'quarter' | 'back' | 'face' | 'hand' | 'viper';
 export type Atelier = Awaited<ReturnType<typeof createAtelier>>;
+
+// Width includes the full reach of the sword or extended snake on a
+// narrow display. Measurements are metres and front is the yaw in radians.
+const framing = {
+	idle: { x: 0, y: 0.92, height: 2.58, width: 1.93, front: 1.08 },
+	rest: { x: 0, y: 1.035, height: 2.74, width: 1.93, front: 0 },
+	punch: { x: 0.2, y: 0.92, height: 2.58, width: 1.93, front: 1.42 },
+	kick: { x: 0.44, y: 0.99, height: 2.67, width: 1.93, front: 1.28 },
+	weapon: { x: 0.55, y: 0.92, height: 2.58, width: 2.64, front: 1.42 },
+	special: { x: 0.8, y: 1.055, height: 2.82, width: 4, front: 1.32 }
+} satisfies Record<
+	StudyPose,
+	{ x: number; y: number; height: number; width: number; front: number }
+>;
+// Leave room on both sides for the unfurled cape and raised jaws.
+const kingFraming: typeof framing = {
+	idle: { x: 0.22, y: 1.055, height: 2.82, width: 2.25, front: 0.89 },
+	rest: { x: 0, y: 1.055, height: 2.82, width: 1.93, front: 0 },
+	punch: { x: 0.24, y: 1.055, height: 2.82, width: 2.48, front: 1.42 },
+	kick: { x: 0.22, y: 1.055, height: 2.82, width: 2.55, front: 1.28 },
+	weapon: { x: 0.35, y: 1.055, height: 2.82, width: 2.8, front: 1.42 },
+	special: framing.special
+};
 
 // Draw the dial on a floor plane so the contact shadows and engraving
 // foreshorten together when looking down at the boots.
@@ -58,17 +84,27 @@ function dial() {
 	return map;
 }
 
-export async function createAtelier(canvas: HTMLCanvasElement, onOrbit: () => void) {
+export async function createAtelier(
+	canvas: HTMLCanvasElement,
+	id: StudyFighter,
+	onOrbit: () => void
+) {
+	const king = id === 'zahak';
+	const shots = king ? kingFraming : framing;
+	const start = () => createMatch(id, king ? 'rostam' : 'zahak');
+	const costume = await costumes[id]();
 	const renderer = new WebGLRenderer({ canvas, antialias: true, alpha: true });
 	renderer.shadowMap.enabled = true;
 	renderer.shadowMap.type = PCFShadowMap;
-	const rigged = createFighter('rostam');
-	const rig = await attachRostam(rigged.root).catch((error: unknown) => {
-		rigged.dispose();
-		renderer.dispose();
-		throw error;
+	// Use the same drivers as a match (including the moving vipers). Only
+	// the neutral study needs to override them with the mesh's bind pose.
+	let rest!: () => void;
+	const rigged = createFighter(id, (root) => {
+		const skin = costume(root);
+		rest = skin.rest;
+		return skin;
 	});
-	const original = createFighter('rostam');
+	const original = createFighter(id);
 	const scene = new Scene();
 	const camera = new PerspectiveCamera(19, 1, 0.03, 30);
 	const turntable = new Group();
@@ -84,9 +120,9 @@ export async function createAtelier(canvas: HTMLCanvasElement, onOrbit: () => vo
 	key.shadow.normalBias = 0.006;
 	key.shadow.bias = -0.0003;
 	key.shadow.radius = 4;
-	const rim = new DirectionalLight(0xffbf6f, 4.2);
+	const rim = new DirectionalLight(king ? 0xff974c : 0xffbf6f, king ? 5.4 : 4.2);
 	rim.position.set(-2, 3.1, -4.4);
-	const fill = new DirectionalLight(0xc6e3f6, 1.45);
+	const fill = new DirectionalLight(0xc6e3f6, king ? 1.8 : 1.45);
 	fill.position.set(-4, 1.25, 4);
 	scene.add(key, rim, fill, new HemisphereLight(0xfff7ee, 0x9d806c, 1.28));
 	const floor = new PlaneGeometry(3.24, 3.24);
@@ -120,19 +156,21 @@ export async function createAtelier(canvas: HTMLCanvasElement, onOrbit: () => vo
 
 	const reduce = matchMedia('(prefers-reduced-motion: reduce)');
 	const director = new Director();
-	let match = createMatch('rostam', 'zahak');
+	let match = start();
 	const input = neutral();
 	const head = rigged.root.getObjectByName('head')!;
 	const lead = rigged.root.getObjectByName('lead fist')!;
 	const rear = rigged.root.getObjectByName('rear fist')!;
+	const viper = rigged.root.getObjectByName('lead viper');
+	const oldViper = original.root.getObjectByName('lead viper');
+	const restingHand = rigged.root.getObjectByName('HandR')!;
 	const focus = new Vector3();
 	let pose: StudyPose = 'idle';
 	let atImpact = false;
 	let nextTick = 0;
 	let lastTime = 0;
 	let frame = 0;
-	let front = 1.08;
-	let yaw = front;
+	let yaw = shots.idle.front;
 	let angle = yaw;
 	let pitch = 0.075;
 	let zoom = 1;
@@ -159,8 +197,7 @@ export async function createAtelier(canvas: HTMLCanvasElement, onOrbit: () => vo
 			model.pose(actor, 1, opponent);
 			model.animateFace(match, shot, 0);
 		}
-		if (pose === 'rest') rig.rest();
-		else rig.sync();
+		if (pose === 'rest') rest();
 	}
 
 	function schedule() {
@@ -186,22 +223,32 @@ export async function createAtelier(canvas: HTMLCanvasElement, onOrbit: () => vo
 			schedule();
 		}
 
-		const reach = pose === 'weapon' ? 0.55 : pose === 'kick' ? 0.44 : pose === 'punch' ? 0.2 : 0;
-		let field = Math.max(
-			pose === 'rest' ? 2.74 : pose === 'kick' ? 2.67 : 2.58,
-			(pose === 'weapon' ? 2.64 : 1.93) / camera.aspect
-		);
-		focus.set(reach, pose === 'rest' ? 1.035 : pose === 'kick' ? 0.99 : 0.92, 0);
+		const shot = shots[pose];
+		// The snake's full side profile is almost twice as wide as a guard.
+		// Project that reach onto the dial as the camera turns.
+		const width =
+			pose === 'special'
+				? Math.max(2.35, shot.width * Math.abs(Math.cos(angle)) + 0.72)
+				: shot.width;
+		let field = Math.max(shot.height, width / camera.aspect);
+		focus.set(shot.x, shot.y, 0);
 		if (lens === 'face') {
-			field = Math.max(0.65, 0.67 / camera.aspect);
+			field = Math.max(king ? 0.71 : 0.65, 0.67 / camera.aspect);
 			if (pose === 'rest') focus.set(0, 1.93, 0);
 			else turntable.worldToLocal(head.getWorldPosition(focus)).sub(rigged.root.position);
 		} else if (lens === 'hand') {
 			field = Math.max(0.54, 0.59 / camera.aspect);
-			if (pose === 'rest') focus.set(-0.565, 1.04, 0);
-			else {
-				const hand = pose === 'punch' || pose === 'weapon' ? rear : lead;
-				turntable.worldToLocal(hand.getWorldPosition(focus)).sub(rigged.root.position);
+			const hand =
+				pose === 'rest' ? restingHand : pose === 'punch' || pose === 'weapon' ? rear : lead;
+			turntable.worldToLocal(hand.getWorldPosition(focus)).sub(rigged.root.position);
+			if (pose === 'rest') focus.y -= 0.06;
+			else if (king) focus.y += 0.04;
+		} else if (lens === 'viper') {
+			const snake = original.root.visible ? oldViper : viper;
+			if (snake) {
+				field = Math.max(0.49, 0.56 / camera.aspect);
+				snake.localToWorld(focus.set(8, -3, 0));
+				turntable.worldToLocal(focus).sub(rigged.root.position);
 			}
 		}
 		height = field / zoom;
@@ -231,10 +278,14 @@ export async function createAtelier(canvas: HTMLCanvasElement, onOrbit: () => vo
 		previous.copy(focus);
 		if (height > 0) changeAt = performance.now();
 		lens = mode;
-		yaw = front + (mode === 'quarter' ? -Math.PI / 4 : mode === 'back' ? Math.PI : 0);
-		if (lens === 'face' && pose === 'idle') yaw = 1.28;
-		if (lens === 'hand' && pose !== 'rest')
-			yaw = pose === 'punch' || pose === 'weapon' ? 0.43 : 1.75;
+		const quarter = pose === 'special' ? 0.37 : Math.PI / 4;
+		yaw = shots[pose].front + (mode === 'quarter' ? -quarter : mode === 'back' ? Math.PI : 0);
+		if (lens === 'face' && pose === 'idle') yaw = king ? 0.58 : 1.28;
+		if (lens === 'viper') yaw = pose === 'rest' ? 0.04 : 0.65;
+		if (lens === 'hand' && pose !== 'rest') {
+			const thrust = pose === 'punch' || pose === 'weapon';
+			yaw = king ? (thrust ? 0.94 : 2.35) : thrust ? 0.43 : 1.75;
+		}
 		pitch = lens === 'face' ? 0 : 0.075;
 		zoom = 1;
 		panX = panY = 0;
@@ -242,7 +293,7 @@ export async function createAtelier(canvas: HTMLCanvasElement, onOrbit: () => vo
 	}
 	function select(mode: StudyPose) {
 		// Re-enter from neutral, including when replaying the same strike.
-		match = createMatch('rostam', 'zahak');
+		match = start();
 		match.phase = 'fight';
 		Object.assign(input, neutral());
 		pose = mode;
@@ -253,14 +304,6 @@ export async function createAtelier(canvas: HTMLCanvasElement, onOrbit: () => vo
 			input[mode] = true;
 			if (reduce.matches) for (let i = 0; i < 30 && !atImpact; i++) tick();
 		}
-		front =
-			mode === 'rest'
-				? 0
-				: mode === 'punch' || mode === 'weapon'
-					? 1.42
-					: mode === 'kick'
-						? 1.28
-						: 1.08;
 		view(mode === 'idle' || mode === 'rest' ? 'front' : 'quarter');
 	}
 	function compare(previous: boolean) {
@@ -279,7 +322,7 @@ export async function createAtelier(canvas: HTMLCanvasElement, onOrbit: () => vo
 	}
 
 	function magnify(factor: number) {
-		const detail = lens === 'hand' || lens === 'face';
+		const detail = lens === 'hand' || lens === 'face' || lens === 'viper';
 		zoom = MathUtils.clamp(zoom * factor, detail ? 0.38 : 0.86, detail ? 1.8 : 4.6);
 		if (zoom <= 1) panX = panY = 0;
 		schedule();
@@ -350,7 +393,6 @@ export async function createAtelier(canvas: HTMLCanvasElement, onOrbit: () => vo
 			cancelAnimationFrame(frame);
 			observer.disconnect();
 			abort.abort();
-			rig.dispose();
 			rigged.dispose();
 			original.dispose();
 			floor.dispose();

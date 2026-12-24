@@ -361,7 +361,12 @@ const stances = {
 	}
 } as const;
 
-export type Costume = (root: Group) => { sync(): void; dispose(): void };
+export type Motion = Pose & { x?: number; y?: number };
+export type Costume = (root: Group) => {
+	sync(state: Motion): void;
+	dispose(): void;
+	vipers?: { move(side: number, ...args: Parameters<ReturnType<typeof details.serpent>>): void };
+};
 
 export function createFighter(id: FighterId, costume?: Costume) {
 	const stance = stances[id];
@@ -452,13 +457,14 @@ export function createFighter(id: FighterId, costume?: Costume) {
 		};
 	});
 	const veil = warrior ? part(details.braid()) : scholar ? part(details.turban()) : null;
-	const cloak = king
-		? part(details.cape('#b20e27', 115, 62))
-		: scholar
-			? part(details.cape('#027676', 52, 27))
-			: null;
+	const cloak =
+		king && !costume
+			? part(details.cape('#b20e27', 115, 62))
+			: scholar
+				? part(details.cape('#027676', 52, 27))
+				: null;
 	const windCloth = cloak ? details.fabric(cloak, king ? 115 : 52) : null;
-	const snakes = king ? sides.map((s) => details.serpent(part, s)) : [];
+
 	const gear = equipment(id);
 	// The lute has two contacts, one at the frets and one on the soundboard.
 	const stringPoint = new Vector3();
@@ -516,12 +522,13 @@ export function createFighter(id: FighterId, costume?: Costume) {
 		walkSign = 1;
 
 	function pose(
-		state: Pose & { x?: number; y?: number },
+		state: Motion,
 		intro = 1,
 		rival?: Pose & { x: number; y: number; id?: FighterId },
 		superCharge = 1,
 		dodge = 0
 	) {
+		motion = state;
 		const { action, progress: p, time: t, facing, moving, airborne, crouching } = state;
 		const dt = t - last;
 		const blend = dt > 0 ? 1 - Math.exp(-dt * 36) : dt === 0 ? 0 : 1;
@@ -1163,31 +1170,6 @@ export function createFighter(id: FighterId, costume?: Costume) {
 				boot.quaternion.premultiply(ankleBend);
 			}
 			if (carry) boot.quaternion.slerp(lastBoot, carry);
-			if (king) {
-				anchor
-					.set(s * 19, 52, 1)
-					.applyQuaternion(torso.quaternion)
-					.add(torso.position);
-				// The second head bites on the second damage pulse.
-				const bite = near ? lift : lift * ease((p - beat + 0.03) / 0.17);
-				const rise = near ? bloom * ease((p - beat + 0.03) / 0.19) : bloom;
-				const range = superMove ? moves.zahak.super.reach : moves.zahak.special.reach;
-				const height = superMove && rival?.crouching ? 1.01 : 1.46;
-				const riseOfTarget = Math.min(0.39, rival?.y ?? 0);
-				bitePoint.set(Math.min(gap, range) * 100, (height + riseOfTarget) * 100, 0);
-				snakes[near ? 0 : 1](
-					anchor,
-					t,
-					cast,
-					snare,
-					bite,
-					fall,
-					salute + win,
-					wind,
-					rise,
-					rival ? bitePoint : undefined
-				);
-			}
 			arm.start
 				.set(s * 26 * build, 49, 0)
 				.applyQuaternion(torso.quaternion)
@@ -1488,7 +1470,7 @@ export function createFighter(id: FighterId, costume?: Costume) {
 			const centerY = Math.max(0, Math.min(54, wrist.y - torso.position.y));
 			const centerX = torso.position.x + centerY * Math.sin(lean);
 			const torsoRadius = (div ? 33 : princess ? 36 : 30) * build;
-			const headRadius = div ? 34 : hero ? 37 : 29;
+			const headRadius = div ? 34 : hero || (king && costume) ? 37 : 29;
 			const ribs = Math.sqrt(
 				Math.max(
 					0,
@@ -1593,13 +1575,47 @@ export function createFighter(id: FighterId, costume?: Costume) {
 					blade.scale.setScalar(draw);
 				}
 			}
+			// Each viper needs the solved wrist on its side to avoid it in recovery.
+			if (king) {
+				anchor
+					.set(s * 19, 52, 1)
+					.applyQuaternion(torso.quaternion)
+					.add(torso.position);
+				// The second head bites on the second damage pulse.
+				const bite = near ? lift : lift * ease((p - beat + 0.03) / 0.17);
+				const rise = near ? bloom * ease((p - beat + 0.03) / 0.19) : bloom;
+				const range = superMove ? moves.zahak.super.reach : moves.zahak.special.reach;
+				const height = superMove && rival?.crouching ? 1.01 : 1.46;
+				const riseOfTarget = Math.min(0.39, rival?.y ?? 0);
+				bitePoint.set(Math.min(gap, range) * 100, (height + riseOfTarget) * 100, 0);
+				snakes[near ? 0 : 1](
+					anchor,
+					t,
+					cast,
+					snare,
+					bite,
+					fall,
+					salute + win,
+					wind,
+					rise,
+					rival ? bitePoint : undefined
+				);
+			}
 		}
 		if (gown) {
 			sash.position.copy(torso.position);
 			gown(limbs[0].shin, limbs[1].shin, fall, drag + 0.3 * step);
 		}
 	}
-	pose({
+	// Install the alternate head pair before solving the first pose so both
+	// versions receive the same target, timing and strike range.
+	const skin = costume?.(root);
+	const snakes = king
+		? sides.map((s) =>
+				skin?.vipers ? skin.vipers.move.bind(skin.vipers, s) : details.serpent(part, s)
+			)
+		: [];
+	let motion: Motion = {
 		action: 'idle',
 		time: 0,
 		progress: 0,
@@ -1607,15 +1623,16 @@ export function createFighter(id: FighterId, costume?: Costume) {
 		moving: 0,
 		airborne: false,
 		crouching: false
-	});
+	};
+	pose(motion);
+	skin?.sync(motion);
 	last = -Infinity;
-	const skin = costume?.(root);
 	return {
 		root,
 		pose,
 		animateFace(...args: Parameters<typeof expressionRig.animate>) {
 			expressionRig.animate(...args);
-			skin?.sync();
+			skin?.sync(motion);
 		},
 		dispose() {
 			skin?.dispose();

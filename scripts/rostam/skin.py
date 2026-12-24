@@ -14,7 +14,7 @@ def smooth(a, b, t):
     return x * x * (3 - 2 * x)
 
 
-def relax(vertices, faces, influences):
+def relax(vertices, faces, influences, passes_by_height=None):
     # Join split normals and UV seams for diffusion. Never transfer weights
     # through the air between e.g. the inner wrist and the side of the belt.
     _, first, remap = np.unique(vertices.round(3), axis=0, return_index=True,
@@ -28,7 +28,9 @@ def relax(vertices, faces, influences):
     # The sparse boot topology needs far less diffusion than the dense pelt.
     height = vertices[first, 1]
     passes = np.interp(height, [8, 19, 65, 78, 129, 143, 170, 182], [1, 4, 6, 14, 11, 32, 28, 10])
-    for step in range(32):
+    if passes_by_height is not None:
+        passes = passes_by_height(height)
+    for step in range(int(np.ceil(max(passes)))):
         w += (graph @ w - w) * (0.45 * (step < passes))[:, None]
     w = w[remap.ravel()]
     ids = np.argsort(-w, axis=1, kind='stable')[:, :4]
@@ -38,8 +40,8 @@ def relax(vertices, faces, influences):
     return ids.astype('u1'), weights.astype('<f4')
 
 
-def write_skin(dest, data, textures, pivots, parents, shapes):
-    doc = gl.GLTF2(asset=gl.Asset(generator="Da'va | Rostam"))
+def write_skin(dest, data, textures, pivots, parents, shapes, name="Rostam", armor="Babr-e Bayan"):
+    doc = gl.GLTF2(asset=gl.Asset(generator=f"Da'va | {name}"))
     blob = bytearray()
 
     def view(content):
@@ -71,7 +73,7 @@ def write_skin(dest, data, textures, pivots, parents, shapes):
     for offset in shapes.values():
         primitive.targets.append(gl.Attributes(
             POSITION=attribute(offset.astype('<f4'), 'VEC3', True)))
-    doc.meshes.append(gl.Mesh(name='Rostam', primitives=[primitive],
+    doc.meshes.append(gl.Mesh(name=name, primitives=[primitive],
                                weights=[0.] * len(shapes),
                                extras={'targetNames': list(shapes)}))
 
@@ -87,7 +89,7 @@ def write_skin(dest, data, textures, pivots, parents, shapes):
         bind[i, 3, :3] = -center  # glTF stores each matrix column first
     doc.skins.append(gl.Skin(skeleton=0, joints=list(range(len(joints))),
                              inverseBindMatrices=attribute(bind, 'MAT4')))
-    doc.nodes.append(gl.Node(name='Rostam', mesh=0, skin=0))
+    doc.nodes.append(gl.Node(name=doc.meshes[0].name, mesh=0, skin=0))
     doc.scenes.append(gl.Scene(nodes=[0, len(joints)]))
     doc.scene = 0
     for tex in textures:
@@ -96,7 +98,7 @@ def write_skin(dest, data, textures, pivots, parents, shapes):
     doc.extensionsUsed = doc.extensionsRequired = ['EXT_texture_webp']
     pbr = gl.PbrMetallicRoughness(baseColorTexture=gl.TextureInfo(index=0),
                                    metallicFactor=0, roughnessFactor=0.84)
-    material = gl.Material(name='Babr-e Bayan', pbrMetallicRoughness=pbr)
+    material = gl.Material(name=armor, pbrMetallicRoughness=pbr)
     if len(textures) > 1:
         material.normalTexture = gl.NormalMaterialTexture(index=1, scale=0.72)
     if len(textures) > 2:
@@ -225,8 +227,8 @@ def expression(pos):
     return {'Jaw': jaw, 'Blink': blink}
 
 
-def main():
-    parser = argparse.ArgumentParser(description=__doc__)
+def bake(name, armor, rig, expression, passes_by_height=None):
+    parser = argparse.ArgumentParser(description=f"Skin the {name} model for combat")
     parser.add_argument('scan', type=Path)
     parser.add_argument('output', type=Path)
     parser.add_argument('--gltfpack', default='gltfpack')
@@ -236,10 +238,10 @@ def main():
         folder = Path(tmp)
         pos, normal, uv, faces, textures = read_scan(args.scan, folder)
         joints, parents, w = rig(pos)
-        ids, weights = relax(pos, faces, w)
+        ids, weights = relax(pos, faces, w, passes_by_height)
         data = (pos, normal, uv, faces, ids, weights)
         skin = folder / 'skin.glb'
-        write_skin(skin, data, textures, joints, parents, expression(pos))
+        write_skin(skin, data, textures, joints, parents, expression(pos), name, armor)
         args.output.parent.mkdir(parents=True, exist_ok=True)
         subprocess.run([args.gltfpack, '-i', str(skin), '-o', str(args.output),
                         '-kn', '-ke', '-cc', '-ce', 'ext', '-vpf', '-vp', '16',
@@ -247,4 +249,4 @@ def main():
 
 
 if __name__ == '__main__':
-    main()
+    bake("Rostam", "Babr-e Bayan", rig, expression)

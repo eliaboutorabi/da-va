@@ -386,6 +386,11 @@
 	const input = new Input();
 	let picks = $state<[FighterId, FighterId]>(['rostam', 'zahak']);
 	let active = $state<Side>(0);
+	const study = $derived(
+		picks[active] === 'zahak' || (!picks.includes('rostam') && picks.includes('zahak'))
+			? 'zahak'
+			: 'rostam'
+	);
 	let training = $state(false);
 	let drill = $state(0);
 	let local = $state(false),
@@ -877,7 +882,11 @@
 			<div class="brand"><img src="./crest.svg" alt="" />دعوا</div>
 			<h1><span>انتخاب مبارز</span></h1>
 			<div class="utilities">
-				<a href={resolve('/rostam')} aria-label="نمای سه‌بعدی رستم" title="نمای سه‌بعدی رستم">
+				<a
+					href={resolve(`/${study}`)}
+					aria-label={'نمای سه‌بعدی ' + roster[study].name}
+					title={'نمای سه‌بعدی ' + roster[study].name}
+				>
 					<Rotate3d />
 				</a>
 				<button

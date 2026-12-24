@@ -23,20 +23,25 @@ import { terrace } from './terrace';
 import { Effects } from './effects';
 import { createFighter, type Costume } from './fighter';
 
-// Keep the large mesh and its decoder out of other matches. A lost
-// connection should still leave both players with a working fighter.
-export async function loadCostume(roster: readonly FighterId[]) {
-	if (
-		!roster.includes('rostam') ||
-		new URLSearchParams(location.search).get('rostam') === 'classic'
-	)
-		return;
-	try {
-		const { loadRostam } = await import('./rostam');
-		return await loadRostam();
-	} catch (error) {
-		console.warn('Using the original Rostam model', error);
-	}
+type Costumes = Partial<Record<FighterId, Costume>>;
+
+// A mirror match needs only one download. Either fighter can fall back
+// independently if a model or its detail maps fail to load.
+export async function loadCostume(roster: readonly FighterId[]): Promise<Costumes> {
+	const query = new URLSearchParams(location.search);
+	const costumes: Costumes = {};
+	await Promise.all(
+		[...new Set(roster)].map(async (id) => {
+			if (query.get(id) === 'classic') return;
+			try {
+				if (id === 'rostam') costumes[id] = await (await import('./rostam')).loadRostam();
+				if (id === 'zahak') costumes[id] = await (await import('./zahak')).loadZahak();
+			} catch (error) {
+				console.warn(`Using the original ${id === 'rostam' ? 'Rostam' : 'Zahak'} model`, error);
+			}
+		})
+	);
+	return costumes;
 }
 
 function contactMap() {
@@ -59,7 +64,7 @@ export function createArena(
 	bg: HTMLElement,
 	match: Battle,
 	place: Arena,
-	rostam?: Costume
+	costumes: Costumes = {}
 ) {
 	const renderer = new WebGLRenderer({
 		canvas,
@@ -106,7 +111,7 @@ export function createArena(
 	shadow.receiveShadow = true;
 	scene.add(stage.root, plinth, shadow);
 	const shade = contactMap();
-	const fighter = (id: FighterId) => createFighter(id, id === 'rostam' ? rostam : undefined);
+	const fighter = (id: FighterId) => createFighter(id, costumes[id]);
 	const actors = match.fighters.map((f) => {
 		const model = fighter(f.id);
 		const contact = new Mesh(

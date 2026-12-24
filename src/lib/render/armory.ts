@@ -123,12 +123,82 @@ function blade(
 	return [curve, h + 14, 0];
 }
 
+// The crown's ruby and twin vipers continue onto the two quillons.
+// Preserve the existing cutting arc and tip used for combat and trails.
+function royalSword(b: Sculpt) {
+	haft(b, 13, '#3f2020', alloys.gilt);
+	const steps = 40;
+	const path = (t: number) => 18 * t * t * (2.31 * t - 1.31);
+	const width = (t: number) => 4.9 * (1 + 0.24 * Math.sin(t * 4.9)) * (1 - 0.995 * t ** 5);
+	// A dark central ridge and a ground silver bevel.
+	for (const edge of [false, true]) {
+		b.strip(edge ? silverLit : silverDeep, steps + 1, 12, (j, a, p) => {
+			const t = j / steps,
+				r = width(t),
+				k = Math.sin(a);
+			const x = edge ? 0.8 + 0.34 * k : k;
+			p.set(path(t) + x * r, 14 + 68 * t, Math.cos(a) * Math.min(edge ? 0.76 : 1.56, r * 0.45));
+			return edge ? 0.84 + 0.32 * k : 1.25 - 0.6 * Math.abs(k) + 0.16 * Math.sin(19 * t);
+		});
+	}
+	for (const side of [-1, 1]) {
+		// Two gilt vines meet at the point of the fuller.
+		for (const curl of [-1, 1]) {
+			const line: Knot[] = [];
+			for (let i = 0; i <= 46; i++) {
+				const t = 0.035 + (0.72 * i) / 46;
+				const u = -0.22 + curl * 0.23 * Math.sin((i / 46) * Math.PI * 5);
+				line.push([
+					path(t) + u * width(t),
+					14 + 68 * t,
+					side * 1.48 * Math.sqrt(1 - u * u),
+					0.18 - 0.08 * t
+				]);
+			}
+			b.sweep(alloys.giltLit, line, 5);
+		}
+		b.sweep(
+			alloys.gilt,
+			[
+				[0, 12, 0, 3.45],
+				[5 * side, 12, 0, 2.24],
+				[9 * side, 13, 0, 1.68],
+				[12 * side, 15.2, 0, 1.35],
+				[12.4 * side, 18.4, 0, 1.02],
+				[11 * side, 20, 0, 1.28]
+			],
+			14,
+			0.09
+		);
+		b.oval(brassOld, [10.6 * side, 19.7, 0], 2.46, 1.42, 1.25, -side * 0.32, 14);
+		for (const z of [-1, 1]) b.oval(venom, [10 * side, 20, 1.12 * z], 0.4, 0.27, 0.22);
+		b.oval(alloys.courtDeep, [0, 13, side * 1.6], 5.08, 6.5, 1.96, 0, 18);
+		b.oval(alloys.giltLit, [0, 13, side * 2.1], 4.5, 5.79, 1.86, 0, 20);
+		b.oval(lacquer, [0, 13, side * 2.75], 3.47, 4.57, 1.42, 0, 16);
+		b.oval(ruby, [0, 13, side * 3.32], 2.97, 4.11, 1.49, 0, 10);
+		b.oval(shine, [-0.91, 14.65, side * 4.51], 0.51, 0.84, 0.12, -0.43);
+		for (let i = 0; i < 14; i++) {
+			const a = (i * tau) / 14;
+			b.oval(
+				gold,
+				[3.87 * Math.sin(a), 13 + 5.14 * Math.cos(a), side * 3.04],
+				0.36,
+				0.36,
+				0.35,
+				0,
+				6
+			);
+		}
+	}
+	return [18, 82, 0];
+}
+
 function shape(b: Sculpt, id: FighterId): number[] {
 	switch (id) {
 		case 'kaveh':
 			return [11, 44, 0];
 		case 'zahak':
-			return blade(b, 68, 18, silverDeep, venom, 5.2, true);
+			return royalSword(b);
 		case 'sudabeh':
 			return blade(b, 45, 13, rose, silverLit, 4.7);
 		case 'anahita':

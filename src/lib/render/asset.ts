@@ -1,6 +1,6 @@
-// The game and the turntable can both be served under a Pages subdirectory.
+// Preserve the Pages project path when opened from either turntable.
 export function fighterAsset(file: string) {
 	const base = new URL(document.baseURI);
-	if (/\/rostam\/?$/.test(base.pathname)) base.pathname = base.pathname.replace(/rostam\/?$/, '');
+	base.pathname = base.pathname.replace(/\/(?:rostam|zahak)\/?$/, '/');
 	return new URL(file, base).href;
 }
