@@ -518,10 +518,10 @@ export class GameAudio {
 		}
 		// Start both camera cuts with their decoded performances ready. Put
 		// an upper bound on a stalled network while the stage loads in parallel.
-		this.announcer?.prepare(a, b);
+		const call = this.announcer?.prepare(a, b);
 		return new Promise<void>((resolve) => {
 			const timer = setTimeout(resolve, 4500);
-			void Promise.all(pair).then(() => {
+			void Promise.all([...pair, call]).then(() => {
 				clearTimeout(timer);
 				resolve();
 			});

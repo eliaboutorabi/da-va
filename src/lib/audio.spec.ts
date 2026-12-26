@@ -887,3 +887,25 @@ test('a throw catches cloth once, then lands in gravel once', async () => {
 	expect(foley.map((v) => v.offset)).toEqual([0.05, 0.93]);
 	audio.dispose();
 });
+
+test('a cold start can skip the entrance and still hear the opening call', async () => {
+	vi.useFakeTimers();
+	const { audio, calls } = recordings();
+	const get = fetch;
+	const start = Promise.withResolvers<void>();
+	vi.stubGlobal('fetch', async (url: string) => {
+		if (url.endsWith('/announcer/fight.mp3')) await start.promise;
+		return get(url);
+	});
+	const ready = vi.fn();
+	const gate = audio.prepare('rostam', 'zahak')?.then(ready);
+	await vi.advanceTimersByTimeAsync(1200);
+	expect(ready).not.toHaveBeenCalled();
+	start.resolve();
+	await gate;
+	audio.setScene('fight');
+	audio.play('fight');
+	await Promise.resolve();
+	expect(calls.map((call) => call.url)).toEqual(['./audio/announcer/fight.mp3']);
+	audio.dispose();
+});

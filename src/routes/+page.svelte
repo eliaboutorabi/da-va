@@ -75,12 +75,14 @@
 		drillNames,
 		drills,
 		followUp,
+		comboRoute,
 		practicePair,
 		replenish,
 		spar
 	} from '../lib/game/training';
 	import { createCpu } from '../lib/game/cpu';
 	import { FightClock } from '../lib/game/clock';
+	import { directionPad, directions } from '../lib/game/stick';
 	import { Input, bindings, keys, type Command } from '../lib/game/input';
 	import { weapons } from '../lib/game/moves';
 	import {
@@ -112,7 +114,11 @@
 		],
 		[
 			'ضربه‌های پی‌درپی',
-			'دو بار مشت بزن، سپس سلاح یا لگد را بزن. تا حلقه روشن است، با فن ویژه تمام کن.'
+			'دو بار مشت بزن. به محض برخورد ضربهٔ دوم، با مشت سوم حریف را به هوا بفرست. پیش از فرودش دو مشت دیگر بزن.'
+		],
+		[
+			'تغییر ضربه',
+			'دو مشت را با دو لگد ادامه بده، یا بعد از مشت دوم سلاح بکش و با فن ویژه کار را تمام کن. برای لگد چرخشی دو بار پشت سر هم لگد بزن.'
 		],
 		['پرش مورب', 'بالا و جلو یا عقب را با هم نگه دار. برای پرش کوتاه به جلو، بالا را زود رها کن.'],
 		[
@@ -160,9 +166,17 @@
 		weapon: 'سلاح',
 		grab: 'پرتاب'
 	};
-	const touchKeys = Object.keys(touchNames) as (keyof Controls)[];
+	const attacks = ['punch', 'kick', 'weapon', 'grab', 'block', 'special', 'super'] as const;
 	const touchLabels = { ...touchNames, left: '◀', right: '▶', up: '▲', down: '▼' };
-	const padLabels = { punch: 'X', weapon: 'B', grab: 'LT', block: 'LB', special: 'Y', super: 'RB' };
+	const padLabels = {
+		punch: 'X',
+		kick: 'A',
+		weapon: 'B',
+		grab: 'LT',
+		block: 'LB',
+		special: 'Y',
+		super: 'RB'
+	};
 	function binding(side: Side, action: keyof typeof padLabels) {
 		return pads[side] ? padLabels[action] : keys[side][action].slice(3);
 	}
@@ -170,7 +184,7 @@
 		const f = match.fighters[0];
 		if (f.knocked && f.meter >= AIR_RECOVERY_COST) return 'block';
 		if (f.grapple && !f.grapple.command) return 'grab';
-		return f.timing > 0 ? followUp(match, 0).next : null;
+		return comboRoute(match, 0)?.next ?? (f.timing > 0 ? followUp(match, 0).next : null);
 	}
 	const audio = new GameAudio();
 	const cast = ids.filter((id) => lines.some((line) => hasRecording(id, line)));
@@ -384,6 +398,7 @@
 		sequence = null;
 	}
 	const input = new Input();
+	const stick = directionPad(input);
 	let picks = $state<[FighterId, FighterId]>(['rostam', 'zahak']);
 	let active = $state<Side>(0);
 	const study = $derived(picks[active]);
@@ -573,9 +588,9 @@
 				arena = mod.createArena(canvas, fx, bg, game, place, costume);
 			} else arena.reset();
 			arena.draw(game, 0);
-			// Give a cold download a short head start before the first camera cut.
-			if (opening && !muted)
-				await Promise.race([opening, new Promise((resolve) => setTimeout(resolve, 600))]);
+			// The mixer bounds the wait for both introductions from the start
+			// of loading, in parallel with the stage and models.
+			if (opening && !muted) await opening;
 			await title;
 			reveal = undefined;
 			if (destroyed) return;
@@ -779,6 +794,13 @@
 		}
 		for (const s of sides) if (cue[s] && game.frame >= cueTime[s]) cue[s] = '';
 	}
+	function warmEntrances() {
+		if (guide || muted) return;
+		const [first, second] = picks;
+		const takes = { ...playback };
+		const timer = setTimeout(() => audio.preloadEntrances(first, second, takes), 260);
+		return () => clearTimeout(timer);
+	}
 	onMount(() => {
 		localReview =
 			import.meta.env.DEV && ['localhost', '127.0.0.1', '[::1]'].includes(location.hostname);
@@ -857,7 +879,7 @@
 />
 <main class={{ playing: !menu }}>
 	{#if menu}
-		<div class="scene" style={backdrop}></div>
+		<div class="scene" style={backdrop} {@attach warmEntrances}></div>
 		<div class="sky"></div>
 		{#each sides as s (s)}
 			{const id = $derived(picks[s])}
@@ -1062,6 +1084,7 @@
 			<div class="hud">
 				{#each sides as s (s)}
 					{const f = $derived({ ...game.fighters[s] })}
+					{const route = $derived(comboRoute(game, s))}
 					<div class="stats side{s}">
 						<div class="statname">
 							<small>{playerTags[s]}</small>{roster[f.id].name}
@@ -1089,24 +1112,32 @@
 							<div class="prompt escape">
 								<kbd>{binding(s, 'grab')}</kbd> رهایی
 							</div>
-						{:else if f.timing > 0 && (local || training || s === 0)}
+						{:else if (f.timing > 0 || route) && (local || training || s === 0)}
 							{const { next, timing } = $derived(followUp(game, s))}
-							<div class="prompt follow" data-next={next}>
-								<b style:--timer={timing * 360 + 'deg'}>{binding(s, next)}</b>
-								{#if next === 'weapon'}سلاح
-								{:else if next === 'punch'}{f.action === 'dash' ? 'ضدحمله' : 'مشت مستقیم'}
-								{:else}{f.beat === 'release'
-										? 'رها کن'
-										: f.beat === 'tap'
-											? 'دوباره بزن'
-											: 'ویژه'}{/if}
-								{#if next !== 'special'}
+							<div class={['prompt', 'follow', { linked: !!route }]} data-next={next}>
+								{#if route}
+									<span class="route" style:--timer={route.timing * 360 + 'deg'}>
+										<kbd>{binding(s, route.next)}</kbd>
+										{route.label}
+									</span>
+								{/if}
+								<span class="standard">
+									<b style:--timer={timing * 360 + 'deg'}>{binding(s, next)}</b>
+									{#if next === 'weapon'}سلاح
+									{:else if next === 'punch'}{f.action === 'dash' ? 'ضدحمله' : 'مشت مستقیم'}
+									{:else}{f.beat === 'release'
+											? 'رها کن'
+											: f.beat === 'tap'
+												? 'دوباره بزن'
+												: 'ویژه'}{/if}
+								</span>
+								{#if next !== 'special' && !route}
 									<span class="alternative">یا <kbd>{binding(s, 'special')}</kbd> ویژه</span>
 								{/if}
 							</div>{/if}
 						<div class="bar"><div style:width={f.meter + '%'}></div></div>
 						<small>
-							{f.meter === 100 ? binding(s, 'super') + ' · نهایی' : 'نهایی'}
+							{#if f.meter === 100}<span class="meter-key">{binding(s, 'super')} · </span>{/if}نهایی
 							{#if f.heat}
 								· گرما ×{fa(f.heat)}{/if}{#if f.chill > 0}
 								· یخ‌زدگی{/if}
@@ -1145,14 +1176,37 @@
 		{#if screen === 'game'}
 			<div class={['touch', { intro: introducing }]}>
 				{const hint = $derived(touchHint(game))}
-				{#each touchKeys as key (key)}
+				<div class="compass" role="group" aria-label="حرکت در هشت جهت" {@attach stick}>
+					{#each directions as key (key)}
+						<button
+							aria-label={touchNames[key]}
+							class={key}
+							onclick={(event) => {
+								if (event.detail === 0) {
+									input.pointer(-1, key);
+									input.pointer(-1);
+								}
+							}}
+						>
+							{touchLabels[key]}
+						</button>
+					{/each}
+					<i aria-hidden="true"></i>
+				</div>
+				{#each attacks as key (key)}
 					<button
 						aria-label={touchNames[key]}
-						class={[key, { suggested: hint === key }]}
+						class={[
+							key,
+							{
+								suggested: hint === key,
+								available: key === 'super' && game.fighters[0].meter === 100
+							}
+						]}
 						onpointerdown={(e) => pointer(e, key)}
 						onlostpointercapture={(e) => input.pointer(e.pointerId)}
 					>
-						{key === 'grab' && hint === 'grab' ? 'رهایی' : touchLabels[key]}
+						{key === 'grab' && hint === 'grab' ? 'رهایی' : touchNames[key]}
 					</button>
 				{/each}
 			</div>
@@ -1635,6 +1689,10 @@
 						</tr>{/each}
 				</tbody>
 			</table>
+			<p class="mobile-help">
+				انگشتت را روی دایرهٔ سمت چپ بکش. برای پرش به جلو، مورب به بالا و برای دفاع نشسته، مورب به
+				پایین و عقب بکش. هم‌زمان با انگشت دیگر دکمهٔ روشن را بزن.
+			</p>
 			<p>
 				برای اتصال هر دسته یکی از دکمه‌های آن را بزن. تعداد دسته‌های متصل {fa(
 					pads.filter(Boolean).length

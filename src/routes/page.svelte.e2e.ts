@@ -433,7 +433,7 @@ test('the voting gallery plays only the current line, starting with the original
 	await openSelection(page);
 	await page.locator('.hear').click();
 	const gallery = page.locator('dialog.gallery');
-	await expect(gallery.locator('.voice-cast button')).toHaveCount(8);
+	await expect(gallery.locator('.voice-cast button')).toHaveCount(9);
 	await expect(gallery.locator('.voice-lines button')).toHaveCount(4);
 	await expect(gallery).toContainText(dialogue.rostam.rival);
 	await expect(gallery.locator('.ballot .performance')).toHaveCount(6);
@@ -542,7 +542,7 @@ test('per-take notes, a vote and an explicit game pick remain independent after 
 	await expect(page.locator('.note')).toHaveValue('تلفظ خوان');
 });
 
-test('Kaveh and Gordafarid have four voiced cues each and the selected cue survives tab changes', async ({
+test('Kaveh, Gordafarid and Rudabeh have four voiced cues each and the selected cue survives tab changes', async ({
 	page
 }) => {
 	await page.goto('/?voices=1');
@@ -551,7 +551,7 @@ test('Kaveh and Gordafarid have four voiced cues each and the selected cue survi
 	const lines = gallery.locator('.voice-lines');
 	const options = gallery.locator('.ballot .performance');
 	const tabs = gallery.locator('.voice-tabs');
-	for (const id of ['kaveh', 'gordafarid'] as const) {
+	for (const id of ['kaveh', 'gordafarid', 'rudabeh'] as const) {
 		await cast.getByRole('button', { name: roster[id].name, exact: true }).click();
 		await expect(gallery).toContainText(dialogue[id].intro);
 		for (const line of ['intro', 'rival', 'super', 'win'] as const) {
@@ -584,7 +584,7 @@ test('a link to Anahita keeps the same speaker for two new readings and can skip
 	await takes.nth(4).locator('.vote').click();
 	await page.locator('.next-voice').click();
 	await expect(page.locator('.ballot-quote')).toContainText(dialogue.anahita.super);
-	await expect(page.locator('.ballot-end span')).toHaveText('۲ از ۳۲ رأی');
+	await expect(page.locator('.ballot-end span')).toHaveText('۲ از ۳۶ رأی');
 });
 
 test('Sudabeh’s re-recordings keep the previous vote and note while a trial skips the flagged reading', async ({
@@ -737,4 +737,65 @@ test.describe('Touch controls', () => {
 			await button.tap({ trial: true, timeout: 3000 });
 		}
 	});
+
+	test('one thumb can slide to a diagonal, then tap through a five-hit sequence', async ({
+		page
+	}) => {
+		await openSelection(page, { freeze: true });
+		await page.getByRole('button', { name: 'تمرین' }).tap();
+		await page.locator('.fight').tap();
+		await page.locator('.skip').waitFor({ timeout: 20000 });
+		await page.locator('.skip').tap();
+		await advance(page, 520);
+		const pad = page.locator('.compass');
+		const { x, y, width: w, height: h } = (await pad.boundingBox())!;
+		await page.mouse.move(x + w * 0.8, y + h * 0.5);
+		await page.mouse.down();
+		await expect(pad.locator('.right')).toHaveClass(/held/);
+		await page.mouse.move(x + w * 0.75, y + h * 0.25);
+		await expect(pad.locator('.up')).toHaveClass(/held/);
+		await expect(pad.locator('.right')).toHaveClass(/held/);
+		await page.mouse.up();
+		await expect(pad.locator('.held')).toHaveCount(0);
+		await page.getByRole('button', { name: /بازنشانی/ }).tap();
+		await advance(page, 50);
+		const punch = page.locator('.touch .punch');
+		for (let i = 1; i <= 5; i++) {
+			await punch.tap();
+			await advance(page, 50);
+			const count = page.locator('.side0 .chain strong');
+			const confirmed =
+				i === 1 ? page.locator('.side0 .prompt') : count.filter({ hasText: '۰۱۲۳۴۵'[i] });
+			for (let t = 0; t < 20 && !(await confirmed.count()); t++) await advance(page, 33);
+			if (i < 5) await expect(punch).toHaveClass(/suggested/);
+			if (i >= 2) await expect(count).toHaveText('۰۱۲۳۴۵'[i]);
+		}
+	});
+});
+
+test('the match reuses both preloaded entrances and waits for a slow second voice', async ({
+	page
+}) => {
+	await page.emulateMedia({ reducedMotion: 'reduce' });
+	const files = trackVoices(page);
+	const delayed = 'zahak/intro-1.mp3';
+	const response = Promise.withResolvers<void>();
+	await page.route('**/audio/fa/' + delayed, async (route) => {
+		await response.promise;
+		await route.continue();
+	});
+	try {
+		await openSelection(page);
+		await expect.poll(() => files.slice().sort()).toEqual(['rostam/intro.mp3', delayed]);
+		await page.locator('.fight').click();
+		await expect(page.locator('.prologue')).toBeVisible();
+		// The entrance must remain queued even after the former 600 ms timeout.
+		await page.waitForTimeout(950);
+		await expect(page.locator('.skip')).toHaveCount(0);
+	} finally {
+		response.resolve();
+	}
+	await expect(page.locator('.skip')).toBeVisible({ timeout: 15000 });
+	await expect(page.locator('.subtitle')).toHaveText(dialogue.rostam.intro);
+	expect(files.filter((f) => f.includes('/intro')).sort()).toEqual(['rostam/intro.mp3', delayed]);
 });

@@ -27,13 +27,16 @@ export class Announcer {
 				if (!buffer && this.calls.get(key) === clip) this.calls.delete(key);
 			});
 		}
+		// The intro can be skipped on the very first frame. Only the
+		// opening call is on that critical path. Victory loads in parallel.
+		return this.calls.get('fight');
 	}
 
 	private async fetchCall(key: Call) {
 		try {
 			const response = await fetch('./audio/announcer/' + key + '.mp3', {
 				signal: this.signal,
-				priority: key === 'fight' ? 'auto' : 'low'
+				priority: key === 'fight' ? 'high' : 'low'
 			});
 			if (!response.ok) return;
 			return await this.ctx.decodeAudioData(await response.arrayBuffer());

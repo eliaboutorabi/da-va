@@ -299,13 +299,36 @@ function attack(m: Battle, f: Actor, key: Attack, low: boolean, cancel: boolean)
 
 // Primary attacks can only cancel up the chain on a clean hit. A pressed
 // special after contact can always take the shorter route out of the string.
-function canChain(from: Action, to: Attack) {
+function canChain(f: Actor, to: Attack) {
+	const from = f.action;
 	if (isSignature(to)) return true;
 	if (to === 'weapon')
 		return from === 'punch' || from === 'cross' || from === 'kick' || from === 'uppercut';
 	if (from === 'punch') return to === 'cross' || to === 'kick' || to === 'uppercut';
 	if (from === 'cross') return to === 'uppercut' || to === 'roundhouse' || to === 'kick';
+	if (f.move === basics.kick) return to === 'roundhouse';
 	return from === 'uppercut' && (to === 'kick' || to === 'cross');
+}
+
+// Neutral taps can follow the same routes as directional attacks. Resolve
+// them at the instant the command is consumed so an early tap in the input
+// buffer still needs a clean hit. No automatic hits, cancel on block or
+// extension of hitstun. A deliberate directional input always wins.
+export function comboLink(m: Battle, side: Side) {
+	const f = m.fighters[side];
+	const defender = m.fighters[1 - side];
+	if (
+		!f.confirm ||
+		f.airborne ||
+		f.crouching ||
+		f.combo >= 5 ||
+		defender.action !== 'hit' ||
+		defender.juggles >= 2
+	)
+		return;
+	if (f.action === 'cross') return 'uppercut';
+	if (f.action === 'uppercut') return 'cross';
+	if (f.move === basics.kick && !defender.knocked) return 'roundhouse';
 }
 
 function jumpVelocity(f: Actor, direction: number) {
@@ -325,10 +348,14 @@ function command(m: Battle, f: Actor) {
 	const pending = f.queue;
 	if (!pending) return;
 	const { low, timed, direction } = pending;
-	const key =
+	let key =
 		pending.command === 'punch' && f.action === 'punch' && f.confirm > 0 && !f.airborne
 			? 'cross'
 			: pending.command;
+	if (!direction && !low && (key === 'punch' || key === 'kick')) {
+		const link = comboLink(m, f.side);
+		if (link && (link === 'roundhouse' ? key === 'kick' : key === 'punch')) key = link;
+	}
 	const free = !f.duration || (f.action === 'dash' && f.age >= DASH_COMMIT);
 	if (key === 'dash') {
 		if (!free || f.airborne) return;
@@ -343,7 +370,7 @@ function command(m: Battle, f: Actor) {
 	} else {
 		const cancel =
 			f.confirm > 0 &&
-			((canChain(f.action, key) && (timed || !isSignature(key))) ||
+			((canChain(f, key) && (timed || !isSignature(key))) ||
 				(f.action === 'dash' && timed && !isSignature(key) && key !== 'throw'));
 		// The two throw buttons need not share the exact same display frame.
 		const chord =
@@ -963,7 +990,9 @@ function resolve(m: Battle, h: Contact, trade = false) {
 		if (from.id === 'jamshid' && key === 'down') from.mark = to.x;
 		if (from.id === 'manticore' && (key === 'down' || key === 'special')) from.mark = to.x;
 		if (from.id === 'div-e-sepid' && key === 'forward') to.chill = 150;
-		if (basic && from.action !== 'hit') from.confirm = CONFIRM;
+		// The defender is invulnerable after two airborne follow-ups.
+		// Don't invite another attack into the protected landing.
+		if (basic && from.action !== 'hit' && to.juggles < 2) from.confirm = CONFIRM;
 		if (from.action !== 'hit' && perfect && from.id === 'gordafarid' && key === 'special')
 			from.vx = -sign * 0.06;
 	}

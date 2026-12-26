@@ -1,3 +1,4 @@
+import { directions as motion } from './stick';
 import { neutral, type Controls, type Side } from './types';
 
 export const keys: Record<keyof Controls, string>[] = [
@@ -29,7 +30,6 @@ export const keys: Record<keyof Controls, string>[] = [
 	}
 ];
 export const bindings = new Set(keys.flatMap((k) => Object.values(k)));
-const motion = ['left', 'right', 'up', 'down'] as const;
 const directionKeys = new Set(keys.flatMap((layout) => motion.map((key) => layout[key])));
 const actions = Object.keys(neutral()) as (keyof Controls)[];
 export type Command =
@@ -109,6 +109,18 @@ export class Input {
 	private slots: (number | null)[] = [null, null];
 	private touch = new Map<number, keyof Controls>();
 	private taps = new Set<keyof Controls>();
+	private sticks = new Map<number, { keys: (typeof motion)[number][]; sampled: boolean }>();
+	// Replace the entire direction for each finger. Only buffer a quick
+	// tap that began and ended between ticks, never an old drag position.
+	steer(id: number, next: (typeof motion)[number][], released = false) {
+		const last = this.sticks.get(id);
+		if (next.length) {
+			this.sticks.set(id, { keys: next, sampled: false });
+		} else {
+			if (released && last && !last.sampled) for (const key of last.keys) this.taps.add(key);
+			this.sticks.delete(id);
+		}
+	}
 	key(code: string, pressed: boolean) {
 		if (pressed) {
 			this.held.add(code);
@@ -125,6 +137,7 @@ export class Input {
 		// A screen change consumes this poll. A second Start press must not
 		// immediately undo a pause, including a pause caused by a disconnect.
 		this.pending.length = 0;
+		if (!keepDirections) this.sticks.clear();
 		// Skipping an intro must not eat movement already held on the way in.
 		// Pause and loss of focus still need a full release.
 		for (const code of this.held)
@@ -199,6 +212,10 @@ export class Input {
 		}
 		this.padTaps[side].clear();
 		if (side === 0) {
+			for (const stick of this.sticks.values()) {
+				for (const key of stick.keys) c[key] = true;
+				stick.sampled = true;
+			}
 			for (const key of this.touch.values()) c[key] = true;
 			for (const key of this.taps) c[key] = true;
 			this.taps.clear();

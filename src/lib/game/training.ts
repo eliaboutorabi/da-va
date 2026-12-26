@@ -1,4 +1,4 @@
-import { createMatch, type Battle } from './combat';
+import { comboLink, createMatch, type Battle } from './combat';
 import { basics, moves, weapons } from './moves';
 import { neutral, type Controls, type FighterId, type Side } from './types';
 
@@ -19,6 +19,20 @@ const partners = [
 export const drills = partners.map(([mode]) => mode);
 export const drillNames = partners.map(([, name]) => name);
 export type Drill = (typeof drills)[number];
+
+/** Alternative to the weapon path for players continuing with empty hands.
+ * The timer counts live simulation ticks. Hitstop does not consume it. */
+export function comboRoute(m: Battle, side: Side) {
+	const link = comboLink(m, side);
+	if (!link) return null;
+	const opponent = m.fighters[1 - side];
+	const window = opponent.duration - basics[link].startup - 1;
+	if (opponent.age >= window) return null;
+	const next = link === 'roundhouse' ? 'kick' : 'punch';
+	const label =
+		link === 'roundhouse' ? 'لگدِ چرخشی' : link === 'uppercut' ? 'مشتِ صعودی' : 'ضربهٔ هوایی';
+	return { next, label, timing: (window - opponent.age) / window } as const;
+}
 
 /** The next button shown to a player, independent of the combat bonus clock. */
 export function followUp(
