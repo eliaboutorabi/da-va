@@ -304,6 +304,43 @@ function trackVoices(page: Page) {
 	return files;
 }
 
+declare function recordLine(file: string): Promise<void>;
+
+// The selection screen is free to prefetch both entrances while the player
+// opens the gallery. Observe the actual Web Audio sources, including cache hits.
+async function trackPlayedLines(page: Page) {
+	const played: string[] = [];
+	await page.exposeFunction('recordLine', (file: string) => {
+		played.push(file);
+	});
+	await page.addInitScript(() => {
+		const names = new WeakMap<ArrayBuffer | AudioBuffer, string>();
+		/* eslint-disable @typescript-eslint/unbound-method -- Forward each call with its original receiver. */
+		const read = Response.prototype.arrayBuffer;
+		const decode = BaseAudioContext.prototype.decodeAudioData;
+		const play = AudioBufferSourceNode.prototype.start;
+		/* eslint-enable @typescript-eslint/unbound-method */
+		Response.prototype.arrayBuffer = async function () {
+			const bytes = await read.call(this);
+			const file = this.url.split('/audio/fa/')[1];
+			if (file) names.set(bytes, file);
+			return bytes;
+		};
+		BaseAudioContext.prototype.decodeAudioData = async function (bytes, ...callbacks) {
+			const file = names.get(bytes);
+			const buffer = await decode.call(this, bytes, ...callbacks);
+			if (file) names.set(buffer, file);
+			return buffer;
+		};
+		AudioBufferSourceNode.prototype.start = function (...args) {
+			play.apply(this, args);
+			const file = this.buffer && names.get(this.buffer);
+			if (file) void recordLine(file);
+		};
+	});
+	return played;
+}
+
 test('voice gallery plays local Persian recordings and interrupts a playlist on close', async ({
 	page
 }) => {
@@ -430,7 +467,7 @@ test('echo replays the current take and remembers the setting independently', as
 test('the voting gallery plays only the current line, starting with the original comparison take', async ({
 	page
 }) => {
-	const files = trackVoices(page);
+	const files = await trackPlayedLines(page);
 	await openSelection(page);
 	await page.locator('.hear').click();
 	const gallery = page.locator('dialog.gallery');
@@ -779,6 +816,7 @@ test('the match reuses both preloaded entrances and waits for a slow second voic
 }) => {
 	await page.emulateMedia({ reducedMotion: 'reduce' });
 	const files = trackVoices(page);
+	const played = await trackPlayedLines(page);
 	const delayed = 'zahak/intro-1.mp3';
 	const response = Promise.withResolvers<void>();
 	await page.route('**/audio/fa/' + delayed, async (route) => {
@@ -793,10 +831,12 @@ test('the match reuses both preloaded entrances and waits for a slow second voic
 		// The entrance must remain queued even after the former 600 ms timeout.
 		await page.waitForTimeout(950);
 		await expect(page.locator('.skip')).toHaveCount(0);
+		expect(played).toEqual([]);
 	} finally {
 		response.resolve();
 	}
 	await expect(page.locator('.skip')).toBeVisible({ timeout: 15000 });
 	await expect(page.locator('.subtitle')).toHaveText(dialogue.rostam.intro);
+	await expect.poll(() => played).toEqual(['rostam/intro.mp3', delayed]);
 	expect(files.filter((f) => f.includes('/intro')).sort()).toEqual(['rostam/intro.mp3', delayed]);
 });
