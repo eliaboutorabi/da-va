@@ -39,6 +39,39 @@ describe('Input sampling', () => {
 		expect(input.take(0)).toMatchObject({ right: true, special: true });
 		expect(input.take(0)).toMatchObject({ right: false, special: false });
 	});
+	it.each(['keyboard', 'touch', 'controller'])(
+		'keeps the %s diagonal held at the strike even when released before the next tick',
+		(device) => {
+			const input = new Input();
+			const devices = [pad(0, [], 0.7, 0.7)];
+			vi.stubGlobal('navigator', { getGamepads: () => devices });
+			const poll = () => input.poll(vi.fn(), vi.fn());
+			if (device === 'keyboard') {
+				input.key('KeyD', true);
+				input.key('KeyS', true);
+			} else if (device === 'touch') input.steer(7, ['down', 'right']);
+			else poll();
+			expect(input.take(0)).toMatchObject({ right: true, down: true, special: false });
+			if (device === 'keyboard') {
+				input.key('KeyH', true);
+				input.key('KeyH', false);
+				input.key('KeyD', false);
+				input.key('KeyS', false);
+			} else if (device === 'touch') {
+				input.pointer(9, 'special');
+				input.pointer(9);
+				input.steer(7, [], true);
+			} else {
+				devices[0] = pad(0, 3, 0.7, 0.7);
+				poll();
+				devices[0] = pad(0, []);
+				poll();
+			}
+			expect(input.take(0)).toMatchObject({ right: true, down: true, special: true });
+			expect(input.take(0)).toMatchObject({ right: false, down: false, special: false });
+			expect(input.take(1)).toMatchObject({ right: false, down: false, special: false });
+		}
+	);
 	it('captures brief keyboard and pointer taps exactly once, and clears held inputs on pause', () => {
 		const input = new Input();
 		input.key('KeyF', true);

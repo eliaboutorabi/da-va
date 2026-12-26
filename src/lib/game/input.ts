@@ -31,6 +31,8 @@ export const keys: Record<keyof Controls, string>[] = [
 ];
 export const bindings = new Set(keys.flatMap((k) => Object.values(k)));
 const directionKeys = new Set(keys.flatMap((layout) => motion.map((key) => layout[key])));
+const strikes = ['punch', 'kick', 'weapon', 'special'] as const;
+const strikeKeys = keys.map((layout) => new Set(strikes.map((key) => layout[key])));
 const actions = Object.keys(neutral()) as (keyof Controls)[];
 export type Command =
 	| 'left'
@@ -128,12 +130,27 @@ export class Input {
 		if (pressed) {
 			this.held.add(code);
 			this.buffered.add(code);
+			// A direction held across the previous tick is no longer buffered.
+			// Keep it with the strike for one sample in case both are released.
+			const side = strikeKeys.findIndex((codes) => codes.has(code));
+			if (side !== -1 && !this.held.has(keys[side].up)) {
+				for (const dir of motion) {
+					const key = keys[side][dir];
+					if (this.held.has(key)) this.buffered.add(key);
+				}
+			}
 		} else this.held.delete(code);
 	}
 	pointer(id: number, action?: keyof Controls) {
 		if (action) {
 			this.touch.set(id, action);
 			this.taps.add(action);
+			if (strikes.some((key) => key === action)) {
+				// A lift keeps this direction with the attack. A deliberate slide
+				// back to centre or a pointer cancellation still clears the stick.
+				for (const stick of this.sticks.values())
+					if (!stick.keys.includes('up')) stick.sampled = false;
+			}
 		} else this.touch.delete(id);
 	}
 	reset({ keepDirections = false } = {}) {
@@ -190,6 +207,11 @@ export class Input {
 			for (const k of actions) {
 				if (!pad.controls[k]) this.waitForRelease[slot][k] = false;
 				else if (!prev?.controls[k]) this.padTaps[slot].add(k);
+			}
+			if (!pad.controls.up && strikes.some((key) => pad.controls[key] && !prev?.controls[key])) {
+				for (const dir of motion) {
+					if (pad.controls[dir] && !this.waitForRelease[slot][dir]) this.padTaps[slot].add(dir);
+				}
 			}
 			for (const cmd of commands)
 				if (pad.menu[cmd] && !prev?.menu[cmd]) this.pending.push([cmd, slot as Side]);
