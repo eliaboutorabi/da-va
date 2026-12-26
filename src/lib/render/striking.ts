@@ -157,6 +157,17 @@ export function striking(id: FighterId) {
 	const scale = stature(id);
 	const div = id === 'div-e-sepid' || id === 'akvan';
 	const hammer = id === 'kaveh';
+	// Keep the bracers outside the pelt and mane as the shoulder turns.
+	const mantle = id === 'rostam' || id === 'div-e-sepid' ? 17 : 0;
+	const guardRoom = id === 'zahak' ? 7 : mantle;
+	// The Div opens the elbow around the mane. Ibn Sina chambers higher
+	// than the belt to clear his flared coat.
+	const chamber: Wrist =
+		id === 'div-e-sepid'
+			? [48, 13, 60]
+			: id === 'ibn-sina'
+				? [28, 32, 36]
+				: [26 + 0.4 * outside, 9, 29 + 0.48 * outside];
 	const body = {
 		lean: 0,
 		twist: 0,
@@ -213,6 +224,10 @@ export function striking(id: FighterId) {
 		const advancing = fist ? strike * drive : 0;
 		const sway = wheel || heel ? kick[2] * strike : 0;
 		body.knee = wheel || heel ? (wheel ? 31 : 22) * kick[2] * (load + returnArc) : 0;
+		// On the return, fold the kicking leg around the outside of the
+		// supporting knee before lowering the heel into stance.
+		if (wheel) body.knee += (36 + (div ? 5 : 0) - 27 * release) * returnArc;
+		else if (heel) body.knee += (div ? 35 : 16) * load + (div ? 40 : 21) * returnArc;
 		body.shift = 35 * advancing;
 		body.dip = (fist ? 31 * advancing + Math.abs(lift) * 0.17 * wind : 0) + 2 * Math.abs(sway);
 		// Sink into the support leg as the hip reaches over it. Fatemeh
@@ -259,14 +274,16 @@ export function striking(id: FighterId) {
 		if (near === (cup || cross)) {
 			// The other hand checks the chest, chin or outside shoulder.
 			const hold = Math.max(extend, load * 0.84, returnArc * 0.44);
-			arm.aim(hold, x + cover[0], y + cover[1], side * cover[2]);
+			const brace = !near && id === 'rostam';
+			arm.aim(hold, x + (brace ? 56 : cover[0]), y + (brace ? 47 : cover[1]), side * cover[2]);
+			arm.target.z += side * guardRoom * Math.max(hold, load, returnArc);
 			return 0;
 		}
 		const reach = cross ? (div ? 102 : 108) : div ? 87 : 92;
 		if (upper) {
 			const rise = Math.max(-32, Math.min(20, aim - 150));
 			const height = (hammer ? 120 : 138) + rise + (64 - rise * 0.55) * turn;
-			arm.aim(load, x + 26 + 0.4 * outside, y + 9, side * (29 + 0.48 * outside));
+			arm.aim(load, x + chamber[0], y + chamber[1], side * chamber[2]);
 			arm.aim(extend, 94 - (19 + 0.15 * outside) * turn, height, side * (12 + 0.25 * outside));
 			// Take the returning forearm down around the cheek, rather
 			// than letting it fold straight back over the eyes.
@@ -284,7 +301,7 @@ export function striking(id: FighterId) {
 			arm.target.z += side * outside * load;
 		}
 		arm.target.y += follow * returnArc;
-		arm.target.z += side * (outside + 4) * returnArc;
+		arm.target.z += side * (mantle * load + (outside + 4) * returnArc);
 		return extend;
 	}
 	function balanceArm(arm: Chain, near: boolean, x: number, y: number) {
@@ -297,12 +314,28 @@ export function striking(id: FighterId) {
 			arm.aim(extend, x + reach * angle, y + height + (wheel ? 0 : 11), depth);
 			if (heel) {
 				// Lift the checking hand out of the rising knee's path.
-				arm.target.x -= 6 * load;
+				arm.target.x -= (id === 'gordafarid' ? 16 : 6) * load;
 				arm.target.y += 7 * load;
 			}
-			arm.target.z += 0.4 * outside * (load + returnArc);
+			// Circle the outside of the hip before reaching back. Widen the
+			// arc for the large paws of the beasts.
+			const radius = div ? 46 : id === 'gordafarid' ? 38 : id === 'manticore' ? 34 : 26;
+			const clear = Math.max(
+				div ? Math.sqrt(load) : load,
+				returnArc,
+				(wheel ? 0.44 : 0.1) * extend
+			);
+			arm.target.z += (0.4 * outside + radius) * clear + (wheel ? 8 * returnArc : 0);
+			if (heel && princess) arm.target.y += 7 * returnArc;
+			if (wheel && princess) {
+				// Lift the cup over the flared skirt as the knee comes up.
+				const hold = Math.max(load, extend, returnArc);
+				arm.aim(hold, x - 33, y + 79, 67);
+			}
 		} else {
 			arm.aim(extend, x + 28 + 0.37 * cover[0], y + 61 + 0.14 * cover[1], -16 - 0.38 * cover[2]);
+			const broad = id === 'div-e-sepid' ? 26 : id === 'rostam' ? 16 : 0;
+			arm.target.z -= broad * Math.max(load, extend, returnArc);
 		}
 	}
 	// Grounded kicks turn on the ball of the supporting foot. Subtract

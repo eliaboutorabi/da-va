@@ -1238,7 +1238,8 @@ export function createFighter(id: FighterId, costume?: Costume) {
 			);
 			hand.userData.strike = handStrike;
 			if (near) {
-				if (round) arm.aim(counterSwing, spinning ? -76 : stroke.counter, hipY + 22, 33);
+				if (round && princess) arm.aim(counterSwing, hipX + 20, hipY + 48, 60);
+				else if (round) arm.aim(counterSwing, spinning ? -76 : stroke.counter, hipY + 22, 42);
 				else if (smith) arm.aim(kick, -42, hipY + 8, 42);
 				// The straight kick leaves a hand between the chin and the
 				// opponent. Keep cups outside the cheek as the knee rises.
@@ -1403,21 +1404,29 @@ export function createFighter(id: FighterId, costume?: Costume) {
 						draw,
 						mix(club ? 17 : 28, 43, withdraw),
 						hipY + mix(club ? 89 : thrust ? 28 : 60, 30, withdraw),
-						mix(49, 31, withdraw)
+						mix(49, mane ? 61 : 31, withdraw)
 					);
 					// Reserve the opponent’s near-side hurt radius. A longer
 					// blade needs less elbow extension to reach the same target.
 					const reach = (weapons[id].reach * 100 - 28) / scale - reachStep - tipRadius;
-					const wrist = Math.max(66, Math.min(96, reach));
+					// At point-blank range the paw must still pass in front of
+					// the chest. Zahak's gauntlet can draw back halfway.
+					const pullback = costume && (mane || lion) ? 0 : costume && king ? 6 : 13;
+					const wrist = Math.max(66, Math.min(96, reach)) - pullback * inside;
 					arm.aim(
 						swing,
-						wrist + (thrust ? 5 : 3) * arcCut - 13 * inside,
+						wrist + (thrust ? 5 : 3) * arcCut,
 						hipY +
 							(club ? 48 - 23 * arcCut : thrust ? 29 : 36 - 14 * arcCut) +
 							targetRise * 0.74 -
 							lowTarget * 14,
-						thrust ? 10 : 16 - 8 * arcCut
+						thrust ? 10 : 16 - 8 * arcCut + (costume && lion ? 7 * lowTarget * (1 - arcCut) : 0)
 					);
+				} else if (costume && (hero || mane)) {
+					// Let the free shoulder open as the heavy mace accelerates.
+					// Keep the wrist outside the lion pelt or the Div's mane.
+					arm.aim(draw, mane ? 78 : 73, hipY + (mane ? 35 : 49), mane ? -59 : -48);
+					arm.aim(cut, mane ? 22 : 26, hipY + (mane ? 6 : 25), mane ? -65 : -52);
 				} else {
 					arm.aim(draw, 54, hipY + 63, -28);
 					arm.aim(cut, thrust ? 47 : 6, hipY + (thrust ? 42 : 37), -39);
@@ -1463,10 +1472,10 @@ export function createFighter(id: FighterId, costume?: Costume) {
 			// Route the counterbalancing hand under the shoulder on sweeping kicks.
 			// Passing directly across the shoulder axis makes the elbow reverse
 			// its bend in the middle of a single frame.
-			if (near && (round || sweep || flip)) {
+			if (near && ((round && !princess) || sweep || flip)) {
 				const across =
 					ease((55 - Math.abs(wrist.x - arm.start.x)) / 46) * ease(counterSwing / 0.45);
-				wrist.y = mix(wrist.y, Math.min(wrist.y, arm.start.y - 38), across);
+				wrist.y = mix(wrist.y, Math.min(wrist.y, arm.start.y - (round ? 26 : 38)), across);
 			}
 			const dy = wrist.y - arm.start.y;
 			const inFront = 1 - Math.max(near ? counterSwing : 0, fall, entry * salute, hurt, win);
@@ -1490,8 +1499,14 @@ export function createFighter(id: FighterId, costume?: Costume) {
 					torsoRadius ** 2 - (wrist.x - centerX) ** 2 - (wrist.y - torso.position.y - centerY) ** 2
 				)
 			);
+			// Once the mace is ahead of the horns, the hand can return
+			// over the opponent's centre line without crossing through the mane.
+			const clearance = mane && near ? brow - 13 * swing : brow;
 			const face = Math.sqrt(
-				Math.max(0, brow ** 2 - (wrist.x - head.position.x) ** 2 - (wrist.y - head.position.y) ** 2)
+				Math.max(
+					0,
+					clearance ** 2 - (wrist.x - head.position.x) ** 2 - (wrist.y - head.position.y) ** 2
+				)
 			);
 			wrist.z = outside * Math.max(outside * wrist.z, ribs, face + outside * head.position.z, 8);
 			const extension = near ? Math.max(handStrike, cast, riposte, forge, cut) : handStrike;
@@ -1502,7 +1517,10 @@ export function createFighter(id: FighterId, costume?: Costume) {
 			if (holdPose) arm.pole.z = mix(arm.pole.z, holdPose.attack ? 0.51 : 0.79, holdPose.weight);
 			const sideReach = clamp((arm.start.x - centerX) / 29);
 			const sideBehind = clamp((centerX - arm.start.x) / 22);
-			const extra = flare ? 5 : mane ? 5 * Math.max(guard, dash) : 0;
+			const balance = round || (footStrike && !crouching) ? Math.max(wind, drive) : 0;
+			const extra =
+				(flare ? 5 : mane ? 5 * Math.max(guard, dash) : 0) +
+				(near && princess ? 15 : mane || hero ? 7 : 0) * balance;
 			const sideClearance =
 				(26 + sleeve + extra + 6 * sideBehind - 6 * sideReach) *
 				(1 - 0.26 * extension) *

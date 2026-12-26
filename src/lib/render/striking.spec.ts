@@ -115,3 +115,38 @@ test.each(ids)('%s pivots on the ball of the support foot through kick contact',
 		actor.dispose();
 	}
 });
+
+test.each(ids)('%s brings the kicking boot around the supporting knee on both sides', (id) => {
+	const actor = createFighter(id, drivers);
+	const [fighter, opponent] = createMatch(id, 'rostam').fighters;
+	const boot = actor.root.getObjectByName('rear boot')!;
+	const knee = actor.root.getObjectByName('lead shin')!.position;
+	const sole = new Vector3();
+	let clearance = Infinity;
+	try {
+		fighter.x = 0;
+		for (const facing of [1, -1] as const) {
+			fighter.facing = facing;
+			for (const gap of [1.2, 2.46]) {
+				opponent.x = facing * gap;
+				for (const action of ['kick', 'roundhouse'] as const) {
+					const { startup, active, recovery } = basics[action];
+					const duration = startup + active + recovery;
+					for (let tick = -12; tick < duration; tick++) {
+						fighter.action = tick < 0 ? 'idle' : action;
+						fighter.progress = Math.max(0, tick / duration);
+						fighter.time += 1 / FPS;
+						actor.pose(fighter, 1, opponent);
+						if (tick < 0) continue;
+						sole.set(0, -8, 12).applyQuaternion(boot.quaternion).add(boot.position);
+						clearance = Math.min(clearance, sole.distanceTo(knee));
+					}
+				}
+			}
+		}
+		// Local centimetres. The divs have wider shins and longer feet.
+		expect(clearance).toBeGreaterThan(id === 'div-e-sepid' || id === 'akvan' ? 38 : 28);
+	} finally {
+		actor.dispose();
+	}
+});
