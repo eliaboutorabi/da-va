@@ -84,3 +84,26 @@ test.each(ids)('%s articulates through contact, freezes during hitstop and recov
 		actor.dispose();
 	}
 });
+
+test.each(ids)('%s faces both relaxed palms inward in the standing gallery pose', (id) => {
+	const root = new Group();
+	const rig = makeHands(id, root);
+	try {
+		for (const side of [-1, 1] as const) {
+			const hand = rig.attach(side, new Group(), new Group());
+			const mesh = root.getObjectByName(side === -1 ? 'rear fingers' : 'lead fingers') as Mesh;
+			const wrist = new Vector3(55 * side, 97, 6);
+			const elbow = new Vector3(42 * side, 125, 2);
+			hand.bind(wrist, elbow);
+			const palm = new Vector3(0, 0, 1).applyQuaternion(mesh.quaternion);
+			const thumb = new Vector3(-Math.sign(mesh.scale.x), 0, 0).applyQuaternion(mesh.quaternion);
+			const distal = new Vector3(0, -1, 0).applyQuaternion(mesh.quaternion);
+			expect(palm.x * side).toBeLessThan(-0.79);
+			expect(thumb.z).toBeGreaterThan(0.92);
+			expect(distal.angleTo(wrist.clone().sub(elbow))).toBeLessThan(0.12);
+			expect(mesh.morphTargetInfluences![6]).toBeGreaterThan(0.7);
+		}
+	} finally {
+		rig.dispose();
+	}
+});

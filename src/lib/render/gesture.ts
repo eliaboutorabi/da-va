@@ -551,9 +551,14 @@ export function makeHands(id: FighterId, instance: Object3D, map?: Texture) {
 		function bind(wrist: Vector3, elbow: Vector3) {
 			prevTime = -Infinity;
 			weights.fill(0);
-			weights[6] = 1;
+			weights[digit.loose] = isClaw ? 0.73 : 1;
+			if (isClaw) weights[digit.claw] = 0.27;
+			// The scan faces +Z. Local +Z is the palm and the right
+			// thumb is on -X. Turn both palms in toward the thighs,
+			// keeping the thumbs forward along the forearm.
 			hand.quaternion.setFromUnitVectors(axisY, atRest.subVectors(elbow, wrist).normalize());
-			hand.rotateY(s * 1.12);
+			hand.rotateY(-s * (PI / 2 + 0.1));
+			hand.rotateX(-0.05);
 			hand.position.copy(offset).applyQuaternion(hand.quaternion).add(wrist);
 			band.quaternion.copy(hand.quaternion);
 			band.position.copy(wrist);
