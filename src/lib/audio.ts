@@ -1,3 +1,4 @@
+import { fighterAsset } from './render/asset';
 import { sampleVoice, voiceTrack, type VoiceTrack } from './articulation';
 import { barbat } from './barbat';
 import { moves, weapons } from './game/moves';
@@ -21,6 +22,7 @@ type Recording = { buffer: AudioBuffer; track: VoiceTrack };
 const voiceCacheSize = 16;
 const openingSeconds = (FIRST_INTRO_FRAMES * 0.41) / FPS;
 type VoiceSource = {
+	mouth?: { start: number; rate: number; track: VoiceTrack };
 	source?: AudioBufferSourceNode;
 	volume?: GainNode;
 };
@@ -31,7 +33,6 @@ type ActiveLine = VoiceSource & {
 	stopped?: boolean;
 	utterance?: SpeechSynthesisUtterance;
 	waiting?: AbortController;
-	mouth?: { start: number; rate: number; track: VoiceTrack };
 };
 // Resolve presence at build time. No requests for missing recordings on Pages.
 const recorded = new Set(
@@ -347,6 +348,10 @@ const variation = () => 0.92 + Math.random() * 0.16;
 
 /** A single mixer per mounted game. Audio never gates a simulation frame. */
 export class GameAudio {
+	private readonly studio: boolean;
+	constructor(mode: 'game' | 'studio' = 'game') {
+		this.studio = mode === 'studio';
+	}
 	onLine?: (id: FighterId, line: Line | null) => void;
 	private line?: ActiveLine;
 	private opponents?: readonly [FighterId, FighterId];
@@ -420,9 +425,11 @@ export class GameAudio {
 			this.bed = ctx.createGain();
 			this.score.connect(this.bed);
 			this.bed.connect(this.master);
-			for (const bank of ['effects', 'menu', 'battle', 'efforts'] as const) {
-				void this.load(bank, ctx);
-			}
+			// A studio audition needs the selected voice only.
+			if (!this.studio)
+				for (const bank of ['effects', 'menu', 'battle', 'efforts'] as const) {
+					void this.load(bank, ctx);
+				}
 		}
 		if (this.context.state !== 'running') void this.context.resume().catch(() => {});
 	}
@@ -547,8 +554,17 @@ export class GameAudio {
 				}
 				resolve(played);
 			};
-			source.start();
+			// Let the portrait camera settle before the opening syllable.
+			const start = ctx.currentTime + (this.studio ? 0.29 : 0);
+			sample.mouth = { start, rate: 1, track: recording.track };
+			source.start(start);
 		});
+	}
+
+	get previewMouth() {
+		const mouth = this.sample?.mouth;
+		if (this.context && mouth)
+			return sampleVoice(mouth.track, this.context.currentTime - mouth.start);
 	}
 
 	get articulation() {
@@ -576,7 +592,8 @@ export class GameAudio {
 	}
 	private async voiceBuffer(path: string, ctx: AudioContext) {
 		try {
-			const response = await fetch('.' + path, { signal: this.abort.signal });
+			const url = this.studio ? fighterAsset(path.slice(1)) : '.' + path;
+			const response = await fetch(url, { signal: this.abort.signal });
 			if (response.ok) {
 				const buffer = await ctx.decodeAudioData(await response.arrayBuffer());
 				return { buffer, track: voiceTrack(buffer) };

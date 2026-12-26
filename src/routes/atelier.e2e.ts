@@ -50,3 +50,31 @@ test('the ribbon wraps and keeps the chosen detail across fighters and orientati
 	await expect(page.locator('.fighter.side0')).toHaveAttribute('data-fighter', 'fatemeh-khanum');
 	expect(failures).toEqual([]);
 });
+
+test('the studio follows the speaking face, cycles release takes and interrupts playback on a pose change', async ({
+	page
+}) => {
+	await page.emulateMedia({ reducedMotion: 'reduce' });
+	const assets: string[] = [];
+	page.on('request', (request) => {
+		const path = new URL(request.url()).pathname;
+		if (path.endsWith('.mp3')) assets.push(path);
+	});
+	await page.goto('/zahak/?pose=punch&view=hand');
+	const button = (name: string) => page.getByRole('button', { name, exact: true });
+	const listen = button('پخش صدا · ورود');
+	await expect(listen).toBeEnabled({ timeout: 15000 });
+	await listen.click();
+	await expect(button('چهره')).toHaveAttribute('aria-pressed', 'true');
+	await expect(button('گارد')).toHaveAttribute('aria-pressed', 'true');
+	await expect(button('توقف صدا')).toBeVisible();
+	const rival = button('پخش صدا · رویارویی');
+	await expect(rival).toBeVisible({ timeout: 6500 });
+	await rival.click();
+	await expect
+		.poll(() => assets)
+		.toEqual(['/audio/fa/zahak/intro-1.mp3', '/audio/fa/zahak/rival-4.mp3']);
+	await button('مشت').click();
+	await expect(rival).toBeVisible();
+	await expect(button('توقف صدا')).toHaveCount(0);
+});

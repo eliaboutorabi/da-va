@@ -9,8 +9,12 @@
 		Plus,
 		RotateCcw,
 		Rotate3d,
+		Volume2,
+		Square,
 		X
 	} from '@lucide/svelte';
+	import { lines, lineNames } from '../lib/game/voice-review';
+	import { dialogue } from '../lib/game/dialogue';
 	import { weapons } from '../lib/game/moves';
 	import { roster } from '../lib/game/roster';
 	import { ids } from '../lib/game/types';
@@ -46,6 +50,32 @@
 	let pose = $state<StudyPose>('idle');
 	let view = $state<StudyView>('front');
 	let orbited = $state(false);
+	let lineIndex = $state(0);
+	let playing = $state(false);
+	let soundError = $state(false);
+	let attempt = 0;
+	const line = $derived(lines[lineIndex]);
+	const audioLabel = $derived(playing ? 'توقف صدا' : 'پخش صدا · ' + lineNames[line]);
+	function silence() {
+		attempt++;
+		playing = false;
+		soundError = false;
+		studio?.stop();
+	}
+	async function listen() {
+		if (!studio) return;
+		if (playing) return silence();
+		if (pose !== 'idle') select('idle');
+		if (view !== 'face') frame('face');
+		const token = ++attempt;
+		playing = true;
+		soundError = false;
+		const heard = await studio.speak(line).catch(() => false);
+		if (token !== attempt) return;
+		playing = false;
+		if (heard) lineIndex = (lineIndex + 1) % lines.length;
+		else soundError = !document.hidden;
+	}
 	// A change of fighter should retain the chosen detail or move for comparison.
 	const angle = $derived(view === 'viper' ? 'face' : view);
 	const lens = $derived(pose === 'idle' && angle === 'front' ? '' : `?pose=${pose}&view=${angle}`);
@@ -85,11 +115,13 @@
 			.catch(() => (failed = true));
 		return () => {
 			active = false;
+			attempt++;
 			studio?.dispose();
 		};
 	}
 
 	function select(choice: StudyPose) {
+		silence();
 		if (choice === 'rest' && previous) {
 			previous = false;
 			studio?.compare(false);
@@ -284,9 +316,29 @@
 	{/if}
 
 	<div class="rail bottom">
-		<button class="art" aria-pressed={reference} onclick={() => (reference = !reference)}>
-			<Picture /><span>طرح مرجع</span>
-		</button>
+		<div class="studies">
+			<button
+				class="art"
+				aria-pressed={reference}
+				onclick={() => {
+					silence();
+					reference = !reference;
+				}}
+			>
+				<Picture /><span>طرح مرجع</span>
+			</button>
+			<button
+				class="listen"
+				disabled={!studio}
+				aria-label={audioLabel}
+				title={audioLabel + ' · ' + dialogue[id][line]}
+				aria-pressed={playing}
+				onclick={listen}
+			>
+				{#if playing}<Square fill="currentColor" />{:else}<Volume2 />{/if}
+				<span>{playing ? 'توقف' : lineIndex === 0 ? 'پخش صدا' : lineNames[line]}</span>
+			</button>
+		</div>
 		<div class="views" role="group" aria-label="زاویهٔ دید">
 			{#each views as [key, label] (key)}
 				<button
@@ -325,6 +377,7 @@
 			</button>
 		</div>
 	</div>
+	{#if soundError}<div class="audio-error" role="status">صدا پخش نشد. دوباره تلاش کنید.</div>{/if}
 	<div class="hint"><Rotate3d /> برای چرخاندن بکشید</div>
 </main>
 
@@ -662,6 +715,43 @@
 		left: 50%;
 		transform: translateX(-50%);
 	}
+	.studies {
+		gap: 1.4em;
+	}
+	.listen {
+		gap: 0.52em;
+		color: var(--warm);
+		min-width: 5.75em;
+	}
+	.audio-error {
+		position: absolute;
+		bottom: calc(var(--bar) + 0.8em);
+		right: var(--edge);
+		color: var(--paper);
+		background: #0d1318ef;
+		padding: 0.4em 0.9em;
+	}
+	@media (max-width: 1020px) and (orientation: landscape) {
+		.listen span {
+			display: none;
+		}
+		.listen {
+			min-width: 38px;
+			justify-content: center;
+		}
+		.studies {
+			gap: 0.4em;
+		}
+	}
+	@media (max-width: 720px) and (orientation: landscape) {
+		.art span {
+			position: absolute;
+			clip-path: inset(50%);
+		}
+		.art {
+			width: 34px;
+		}
+	}
 	.tools {
 		margin-left: -0.66em;
 	}
@@ -807,6 +897,7 @@
 		}
 		.reference .stage,
 		.reference .choices .poses,
+		.reference .listen,
 		.reference .tools,
 		.reference .views {
 			display: none;
@@ -866,15 +957,25 @@
 			transform: none;
 			gap: 0.55em;
 		}
-		.tools button {
-			width: 28px;
-		}
 		.art span {
 			position: absolute;
 			clip-path: inset(50%);
 		}
 		.art {
-			width: 40px;
+			width: 32px;
+		}
+		.listen {
+			min-width: 32px;
+		}
+		.views {
+			font-size: min(13px, 3vw);
+			gap: 0.45em;
+		}
+		.studies {
+			gap: 0;
+		}
+		.tools button {
+			width: min(28px, 6.5vw);
 		}
 	}
 </style>

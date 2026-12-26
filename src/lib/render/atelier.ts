@@ -17,6 +17,8 @@ import {
 } from 'three';
 import { createMatch, FPS, step } from '../game/combat';
 import { neutral, type FighterId } from '../game/types';
+import { GameAudio, type Line } from '../audio';
+import { picksKey, readPicks } from '../game/voice-review';
 import { Director } from './direction';
 import { createFighter } from './fighter';
 import { loadFitted } from './collection';
@@ -210,12 +212,41 @@ export async function createAtelier(
 	let match = start();
 	const input = neutral();
 	const head = rigged.root.getObjectByName('head')!;
-	const lead = rigged.root.getObjectByName('lead fist')!;
-	const rear = rigged.root.getObjectByName('rear fist')!;
+	const lead = rigged.root.getObjectByName('lead fingers')!;
+	const rear = rigged.root.getObjectByName('rear fingers')!;
+	const carriesCup = id === 'jamshid' || id === 'fatemeh-khanum';
+	const audio = new GameAudio('studio');
+	let speaking = false;
+	let playback = 0;
+	function stop() {
+		if (!speaking) return;
+		speaking = false;
+		playback++;
+		audio.stopPreview();
+		schedule();
+	}
+	async function speak(line: Line) {
+		try {
+			audio.setPicks(readPicks(JSON.parse(localStorage.getItem(picksKey) ?? '{}')));
+			audio.setEcho(localStorage.getItem('dava:echo:1') !== 'false');
+		} catch {
+			/* Private tabs can still play the release takes. */
+		}
+		const token = ++playback;
+		speaking = true;
+		schedule();
+		try {
+			return await audio.preview(id, line);
+		} finally {
+			if (token === playback) {
+				speaking = false;
+				schedule();
+			}
+		}
+	}
 	const viper = rigged.root.getObjectByName('lead viper');
 	const oldViper = original.root.getObjectByName('lead viper');
 	const restingHead = rigged.root.getObjectByName('Head')!;
-	const restingHand = rigged.root.getObjectByName('HandR')!;
 	const focus = new Vector3();
 	let pose: StudyPose = 'idle';
 	let atImpact = false;
@@ -250,9 +281,10 @@ export async function createAtelier(
 			atImpact = actor.action === pose && actor.age >= stop;
 		}
 		const shot = director.frame(match, true);
+		const mouth = audio.previewMouth;
 		for (const model of [rigged, original]) {
 			model.pose(actor, 1, opponent);
-			model.animateFace(match, shot, 0);
+			model.animateFace(match, shot, 0, mouth);
 		}
 		if (pose === 'rest') rest();
 	}
@@ -272,6 +304,15 @@ export async function createAtelier(
 				nextTick--;
 			}
 			if (!atImpact) schedule();
+		}
+		// Reduced motion holds the body still but a requested line should
+		// still move the lips. Draw the silent frame after stop, too.
+		if (reduce.matches && pose === 'idle') {
+			const shot = director.frame(match, true),
+				mouth = audio.previewMouth;
+			rigged.animateFace(match, shot, 0, mouth);
+			original.animateFace(match, shot, 0, mouth);
+			if (speaking) schedule();
 		}
 		const difference = Math.atan2(Math.sin(yaw - angle), Math.cos(yaw - angle));
 		if (reduce.matches || Math.abs(difference) < 0.002) angle = yaw;
@@ -302,12 +343,13 @@ export async function createAtelier(
 			focus.y += lift;
 		} else if (lens === 'hand') {
 			field = Math.max(0.54, 0.59 / camera.aspect) * scale * (creature ? 1.18 : 1);
+			// Follow the centre of the working palm. The royal cups stay in
+			// the other hand during a strike.
 			const hand =
-				pose === 'rest' ? restingHand : pose === 'punch' || pose === 'weapon' ? rear : lead;
-			turntable.worldToLocal(hand.getWorldPosition(focus)).sub(rigged.root.position);
+				pose === 'rest' || pose === 'weapon' || (pose === 'punch' && !carriesCup) ? rear : lead;
+			hand.localToWorld(focus.set(0, -8, 1.5));
+			turntable.worldToLocal(focus).sub(rigged.root.position);
 			focus.y += lift;
-			if (pose === 'rest') focus.y -= 0.06;
-			else if (king) focus.y += 0.04;
 		} else if (lens === 'viper') {
 			const snake = original.root.visible ? oldViper : viper;
 			if (snake) {
@@ -348,10 +390,10 @@ export async function createAtelier(
 		// Look past the hammer to see Kaveh's eyes during his counter.
 		if (pose === 'special' && id === 'kaveh') quarter = -Math.PI / 4;
 		yaw = shots[pose].front + (mode === 'quarter' ? -quarter : mode === 'back' ? Math.PI : 0);
-		if (lens === 'face' && pose === 'idle') yaw = king ? 0.58 : 1.28;
+		if (lens === 'face' && pose === 'idle') yaw = king ? 1.25 : 1.28;
 		if (lens === 'viper') yaw = pose === 'rest' ? 0.04 : 0.65;
 		if (lens === 'hand' && pose !== 'rest') {
-			const thrust = pose === 'punch' || pose === 'weapon';
+			const thrust = (pose === 'punch' && !carriesCup) || pose === 'weapon';
 			yaw = king ? (thrust ? 0.94 : 2.35) : thrust ? 0.43 : 1.75;
 		}
 		pitch = lens === 'face' ? 0 : 0.075;
@@ -454,12 +496,16 @@ export async function createAtelier(
 	select('idle');
 	resize();
 	return {
+		speak,
+		stop,
 		compare,
 		select,
 		view,
 		drag,
 		magnify,
 		dispose() {
+			stop();
+			audio.dispose();
 			cancelAnimationFrame(frame);
 			observer.disconnect();
 			abort.abort();
