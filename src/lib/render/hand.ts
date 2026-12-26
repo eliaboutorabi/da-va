@@ -13,7 +13,7 @@ import { bakeOcclusion } from './occlusion';
 import packed from './hand.bin?url&inline';
 
 // One packed mesh shared by both fighters. See scripts/hands for the
-// weighted CC0 source mesh and the four baked finger articulations.
+// weighted CC0 source mesh and the baked finger articulations.
 const bytes = Uint8Array.from(atob(packed.slice(packed.indexOf(',') + 1)), (c) => c.charCodeAt(0));
 const [vertices, indices, bare, signet] = new Uint16Array(bytes.buffer, 0, 4);
 const triangles = new Uint16Array(bytes.buffer, 8, indices);
@@ -112,4 +112,77 @@ export function handMesh(id: FighterId, hammer: boolean, material: MeshPhongMate
 	mesh.castShadow = true;
 	mesh.receiveShadow = true;
 	return mesh;
+}
+
+// The reconstructed bodies use the same topology as the procedural hands.
+// Additional shapes keep the individual phalanges and signet on their arcs.
+const [seal, silk, claw, loose, coil] = [4, 5, 6, 7, 8].map(target);
+
+export function articulatedHand(id: FighterId, tint: string, trim: string) {
+	const talons = ['div-e-sepid', 'akvan', 'simurgh', 'ezhdeha', 'manticore'].includes(id);
+	const ring = [
+		'zahak',
+		'sudabeh',
+		'ibn-sina',
+		'anahita',
+		'jamshid',
+		'rudabeh',
+		'fatemeh-khanum',
+		'barbad'
+	].includes(id);
+	const count = talons ? indices : ring ? signet : bare;
+	const size = talons ? vertices : labels.indexOf(ring ? 3 : 4);
+	const select = (attribute: typeof closed.position) =>
+		new Float32BufferAttribute(attribute.array.subarray(0, size * 3), 3);
+	const shape = new BufferGeometry();
+	shape.setIndex(new BufferAttribute(triangles.subarray(0, count), 1));
+	const tone = new Color(tint),
+		jewel = new Color(trim),
+		glove = id === 'kaveh';
+	const nail = glove
+		? tone
+		: enamel[id]
+			? new Color(enamel[id])
+			: tone.clone().lerp(new Color('#ffcab2'), 0.2);
+	const colors = [tone, nail, tone.clone().multiplyScalar(1.07), nail, jewel];
+	const features = new Float32Array(size * 4);
+	const pigment = new Float32Array(size * 3);
+	const p = open.position;
+	for (let i = 0; i < size; i++) {
+		const label = labels[i];
+		const x = p.getX(i),
+			y = p.getY(i),
+			z = p.getZ(i);
+		features.set([x, y, z, label], i * 4);
+		const groove =
+			0.5 + 0.5 * Math.sin(x * 7 + y * 2 - 0.6 * z) * Math.sin(x * 4.7 - y * 1.2 + z * 8.1);
+		const intensity = (0.87 + 0.13 * groove) * (1 - 0.28 * Math.max(0, 1 - Math.abs(y) / 3));
+		colors[label].toArray(pigment, i * 3);
+		for (let j = 0; j < 3; j++) pigment[i * 3 + j] *= intensity;
+	}
+	function paint(pose: typeof closed) {
+		const c = select(pose.color);
+		for (let i = 0; i < size; i++) {
+			const ao = 0.12 + 0.88 * c.getX(i);
+			c.setXYZ(i, ao * pigment[i * 3], ao * pigment[i * 3 + 1], ao * pigment[i * 3 + 2]);
+		}
+		return c;
+	}
+	shape.setAttribute('position', select(closed.position));
+	shape.setAttribute('normal', select(closed.normal));
+	shape.setAttribute('color', paint(closed));
+	shape.setAttribute(
+		'facing',
+		new Float32BufferAttribute(
+			Float32Array.from({ length: size }, (_, i) => open.normal.getZ(i)),
+			1
+		)
+	);
+	shape.setAttribute('anatomy', new Float32BufferAttribute(features, 4));
+	const gestures = [curl, open, grip, seal, silk, claw, loose, coil];
+	shape.morphAttributes.position = gestures.map((g) => select(g.position));
+	shape.morphAttributes.normal = gestures.map((g) => select(g.normal));
+	shape.morphAttributes.color = gestures.map(paint);
+	shape.computeBoundingSphere();
+	return shape;
 }

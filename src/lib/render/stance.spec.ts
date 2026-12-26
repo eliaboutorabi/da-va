@@ -1,5 +1,6 @@
 import { expect, test } from 'vitest';
 import { createMatch, FPS } from '../game/combat';
+import { speeds } from '../game/moves';
 import { ids } from '../game/types';
 import { createFighter, type Costume } from './fighter';
 
@@ -43,6 +44,81 @@ test.each(ids)('%s gathers its guard with a step into range and settles without 
 		expect(step).toBeLessThan(5);
 		expect(clearance).toBeGreaterThan(38);
 		expect(heights[1]).toBeGreaterThan(heights[0] + 5);
+	} finally {
+		actor.dispose();
+	}
+});
+
+// Measure movement in arena space. A planted boot must translate exactly
+// against the fighter, including a shorter retreat and mirrored scale.
+test.each(ids)('%s keeps the support foot planted advancing and retreating', (id) => {
+	const actor = createFighter(id, drivers);
+	const [fighter] = createMatch(id, 'rostam').fighters;
+	const boots = ['rear', 'lead'].map((side) => {
+		const position = actor.root.getObjectByName(side + ' boot')!.position;
+		return { position, previous: position.clone() };
+	});
+	let maxDrift = 0;
+	try {
+		for (const facing of [1, -1] as const) {
+			for (const sign of [1, -1]) {
+				fighter.facing = facing;
+				const travel = speeds[id] * facing * (sign > 0 ? 1 : -0.78);
+				let plants = 0;
+				for (let tick = -15; tick < 90; tick++) {
+					fighter.time += 1 / FPS;
+					fighter.action = tick < 0 ? 'idle' : 'walk';
+					fighter.moving = tick < 0 ? 0 : sign;
+					actor.pose(fighter);
+					for (const { position, previous } of boots) {
+						if (tick > 12 && position.y < 9.900001 && previous.y < 9.900001) {
+							const relative = (position.x - previous.x) * actor.root.scale.x;
+							maxDrift = Math.max(maxDrift, Math.abs(travel + relative));
+							plants++;
+						}
+						previous.copy(position);
+					}
+				}
+				expect(plants).toBeGreaterThan(58);
+			}
+		}
+		expect(maxDrift).toBeLessThan(0.001);
+	} finally {
+		actor.dispose();
+	}
+});
+
+test.each(ids)('%s relaxes the fingers and follows a high or low opponent with the head', (id) => {
+	const actor = createFighter(id, drivers);
+	const [fighter, opponent] = createMatch(id, id).fighters;
+	const head = actor.root.getObjectByName('head')!;
+	const hands = ['rear', 'lead'].map((side) => actor.root.getObjectByName(side + ' fist')!);
+	const peak = [0, 0];
+	let high = 0;
+	try {
+		fighter.x = 0;
+		opponent.x = 2.4;
+		for (let tick = 0; tick < 300; tick++) {
+			fighter.time = tick / FPS;
+			opponent.y = tick < 240 ? 0 : tick < 270 ? 1 : 0;
+			opponent.crouching = tick >= 270;
+			actor.pose(fighter, 1, opponent);
+			if (tick === 269) high = head.rotation.z;
+			hands.forEach((hand, i) => {
+				peak[i] = Math.max(peak[i], Number(hand.userData.gesture));
+			});
+		}
+		expect(Math.min(...peak)).toBeGreaterThan(0.35);
+		expect(high - head.rotation.z).toBeGreaterThan(0.28);
+		fighter.action = 'block';
+		for (let tick = 0; tick < 10; tick++) {
+			fighter.time += 1 / FPS;
+			actor.pose(fighter, 1, opponent);
+		}
+		for (const { userData } of hands) {
+			expect(userData.gesture).toBe(0);
+			expect(userData.guard).toBe(1);
+		}
 	} finally {
 		actor.dispose();
 	}

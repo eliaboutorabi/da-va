@@ -1,5 +1,5 @@
 import { readFileSync } from 'node:fs';
-import { Box3, SkinnedMesh, Texture, Vector3 } from 'three';
+import { Box3, Mesh, SkinnedMesh, Texture, Vector3 } from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
 import { expect, test } from 'vitest';
@@ -30,6 +30,8 @@ test.each(fitted)('%s keeps the fitted skin, weapon grip and facial rig aligned'
 	const battle = createMatch(id, id);
 	const [hero, rival] = battle.fighters;
 	const shot = new Director(false).frame(battle, true);
+	const palm = a.root.getObjectByName('rear fingers') as Mesh;
+	const left = a.root.getObjectByName('lead fingers') as Mesh;
 	const weapon = a.root.getObjectByName('weapon')!;
 	let released = 0;
 	first.geometry.addEventListener('dispose', () => released++);
@@ -38,6 +40,7 @@ test.each(fitted)('%s keeps the fitted skin, weapon grip and facial rig aligned'
 		expect(first.skeleton).not.toBe(second.skeleton);
 		expect(first.geometry).toBe(second.geometry);
 		expect(visible('torso')).toBe(false);
+		// The original socket in the GLB still defines the trim boundary.
 		const { skinIndex, skinWeight, position } = first.geometry.attributes;
 		const points = new Vector3();
 		for (const side of ['R', 'L']) {
@@ -82,7 +85,23 @@ test.each(fitted)('%s keeps the fitted skin, weapon grip and facial rig aligned'
 			expect(
 				first.skeleton.bones.every((bone) => bone.matrixWorld.elements.every(Number.isFinite))
 			).toBe(true);
+			for (const [side, mesh] of [
+				['R', palm],
+				['L', left]
+			] as const) {
+				const joint = first.skeleton.getBoneByName('Hand' + side)!;
+				expect(
+					joint
+						.getWorldPosition(points)
+						.distanceTo(new Vector3().setFromMatrixPosition(mesh.matrixWorld))
+				).toBeLessThan(0.016);
+				expect(mesh.visible).toBe(true);
+				const weights = mesh.morphTargetInfluences!;
+				expect(weights.every((w) => w >= 0)).toBe(true);
+				expect(weights.reduce((a, b) => a + b, 0)).toBeLessThanOrEqual(1.00001);
+			}
 			if (action === 'idle') {
+				expect(left.morphTargetInfluences!.some((w) => w > 0.05)).toBe(true);
 				first.computeBoundingBox();
 				const box = first.boundingBox!.clone().applyMatrix4(first.matrixWorld);
 				expect(Math.abs(box.min.y)).toBeLessThan(0.035);
@@ -90,10 +109,9 @@ test.each(fitted)('%s keeps the fitted skin, weapon grip and facial rig aligned'
 			}
 			if (action === 'weapon') {
 				expect(weapon.visible).toBe(true);
-				const hand = first.skeleton.getBoneByName('HandR')!;
-				const target = new Vector3()
-					.fromArray(hand.userData.grip as number[])
-					.applyMatrix4(hand.matrixWorld);
+				// Check the live fingers, independent of the hidden scan's grip.
+				expect(palm.morphTargetInfluences![2]).toBe(1);
+				const target = new Vector3(0, -7, 3).applyMatrix4(palm.matrixWorld);
 				expect(target.distanceTo(weapon.getWorldPosition(points))).toBeLessThan(0.001);
 			}
 		}

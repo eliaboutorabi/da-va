@@ -1,0 +1,86 @@
+import { Group, Mesh, Vector3 } from 'three';
+import { expect, test } from 'vitest';
+import { createMatch, FPS } from '../game/combat';
+import { basics } from '../game/moves';
+import { ids } from '../game/types';
+import { createFighter } from './fighter';
+import { makeHands } from './gesture';
+
+test.each(ids)('%s articulates through contact, freezes during hitstop and recovers', (id) => {
+	const actor = createFighter(id, () => ({ sync() {}, dispose() {} }));
+	const hands = new Group();
+	const rig = makeHands(id, hands);
+	const [hero, rival] = createMatch(id, 'rostam').fighters;
+	const weapon = actor.root.getObjectByName('weapon')!;
+	const drink = actor.root.getObjectByName('cup');
+	const sides = ([-1, 1] as const).map((s) => {
+		const name = s === -1 ? 'rear ' : 'lead ';
+		const wrist = actor.root.getObjectByName(name + 'fist')!;
+		const arm = actor.root.getObjectByName(name + 'forearm')!;
+		const fingers = rig.attach(s, arm, wrist);
+		const mesh = hands.getObjectByName(name + 'fingers') as Mesh;
+		const weights = mesh.morphTargetInfluences!;
+		function sync() {
+			const held = s === -1 && (weapon.visible || drink?.visible);
+			fingers.pose(hero, held ? 1 : 0);
+		}
+		return { mesh, weights, sync };
+	});
+	const [rear, lead] = sides;
+	const reach = new Vector3();
+	const carriesCup = id === 'jamshid' || id === 'fatemeh-khanum';
+	const palms = [
+		'ibn-sina',
+		'sudabeh',
+		'rudabeh',
+		'fatemeh-khanum',
+		'anahita',
+		'barbad',
+		'jamshid'
+	];
+	const talons = ['akvan', 'div-e-sepid', 'ezhdeha', 'simurgh', 'manticore'];
+	try {
+		expect(rear.mesh.geometry).toBe(lead.mesh.geometry);
+		expect(rear.mesh.scale.x).toBe(-lead.mesh.scale.x);
+		expect(lead.weights).not.toBe(rear.weights);
+		const contacts = new Set<string>();
+		for (const action of ['punch', 'cross', 'uppercut'] as const) {
+			const { startup, active, recovery } = basics[action];
+			const duration = startup + active + recovery;
+			const attacking = action === 'cross' || carriesCup ? lead : rear;
+			for (let i = -15; i < duration; i++) {
+				hero.action = i < 0 ? 'idle' : action;
+				hero.time += 1 / FPS;
+				hero.progress = Math.max(0, i / duration);
+				actor.pose(hero, 1, rival);
+				for (const h of sides) h.sync();
+				if (i !== startup) continue;
+				const { mesh, weights } = attacking;
+				const frozen = [...weights];
+				const before = mesh.quaternion.clone();
+				attacking.sync();
+				expect(weights).toEqual(frozen);
+				expect(mesh.quaternion.angleTo(before)).toBeLessThan(1e-6);
+				if (weights[2] === 1) contacts.add('grip');
+				else if (weights[5] > 0.6) contacts.add('talons');
+				else if (weights[1] > 0.55) {
+					contacts.add('palm');
+					reach.set(0, 0, 1).applyQuaternion(mesh.quaternion);
+					expect(reach.x).toBeGreaterThan(0.57);
+				} else {
+					expect(weights.every((v) => v === 0)).toBe(true);
+					contacts.add('knuckles');
+				}
+				if (carriesCup) expect(rear.weights[2]).toBe(1);
+			}
+		}
+		if (palms.includes(id)) expect(contacts.has('palm')).toBe(true);
+		if (talons.includes(id)) expect(contacts.has('talons')).toBe(true);
+		if (id === 'kaveh') expect(contacts.has('grip')).toBe(true);
+		expect(contacts.has('knuckles')).toBe(true);
+		expect(lead.weights.some((v) => v > 0.05)).toBe(true);
+	} finally {
+		rig.dispose();
+		actor.dispose();
+	}
+});

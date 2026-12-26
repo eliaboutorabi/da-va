@@ -6,7 +6,7 @@
 
 The [character sheet](../../docs/concepts/fighters/zahak.png) and [portrait](../../static/art/zahak-ii.webp) guided the [body reference](../../static/art/zahak-study.webp). We reconstructed the body and a single viper head in separate Tripo H3.5 runs. Both used detailed geometry, detailed textures and PBR shading. The back and occluded surfaces were inferred. The game uses no generation services at runtime.
 
-- The [shared rig](../../src/lib/render/fitted.ts) maps the existing fight poses to 22 joints in centimetres. The [body bake](skin.py) fits the fists, elbow folds, scale skirt, sash and boot pivots. The fists stay closed. Wide stances can stretch the joined mail underneath the skirt.
+- The [shared rig](../../src/lib/render/fitted.ts) maps the existing fight poses to 22 joints in centimetres. The [body bake](skin.py) fits the fists, elbow folds, scale skirt, sash and boot pivots. The runtime replaces the scanned fists with [articulated hands](../hands/README.md). Wide stances can stretch the joined mail underneath the skirt.
 - The eyes and mouth use jaw and blink shapes with registered portrait detail. The 44 cm high portrait is centered at Y = 190 cm. The hand atlas uses 22 cm square views of the back, palm, thumb and knuckles. The projection compensates for the 8.5% increase in hand size.
 - Both [vipers](../../src/lib/render/vipers.ts) share a [jaw mesh](viper.py). Each has its own jaw closure, target and animated neck. The mouth closes on contact. The arc takes the wrist position into account during recovery.
 - The [velvet cape](../../src/lib/render/royalCape.ts) responds to velocity, elbow position, casting, turns and falls. It uses an animated surface and contact constraints. Certain extreme poses may still intersect.

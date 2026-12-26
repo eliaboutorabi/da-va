@@ -1,5 +1,5 @@
 import { stature } from './stature';
-import type { Match, GameEvent, Side } from '../game/types';
+import type { FighterId, Match, GameEvent, Side } from '../game/types';
 import { FIRST_INTRO_FRAMES, SUPER_FREEZE } from '../game/combat';
 import { roster } from '../game/roster';
 
@@ -10,6 +10,18 @@ export const ease = (x: number) => {
 };
 export const entrance = (match: Match) =>
 	match.phase === 'ready' && match.round === 1 ? match.frame / FIRST_INTRO_FRAMES : 1;
+
+// Extra field of view in metres for salutes that reach up beside the
+// face. Leave the outer third free for the fighter's name.
+const salutes: Partial<Record<FighterId, number>> = {
+	zahak: 0.21,
+	gordafarid: 0.13,
+	'ibn-sina': 0.15,
+	anahita: 0.15,
+	barbad: 0.265,
+	rudabeh: 0.265,
+	simurgh: 0.275
+};
 
 // Every cut follows combat time, including during hitstop. No asynchronous
 // timers or camera animations can survive a rematch or outlast an attack.
@@ -58,7 +70,7 @@ export class Director {
 				e.type === 'parry' || e.type === 'block' ? '#9edfff' : roster[m.fighters[e.side].id].color;
 		}
 	}
-	frame(m: Match, reduced: boolean) {
+	frame(m: Match, reduced: boolean, aspect = 16 / 9) {
 		const fighter = m.fighters[this.actor];
 		const frames = m.frame - this.superAt;
 		const intro = entrance(m);
@@ -97,14 +109,29 @@ export class Director {
 					: 0;
 		const chargeHigh = !opening && ['rostam', 'kaveh', 'div-e-sepid'].includes(focus.id);
 		const lift = chargeHigh ? 0.183 : 0;
-		// Ride up with the salute, keeping the eyes on the same line. The
-		// reverse angle starts closer and arcs in the opposite direction.
-		const dolly = ease((take + 0.17) / 1.15);
-		const shoulder = speaker === 0 ? 1.56 : 1.48;
-		// Frame the chains and standards beyond the speaking fighter's shoulders.
-		const first = this.tallScenery ? 0.61 + 0.12 * take : 0.13 + 0.39 * take;
-		const answer = (this.tallScenery ? 0.92 : 0.82) - 0.31 * take;
-		const portrait = elevated * 0.51 + (focus.id === 'ibn-sina' ? 0.055 : 0.02);
+		// The salute starts waist-up. Settle into a three-quarter close-up
+		// for the spoken accent and arc back the other way for the reply.
+		const dolly = ease((take + 0.13) / 1.01);
+		const scale = stature(focus.id);
+		const first = (this.tallScenery ? 0.46 : 0.32) + 0.34 * take;
+		const answer = (this.tallScenery ? 0.85 : 0.77) - 0.28 * take;
+		const mane = focus.id === 'manticore' || focus.id === 'ezhdeha' || focus.id === 'simurgh';
+		const shoulder = speaker === 0 ? 1.29 : 1.18;
+		const reach = salutes[focus.id] ?? 0;
+		const field =
+			scale * (shoulder + (0.59 + reach - shoulder) * dolly + elevated * 0.56 + (mane ? 0.09 : 0));
+		// The portrait HUD prints its title below the speaker. Bring the
+		// face back to centre as the horizontal space disappears.
+		const wide = ease((aspect - 0.79) / 0.89);
+		const lead = 0.144 * (1 - wide) + wide * field * (reach ? 0.47 + 0.156 * dolly : 0.395);
+		const raised = focus.id === 'rostam' || focus.id === 'ezhdeha' || focus.id === 'sudabeh';
+		const portrait =
+			scale *
+			(1.59 +
+				0.169 * dolly +
+				elevated * 0.15 +
+				(raised ? 0.052 : 0) * wide -
+				(1 - wide) * 0.14 * dolly);
 		// A distant strike should light the defender and the floor under
 		// the impact. Return to the casting hands as the flash dissipates.
 		const contact = source ? ease(burst * 3) : 1;
@@ -125,7 +152,7 @@ export class Director {
 			take,
 			opening,
 			crane,
-			elevation: close ? 0.05 : opening ? -0.42 + 0.18 * dolly : -0.225,
+			elevation: close ? 0.05 : opening ? -0.17 + 0.138 * dolly : -0.225,
 			charging,
 			// During a successful backstep only the defender keeps moving through hitstop.
 			dodge: ease((m.frame - this.dodgeAt + 1) / 4),
@@ -138,12 +165,8 @@ export class Director {
 			weight: reduced ? 0 : Math.max(zoom, opening, victory * 0.8, close),
 			aimX: close
 				? (pair[0].x + pair[1].x) * 0.5
-				: focus.x + dx * (opening ? 0.48 - 0.18 * dolly : 0.29 + finalRound * 0.62),
-			aimY: close
-				? 1.19
-				: focus.y +
-					stature(focus.id) *
-						(opening ? 1.46 + 0.2 * dolly + portrait : 1.31 + elevated * 0.7 + lift),
+				: focus.x + dx * (opening ? lead : 0.29 + finalRound * 0.62),
+			aimY: close ? 1.19 : focus.y + (opening ? portrait : scale * (1.31 + elevated * 0.7 + lift)),
 			yaw: close
 				? thrower.facing * (-0.57 + 0.61 * unit(age / 18))
 				: dx *
@@ -154,9 +177,9 @@ export class Director {
 						: (focus.id === 'rostam' ? 0.97 : 0.58) - 0.4 * unit(charging)),
 			size: close
 				? 2.22
-				: elevated +
-					lift +
-					(opening ? shoulder - (shoulder - 0.89) * dolly : 1.84 - 0.33 * unit(charging)),
+				: opening
+					? Math.max(field, (0.8 + 0.15 * wide) / aspect)
+					: elevated + lift + 1.84 - 0.33 * unit(charging),
 			lightX: castX + (this.hitX - castX) * contact,
 			lightY: castY + (Math.max(this.hitY, 0.4) - castY) * contact
 		};

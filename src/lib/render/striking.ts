@@ -1,0 +1,342 @@
+import type { Vector3 } from 'three';
+import type { FighterId, Pose } from '../game/types';
+import type { Wrist } from './stance';
+import { ease } from './direction';
+import { stature } from './stature';
+
+// Distances in the fighter's local centimetres. A positive arc comes down
+// over the guard. A negative one slips under an elbow and rises to meet it.
+// The free arm and the balance arm are measured from the moving hip.
+type Stroke = {
+	arc: readonly [lift: number, outside: number, follow: number];
+	cover: Wrist;
+	balance: Wrist;
+	kick: readonly [heel: number, instep: number, turn: number];
+	drive: number;
+};
+
+const strokes: Record<FighterId, Stroke> = {
+	// Rostam brings his weight over the lead knee and boxes from the ribs.
+	rostam: {
+		arc: [-11, 10, 6],
+		cover: [37, 67, 33],
+		balance: [-46, 22, 43],
+		kick: [108, 142, 0.09],
+		drive: 0.087
+	},
+	// A high feint, narrow contact, then a serpentine return.
+	zahak: {
+		arc: [17, 4, -16],
+		cover: [54, 29, 32],
+		balance: [-25, 37, 45],
+		kick: [122, 154, -0.09],
+		drive: -0.023
+	},
+	// Keep the same compact line as a short spear thrust.
+	gordafarid: {
+		arc: [3, 1, 0],
+		cover: [28, 72, 22],
+		balance: [-50, 13, 37],
+		kick: [134, 163, 0.2],
+		drive: 0.042
+	},
+	'ibn-sina': {
+		arc: [-6, 2, -5],
+		cover: [17, 34, 37],
+		balance: [-18, 18, 40],
+		kick: [109, 142, -0.13],
+		drive: -0.034
+	},
+	// The shoulders turn behind the weight of the hammer.
+	kaveh: {
+		arc: [25, 12, -10],
+		cover: [6, 33, 46],
+		balance: [-35, 22, 50],
+		kick: [104, 139, 0.06],
+		drive: 0.068
+	},
+	anahita: {
+		arc: [-19, 13, 17],
+		cover: [52, 69, 34],
+		balance: [-87, 14, 43],
+		kick: [125, 158, -0.03],
+		drive: -0.029
+	},
+	'div-e-sepid': {
+		arc: [22, 19, -15],
+		cover: [50, 23, 50],
+		balance: [-39, 9, 60],
+		kick: [99, 134, 0.13],
+		drive: 0.017
+	},
+	sudabeh: {
+		arc: [9, 17, -12],
+		cover: [15, 54, 35],
+		balance: [-31, 11, 48],
+		kick: [128, 160, -0.18],
+		drive: -0.052
+	},
+	// Keep the cup level on the rear side. The free arm does the striking.
+	jamshid: {
+		arc: [10, 3, 6],
+		cover: [13, 36, 43],
+		balance: [-8, 32, 48],
+		kick: [113, 147, -0.1],
+		drive: -0.047
+	},
+	akvan: {
+		arc: [-21, 23, 13],
+		cover: [44, 41, 41],
+		balance: [-82, 3, 47],
+		kick: [114, 145, 0.23],
+		drive: 0.04
+	},
+	// A lifted downbeat and a shorter answering stroke.
+	barbad: {
+		arc: [13, 10, 11],
+		cover: [24, 31, 28],
+		balance: [-44, 18, 39],
+		kick: [120, 150, -0.03],
+		drive: 0.004
+	},
+	'fatemeh-khanum': {
+		arc: [-10, 18, 8],
+		cover: [21, 33, 49],
+		balance: [1, 30, 57],
+		kick: [113, 140, 0.09],
+		drive: 0.031
+	},
+	ezhdeha: {
+		arc: [9, 22, -17],
+		cover: [34, 43, 49],
+		balance: [-49, 32, 52],
+		kick: [110, 137, 0.18],
+		drive: 0.072
+	},
+	rudabeh: {
+		arc: [-16, 6, -7],
+		cover: [26, 61, 28],
+		balance: [-55, 6, 33],
+		kick: [126, 157, 0.15],
+		drive: 0.026
+	},
+	simurgh: {
+		arc: [24, 13, -21],
+		cover: [17, 16, 53],
+		balance: [-91, 6, 50],
+		kick: [128, 164, -0.18],
+		drive: -0.013
+	},
+	manticore: {
+		arc: [-9, 24, -5],
+		cover: [57, 53, 46],
+		balance: [-26, 7, 61],
+		kick: [100, 134, 0.21],
+		drive: 0.124
+	}
+};
+
+type Chain = {
+	target: Vector3;
+	aim(weight: number, x: number, y: number, z?: number): void;
+};
+
+// This is evaluated from the simulation's existing wind-up, contact and
+// release boundaries. Hitstop holds the path exactly and no animation
+// clock can drift relative to a cancel or the hit test.
+export function striking(id: FighterId) {
+	const {
+		arc: [lift, outside, follow],
+		cover,
+		balance,
+		kick,
+		drive
+	} = strokes[id];
+	const cup = id === 'jamshid' || id === 'fatemeh-khanum';
+	const princess = id === 'fatemeh-khanum';
+	const scale = stature(id);
+	const div = id === 'div-e-sepid' || id === 'akvan';
+	const hammer = id === 'kaveh';
+	const body = {
+		lean: 0,
+		twist: 0,
+		roll: 0,
+		shift: 0,
+		dip: 0,
+		knee: 0,
+		elbow: 0,
+		haft: 0,
+		kneeLift: 1
+	};
+	let footStep = 0;
+	let load = 0,
+		release = 0,
+		returnArc = 0,
+		extend = 0,
+		turn = 0,
+		catchBlow = 0;
+	let jab = false,
+		cross = false,
+		upper = false,
+		heel = false,
+		wheel = false;
+	let plantX = 0,
+		plantZ = 0,
+		anchor = 0,
+		plantedAt = -1;
+	function prepare(
+		state: Pose,
+		beat: number,
+		contactEnd: number,
+		strike: number,
+		wind: number,
+		absorb: number
+	) {
+		const { action, progress } = state;
+		jab = action === 'punch';
+		cross = action === 'cross';
+		upper = action === 'uppercut';
+		heel = action === 'kick' && !state.crouching;
+		if (wheel !== (action === 'roundhouse') || progress < plantedAt) plantedAt = -1;
+		wheel = action === 'roundhouse';
+		const fist = jab || cross || upper;
+		const active = fist || heel || wheel || action === 'weapon';
+		const launch = active ? ease(progress / beat) : 0;
+		release = active ? ease((progress - contactEnd) / (1 - contactEnd)) : 0;
+		load = 4 * launch * (1 - launch);
+		returnArc = 4 * release * (1 - release);
+		// A six-tick jab already leaves the guard on its first tick.
+		extend = jab && progress < beat ? launch : active ? strike : 0;
+		turn = active ? ease((progress - beat) / (contactEnd - beat)) : 0;
+		catchBlow = absorb;
+		const slope = fist ? (cross ? -0.6 : 1) : 0;
+		const advancing = fist ? strike * drive : 0;
+		const sway = wheel || heel ? kick[2] * strike : 0;
+		body.knee = wheel || heel ? (wheel ? 31 : 22) * kick[2] * (load + returnArc) : 0;
+		body.shift = 35 * advancing;
+		body.dip = (fist ? 31 * advancing + Math.abs(lift) * 0.17 * wind : 0) + 2 * Math.abs(sway);
+		// Sink into the support leg as the hip reaches over it. Fatemeh
+		// takes a short placement step before lifting the kicking knee.
+		footStep = 0;
+		body.kneeLift = 1;
+		if ((heel || wheel) && !state.airborne) {
+			body.dip += Math.min(10, wheel ? 4 + (1 / scale - 1) * 88 : (1 / scale - 1) * 24) * extend;
+			if (princess) {
+				footStep = ease(progress / (beat * 0.34));
+				body.kneeLift = ease((progress / beat - 0.34) / 0.34);
+			}
+		}
+		body.lean = advancing - 0.4 * sway - 0.038 * returnArc;
+		body.twist =
+			-0.009 * outside * load * slope + 0.007 * follow * returnArc + sway + 0.11 * absorb;
+		// For a straight strike tuck the elbow. For a hook open it out,
+		// letting the shoulder and hips drive the forearm around the guard.
+		body.elbow = upper ? -0.19 : (outside - 10) * 0.015;
+		if (upper) {
+			// Rise from the knees as the fist passes the opponent's chin.
+			body.dip += (7 - 10 * turn) * extend;
+			body.lean -= 0.17 * turn * extend;
+			body.twist += (cup ? -1 : 1) * (0.26 * turn - 0.13) * extend;
+		}
+		// Swing the head of the hammer out ahead of the face as the
+		// wrist comes up from below the belt.
+		body.haft = hammer && upper ? 1.13 * load + 0.37 * extend : 0;
+		// The free shoulder opens on a cup strike, keeping the occupied
+		// wrist and the vessel clear of the open hand's path.
+		if (cup && (jab || upper)) body.twist -= (upper ? 1.12 : 0.98) * strike;
+		body.roll = 0.006 * lift * (load - returnArc) * slope + 0.32 * sway - 0.007 * follow * absorb;
+		return body;
+	}
+	function fistPath(arm: Chain, near: boolean, x: number, y: number, aim: number) {
+		const side = near ? 1 : -1;
+		if (catchBlow) {
+			// Catch on the leading forearm, then deflect towards the outside.
+			arm.target.x += (near ? -4 : 5) * catchBlow;
+			arm.target.y += (near ? 4 : lift * 0.49) * catchBlow;
+			arm.target.z += side * (near ? 3 : outside * 0.67) * catchBlow;
+		}
+		if (!(jab || cross || upper)) return 0;
+		if (near === (cup || cross)) {
+			// The other hand checks the chest, chin or outside shoulder.
+			const hold = Math.max(extend, load * 0.84, returnArc * 0.44);
+			arm.aim(hold, x + cover[0], y + cover[1], side * cover[2]);
+			return 0;
+		}
+		const reach = cross ? (div ? 102 : 108) : div ? 87 : 92;
+		if (upper) {
+			const rise = Math.max(-32, Math.min(20, aim - 150));
+			const height = (hammer ? 120 : 138) + rise + (64 - rise * 0.55) * turn;
+			arm.aim(load, x + 26 + 0.4 * outside, y + 9, side * (29 + 0.48 * outside));
+			arm.aim(extend, 94 - (19 + 0.15 * outside) * turn, height, side * (12 + 0.25 * outside));
+			// Take the returning forearm down around the cheek, rather
+			// than letting it fold straight back over the eyes.
+			arm.target.x += 16 * extend * returnArc;
+			arm.target.y -= 9 * returnArc;
+		} else {
+			// A crossing punch cuts underneath a high opener, or comes
+			// over the top of a rising one. Continue across the target
+			// during the active ticks instead of holding a static fist.
+			const arc = cross ? -0.7 * lift : lift;
+			const depth = 12 + (1 - turn) * outside * 0.33;
+			arm.aim(extend, reach, aim + (cross ? -2 : 0) + arc * (0.38 - 0.71 * turn), side * depth);
+			arm.target.x -= 0.41 * outside * load;
+			arm.target.y += arc * load;
+			arm.target.z += side * outside * load;
+		}
+		arm.target.y += follow * returnArc;
+		arm.target.z += side * (outside + 4) * returnArc;
+		return extend;
+	}
+	function balanceArm(arm: Chain, near: boolean, x: number, y: number) {
+		if (!(heel || wheel)) return;
+		// A bent counterbalancing arm trails the knee. The other hand
+		// protects the chin throughout the extension.
+		if (near) {
+			const [reach, height, depth] = balance;
+			const angle = wheel ? 1 : 0.56;
+			arm.aim(extend, x + reach * angle, y + height + (wheel ? 0 : 11), depth);
+			if (heel) {
+				// Lift the checking hand out of the rising knee's path.
+				arm.target.x -= 6 * load;
+				arm.target.y += 7 * load;
+			}
+			arm.target.z += 0.4 * outside * (load + returnArc);
+		} else {
+			arm.aim(extend, x + 28 + 0.37 * cover[0], y + 61 + 0.14 * cover[1], -16 - 0.38 * cover[2]);
+		}
+	}
+	// Grounded kicks turn on the ball of the supporting foot. Subtract
+	// actual travel (which can stop at a wall), including the extra reach
+	// step taken by shorter fighters. Release the plant as the leg folds.
+	function pivot(state: Pose & { x?: number }, target: Vector3, yaw: number, step: number) {
+		const { x, progress, facing } = state;
+		if (state.airborne || !(heel || wheel) || x === undefined) {
+			plantedAt = -1;
+			return;
+		}
+		if (plantedAt < 0) {
+			// A preview may jump straight to impact and have no plant frame.
+			if (progress > 0.1) return;
+			anchor = x;
+			plantX = target.x;
+			plantZ = target.z;
+		}
+		plantedAt = progress;
+		const travel = ((x - anchor) * facing * 100) / scale + step;
+		const advance = (wheel ? 26 : 11) * footStep;
+		const dx = 12 * (Math.sin(1.62) - Math.sin(yaw));
+		const dz = 12 * (Math.cos(1.62) - Math.cos(yaw));
+		target.x += (plantX + advance + dx - travel - target.x) * (1 - release);
+		target.y += 18 * footStep * (1 - footStep);
+		target.z += (plantZ + dz - target.z) * (1 - release);
+	}
+	return {
+		prepare,
+		fistPath,
+		balanceArm,
+		pivot,
+		heel: kick[0],
+		instep: kick[1],
+		counter: -72 - 0.44 * outside
+	};
+}

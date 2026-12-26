@@ -1,5 +1,5 @@
 import { readFileSync } from 'node:fs';
-import { Box3, SkinnedMesh, Texture, Vector3, type BufferGeometry } from 'three';
+import { Box3, Mesh, SkinnedMesh, Texture, Vector3, type BufferGeometry } from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
 import { expect, test } from 'vitest';
@@ -29,7 +29,7 @@ async function costume(id: 'rostam' | 'zahak') {
 }
 
 test.each(['rostam', 'zahak'] as const)(
-	'%s keeps both fists and planted boots on the live skeleton and frees the weapon hand',
+	'%s keeps the articulated hands and planted boots on the live skeleton',
 	async (id) => {
 		const skin = await costume(id);
 		const name = id === 'rostam' ? 'Rostam' : 'Zahak';
@@ -41,15 +41,10 @@ test.each(['rostam', 'zahak'] as const)(
 		const shot = new Director(false).frame(match, true);
 		const p = new Vector3(),
 			box = new Box3();
-		const { skinIndex, skinWeight, position } = model.geometry.attributes;
-		const fists = ['HandR', 'HandL'].map((name) => {
-			const joint = model.skeleton.getBoneByName(name)!;
-			const index = model.skeleton.bones.indexOf(joint);
-			const ids: number[] = [];
-			for (let i = 0; i < position.count; i++)
-				if (skinIndex.getX(i) === index && skinWeight.getX(i) > 0.95) ids.push(i);
-			return { joint, ids };
-		});
+		const palms = ['rear', 'lead'].map((side, i) => ({
+			joint: model.skeleton.getBoneByName(i ? 'HandL' : 'HandR')!,
+			fingers: actor.root.getObjectByName(side + ' fingers') as Mesh
+		}));
 		try {
 			expect(model.isSkinnedMesh).toBe(true);
 			expect(actor.root.getObjectByName('torso')?.visible).toBe(false);
@@ -62,20 +57,27 @@ test.each(['rostam', 'zahak'] as const)(
 				actor.root.updateMatrixWorld(true);
 				expect(model.morphTargetInfluences?.[0]).toBeCloseTo(0.7);
 				expect(weapon.visible).toBe(action === 'weapon');
-				for (const { joint, ids } of fists) {
-					const toJoint = joint.matrixWorld.clone().invert().multiply(model.matrixWorld);
-					box.makeEmpty();
-					for (const i of ids)
-						box.expandByPoint(model.getVertexPosition(i, p).applyMatrix4(toJoint));
-					if (id === 'zahak' && joint.name === 'HandR' && weapon.visible) {
-						const point = weapon
+				for (const { joint, fingers } of palms) {
+					expect(fingers.visible).toBe(true);
+					expect(
+						joint
 							.getWorldPosition(p)
-							.applyMatrix4(joint.matrixWorld.clone().invert());
-						expect(box.clone().expandByScalar(-3).containsPoint(point)).toBe(true);
+							.distanceTo(new Vector3().setFromMatrixPosition(fingers.matrixWorld))
+					).toBeLessThan(0.012);
+					box.makeEmpty();
+					for (let i = 0; i < fingers.geometry.attributes.position.count; i++)
+						box.expandByPoint(fingers.getVertexPosition(i, p));
+					if (joint.name === 'HandR' && weapon.visible) {
+						const point = fingers.worldToLocal(weapon.getWorldPosition(p));
+						expect(box.clone().expandByScalar(-2).containsPoint(point)).toBe(true);
+						expect(point.distanceTo(new Vector3(0, -7, 3))).toBeLessThan(0.001);
 					}
-					const span = box.getSize(p);
-					expect(Math.min(...span.toArray())).toBeGreaterThan(12);
-					expect(Math.max(...span.toArray())).toBeLessThan(20);
+					if (joint.name === 'HandR' && action === 'punch') {
+						expect(fingers.morphTargetInfluences!.every((v) => v === 0)).toBe(true);
+					}
+					const span = box.getSize(p).multiply(fingers.scale).toArray().map(Math.abs);
+					expect(Math.min(...span)).toBeGreaterThan(5);
+					expect(Math.max(...span)).toBeLessThan(26);
 				}
 				model.computeBoundingBox();
 				const bounds = model.boundingBox!.clone().applyMatrix4(model.matrixWorld);

@@ -1,3 +1,4 @@
+import { performPortrait } from './facial-motion';
 import {
 	type BufferGeometry,
 	type Object3D,
@@ -11,11 +12,12 @@ import {
 	Texture,
 	TextureLoader,
 	Vector3,
-	type Vector4
+	Vector4
 } from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
 import { clone } from 'three/addons/utils/SkeletonUtils.js';
+import { fitWrists, makeHands } from './gesture';
 import { fighterAsset } from './asset';
 
 import type { FighterId } from '../game/types';
@@ -45,12 +47,11 @@ const one = new Vector3(1, 1, 1);
 function portrait(
 	material: MeshStandardMaterial,
 	map: Texture,
-	hands: Texture,
 	expression: Vector4,
 	king: boolean
 ) {
-	map.colorSpace = hands.colorSpace = SRGBColorSpace;
-	map.anisotropy = hands.anisotropy = 4;
+	map.colorSpace = SRGBColorSpace;
+	map.anisotropy = 4;
 	material.customProgramCacheKey = () => (king ? 'king' : 'hero');
 	material.onBeforeCompile = (shader) => {
 		if (king) {
@@ -83,41 +84,17 @@ function portrait(
 				`
 				);
 		}
-		shader.uniforms.fistScale = { value: king ? 1.085 : 1 };
-		shader.uniforms.fistCenter = {
-			value: king ? new Vector3(53, 102.32, 14.255) : new Vector3(56, 101.5, 23.2)
-		};
-		shader.uniforms.fistUp = {
-			value: king ? new Vector3(-0.05, 1, -0.38) : new Vector3(0.12, 1, -0.55)
-		};
-		shader.uniforms.fistBack = { value: king ? new Vector3(0.89, 0, 0.45) : new Vector3(1, 0, 1) };
-		shader.uniforms.features = {
-			value: king ? new Vector3(3.57, 195.6, 188.0) : new Vector3(3.78, 197.38, 189.36)
-		};
-		shader.uniforms.fistDetail = { value: hands };
 		shader.uniforms.portraitMap = { value: map };
-		shader.uniforms.facialAction = { value: expression };
 		shader.vertexShader =
-			'varying vec3 restPoint, restNormal;\n' +
+			'varying vec3 restPoint;\n' +
 			shader.vertexShader.replace(
 				'#include <begin_vertex>',
-				'#include <begin_vertex>\nrestPoint = position; restNormal = normal;'
+				'#include <begin_vertex>\nrestPoint = position;'
 			);
 		shader.fragmentShader =
 			`
-			varying vec3 restPoint, restNormal;
-			uniform sampler2D portraitMap, fistDetail;
-			// Each quadrant was registered against an orthographic view of
-			// the unposed hand. Exclude slate background texels at silhouettes.
-			vec4 fistSample(vec2 xy, vec2 tile){
-				vec2 st = tile + clamp(xy / 44., vec2(-.24), vec2(.24));
-				vec3 pigment = texture2D(fistDetail,st).rgb;
-				float coverage = smoothstep(.012,.07,pigment.r - pigment.b);
-				return vec4(pigment * coverage,coverage);
-			}
-			uniform vec4 facialAction;
-			uniform float fistScale;
-			uniform vec3 fistCenter, fistUp, fistBack, features;
+			varying vec3 restPoint;
+			uniform sampler2D portraitMap;
 		` +
 			shader.fragmentShader.replace(
 				'#include <map_fragment>',
@@ -125,41 +102,37 @@ function portrait(
 			#include <map_fragment>
 			vec3 p = restPoint;
 			float side = abs(p.x);
-			if (side>44. && p.y>89. && p.y<115.){
-				vec3 up = normalize(fistUp);
-				vec3 right = normalize(cross(up,fistBack));
-				mat3 frame = mat3(right,up,cross(right,up));
-				vec3 q = (vec3(side,p.yz) - fistCenter)*frame/fistScale;
-				vec3 n = normalize((restNormal * vec3(sign(p.x),1.,1.))*frame);
-				vec4 w = max(vec4(n.z,-n.z,-n.x,-n.y),vec4(0.));
-				w *= w;
-				vec4 tone = w.x*fistSample(q.xy,vec2(.25,.75))
-					+ w.y*fistSample(vec2(-q.x,q.y),vec2(.75,.75))
-					+ w.z*fistSample(q.zy,vec2(.25,.25))
-					+ w.w*fistSample(q.xz,vec2(.75,.25));
-				float weight = .9*smoothstep(.03,.7,tone.w)*(1.-smoothstep(6.,8.,q.y));
-				diffuseColor.rgb = mix(diffuseColor.rgb,tone.rgb/max(.01,tone.w),weight);
-			}
 			if (side<17. && p.y>174. && p.y<212. && p.z>3.) {
 			float front = smoothstep(3.,12.,p.z);
 			float fade = (1. - smoothstep(9.,16.8, side)) * smoothstep(174.,181.,p.y)
 				* (1. - smoothstep(206.,212.,p.y)) * front;
 			vec2 uvFace = vec2(0.5+p.x/39.11, 0.5+(p.y-190.)/44.);
 			vec3 tint = texture2D(portraitMap,uvFace).rgb;
-			float eye = (1.-smoothstep(1.3,2.5,abs(side-features.x)))*(1.-smoothstep(.26,.84,abs(p.y-features.y)));
-			tint *= 1.+.9*eye;
-			float lip = (1.-smoothstep(1.45,3.6,side)) *
-				(1.-smoothstep(.03,.18+.42*facialAction.x, abs(p.y-features.z+.045*side*side)));
-			tint *= 1.-.91*facialAction.x*lip;
+			float eye = (1.-smoothstep(1.3,2.5,abs(side-orbit.y)))*(1.-smoothstep(.26,.84,abs(p.y-orbit.z)));
+			tint *= 1.+.9*eye*(1.-actionFace.y);
+			tint=performFace(tint,uvFace,p);
 			diffuseColor.rgb = mix(diffuseColor.rgb,tint, fade);
 			}
 			`
 			);
+		performPortrait(
+			shader,
+			king ? 'zahak' : 'rostam',
+			expression,
+			king ? new Vector4(0, 3.57, 195.6, 12) : new Vector4(0, 3.78, 197.38, 14),
+			39.11,
+			44
+		);
 	};
 }
 
 export type Scan = { scene: Group; face?: Texture; hands?: Texture };
 export async function loadScan(id: FighterId) {
+	const pigment = ['gordafarid', 'anahita', 'sudabeh', 'fatemeh-khanum', 'rudabeh'].includes(id)
+		? 'silk'
+		: ['ezhdeha', 'simurgh'].includes(id)
+			? 'scales'
+			: 'warrior';
 	const detailed = id === 'rostam' || id === 'zahak';
 	const loader = new GLTFLoader().setMeshoptDecoder(MeshoptDecoder);
 	const [file, face, hands] = await Promise.all([
@@ -172,7 +145,9 @@ export async function loadScan(id: FighterId) {
 		detailed
 			? new TextureLoader().loadAsync(fighterAsset(`models/${id}-portrait.webp`))
 			: loadLikeness(id),
-		detailed ? new TextureLoader().loadAsync(fighterAsset(`models/${id}-fists.webp`)) : undefined
+		new TextureLoader()
+			.loadAsync(fighterAsset(`models/palm-${pigment}.webp`))
+			.catch(() => undefined)
 	]);
 	return { scene: file.scene, face, hands };
 }
@@ -185,6 +160,8 @@ export function fittedCostume({ scene, face, hands }: Scan, profile: Profile) {
 	const source = scene.getObjectByName(name);
 	if (!(source instanceof SkinnedMesh) || !(source.material instanceof MeshStandardMaterial))
 		throw new Error(`Invalid ${name} skin`);
+	const id = name === 'Rostam' ? 'rostam' : king ? 'zahak' : name;
+	fitWrists(source as SkinnedMesh, id);
 	let users = 0;
 	const geometry = source.geometry as BufferGeometry;
 	const material = source.material;
@@ -205,7 +182,7 @@ export function fittedCostume({ scene, face, hands }: Scan, profile: Profile) {
 		let binding = false;
 		const props = body.children.filter((node) => node.userData.keepWithCostume);
 		const surface = material.clone();
-		if (face && hands) portrait(surface, face, hands, expression, king);
+		if (face && !calibrated) portrait(surface, face, expression, king);
 		else if (face && calibrated) likeness(surface, face, expression, name);
 		mesh.material = surface;
 		mesh.castShadow = mesh.receiveShadow = true;
@@ -258,6 +235,7 @@ export function fittedCostume({ scene, face, hands }: Scan, profile: Profile) {
 				}
 			};
 		}
+		const fingers = makeHands(id, instance, hands);
 		const limbs = ([-1, 1] as const).map((s) => {
 			const side = s === -1 ? 'R' : 'L',
 				prefix = s === -1 ? 'rear ' : 'lead ';
@@ -280,26 +258,9 @@ export function fittedCostume({ scene, face, hands }: Scan, profile: Profile) {
 			);
 			const femur = segment(bone('Thigh' + side), knee, 52);
 			const calf = segment(bone('Shin' + side), foot, 50);
-			// Individual cuffs end at different angles, especially on the divs.
-			const socket = hand.userData.grip as number[] | undefined;
-			const fistAxis = socket ? new Vector3().fromArray(socket) : pivot(hand).sub(pivot(elbow));
-			const gripDepth = fistAxis.length();
-			const grip = new Quaternion()
-				.setFromAxisAngle(yAxis, (s === -1 ? -1.78 : 1.22) - (king ? s * 0.33 : 0))
-				.multiply(
-					new Quaternion().setFromUnitVectors(
-						(calibrated
-							? fistAxis
-							: king
-								? new Vector3(s * 0.5, -10, 3.8)
-								: new Vector3(-s * 1.2, -10, 5.5)
-						).normalize(),
-						down
-					)
-				);
-			// Turn the closed right palm around the grip as the weapon is drawn.
-			const held = new Quaternion().setFromAxisAngle(yAxis, -0.57).multiply(grip);
-			const twist = new Quaternion();
+			const fingersOnSide = fingers.attach(s, forearm, fist);
+			const restingWrist = pivot(hand),
+				restingElbow = pivot(elbow);
 			const apron = bone('Skirt' + side);
 			const vertical = new Vector3(s * 0.155, -1, 0.07).normalize();
 			const from = new Vector3(),
@@ -309,25 +270,18 @@ export function fittedCostume({ scene, face, hands }: Scan, profile: Profile) {
 			return {
 				thigh,
 				shin,
-				apply() {
+				bind() {
+					fingersOnSide.bind(restingWrist, restingElbow);
+				},
+				apply(state: Motion) {
 					upper.apply(arm);
 					lower.apply(forearm);
 					place(elbow, forearm.position, frame.slerpQuaternions(upper.orient, lower.orient, 0.5));
-					const draw = s === -1 && weapon.visible ? weapon.scale.x : 0;
-					twist.slerpQuaternions(grip, held, draw);
-					place(hand, fist.position, frame.copy(fist.quaternion).multiply(twist));
-					// Seat the blade between the thumb and curled fingers throughout
-					// the draw, including while the wrist rolls into its grip.
-					if (socket && s === -1) {
-						const heldItem = draw ? weapon : cup;
-						if (heldItem?.visible)
-							heldItem.position
-								.set(0, -gripDepth, 0)
-								.applyQuaternion(fist.quaternion)
-								.add(fist.position);
-					}
-					if (king && draw)
-						weapon.position.set(0, -9.1, 0.16).applyQuaternion(fist.quaternion).add(fist.position);
+					const prop = s === -1 ? (weapon.visible ? weapon : cup) : undefined;
+					const pressure = prop?.visible ? (prop === weapon ? Math.min(1, weapon.scale.x) : 1) : 0;
+					const anchor = fingersOnSide.pose(state, pressure);
+					if (prop?.visible) prop.position.copy(anchor);
+					place(hand, fist.position, fingersOnSide.orientation);
 					femur.apply(thigh);
 					from.copy(vertical).applyQuaternion(hipTurn);
 					to.subVectors(shin.position, thigh.position).normalize();
@@ -406,7 +360,7 @@ export function fittedCostume({ scene, face, hands }: Scan, profile: Profile) {
 			flapTurn.setFromUnitVectors(down, axis.normalize()).multiply(hipTurn).slerp(hipTurn, 0.41);
 			place(drape, torso.position, pleats.length ? hipTurn : flapTurn);
 			dress();
-			for (const limb of limbs) limb.apply();
+			for (const limb of limbs) limb.apply(state);
 			mask[0] = expression.x;
 			mask[1] = expression.y;
 			extra?.sync(state);
@@ -417,6 +371,7 @@ export function fittedCostume({ scene, face, hands }: Scan, profile: Profile) {
 			weapon.visible = false;
 			for (const part of props) part.visible = false;
 			for (const [bone, mat] of restPose) bone.matrix.copy(mat);
+			for (const limb of limbs) limb.bind();
 			mask.fill(0);
 			extra?.rest();
 			instance.matrixWorldNeedsUpdate = true;
@@ -433,6 +388,7 @@ export function fittedCostume({ scene, face, hands }: Scan, profile: Profile) {
 			dispose() {
 				if (disposed) return;
 				disposed = true;
+				fingers.dispose();
 				extra?.dispose();
 				instance.removeFromParent();
 				for (const part of previous) part.visible = true;

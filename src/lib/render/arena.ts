@@ -1,3 +1,4 @@
+import type { Articulation } from '../articulation';
 import { VICTORY_FRAMES, type Battle } from '../game/combat';
 import { victoryLens } from './victory';
 import type { Arena } from '../game/arenas';
@@ -192,13 +193,13 @@ export function createArena(
 		phase = 0,
 		bgX = NaN,
 		bgY = NaN;
-	function draw(m: Battle, dt: number, speech?: { id: FighterId; open: number }, pause = false) {
+	function draw(m: Battle, dt: number, speech?: Articulation & { id: FighterId }, pause = false) {
 		paused = pause;
 		current = m;
 		adapt(dt);
 		const ms = MathUtils.clamp(dt, 0, 80);
 		const [a, b] = m.fighters;
-		const shot = director.frame(m, reduceMotion.matches);
+		const shot = director.frame(m, reduceMotion.matches, camera.aspect);
 		for (let i = 0; i < 2; i++) {
 			const f = m.fighters[i],
 				actor = actors[i];
@@ -219,7 +220,7 @@ export function createArena(
 				shot.charging,
 				shot.dodge
 			);
-			actor.model.animateFace(m, shot, i, speech?.id === f.id ? speech.open : undefined);
+			actor.model.animateFace(m, shot, i, speech?.id === f.id ? speech : undefined);
 			actor.contact.position.x = f.x;
 			actor.contact.scale.set(1.99 + f.y * 0.35, 0.85 + f.y * 0.35, 1);
 			actor.contact.material.opacity = 0.97 / (1 + f.y * 2);
@@ -250,7 +251,11 @@ export function createArena(
 		shake *= Math.exp(-ms * 0.021);
 		const push = reduceMotion.matches ? 0 : Math.min(0.062, shot.impact * 0.048);
 		let distance =
-			MathUtils.lerp(view, Math.max(shot.size, 1.4 / camera.aspect), shot.weight) *
+			MathUtils.lerp(
+				view,
+				shot.opening ? shot.size : Math.max(shot.size, 1.4 / camera.aspect),
+				shot.weight
+			) *
 			distanceFactor *
 			(1 - push + 0.085 * shot.crane);
 		let yaw = shot.yaw * shot.weight - 0.1 * shot.crane;

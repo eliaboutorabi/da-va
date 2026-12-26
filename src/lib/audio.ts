@@ -1,3 +1,4 @@
+import { sampleVoice, voiceTrack, type VoiceTrack } from './articulation';
 import { barbat } from './barbat';
 import { moves, weapons } from './game/moves';
 import { FIRST_INTRO_FRAMES, FPS, SUPER_FREEZE } from './game/combat';
@@ -14,7 +15,7 @@ import {
 } from './game/voice-review';
 
 export type Line = keyof (typeof dialogue)[FighterId];
-type Recording = { buffer: AudioBuffer; jaw: Float32Array };
+type Recording = { buffer: AudioBuffer; track: VoiceTrack };
 // Keep two matches' worth of cues and four recent auditions. A tour through
 // the full gallery should not retain every uncompressed AudioBuffer.
 const voiceCacheSize = 16;
@@ -30,7 +31,7 @@ type ActiveLine = VoiceSource & {
 	stopped?: boolean;
 	utterance?: SpeechSynthesisUtterance;
 	waiting?: AbortController;
-	mouth?: { start: number; rate: number; jaw: Float32Array };
+	mouth?: { start: number; rate: number; track: VoiceTrack };
 };
 // Resolve presence at build time. No requests for missing recordings on Pages.
 const recorded = new Set(
@@ -44,33 +45,8 @@ export function variants(id: FighterId, kind: Line): Variant[] {
 	return takeNumbers({ id, line: kind }).filter((v) => hasRecording(id, kind, v));
 }
 
-// Vowel energy drives the jaw. Smooth on both sides of each frame, so the
-// mouth anticipates each syllable slightly. Cache this once per decoded line.
-export function jawTrack(buffer: Pick<AudioBuffer, 'duration' | 'sampleRate' | 'getChannelData'>) {
-	const track = new Float32Array(Math.ceil(buffer.duration * FPS));
-	const samples = buffer.getChannelData(0);
-	const stride = buffer.sampleRate / FPS;
-	const lowPass = 1 - Math.exp((-2 * Math.PI * 1400) / buffer.sampleRate);
-	let low = 0;
-	for (let i = 0; i < track.length; i++) {
-		let energy = 0;
-		const limit = Math.min(samples.length, Math.round((i + 1) * stride));
-		for (let j = Math.round(i * stride); j < limit; j++) {
-			low += (samples[j] - low) * lowPass;
-			energy += low * low;
-		}
-		track[i] = Math.min(1, Math.max(0, Math.sqrt(energy / stride) * 5.8 - 0.03));
-	}
-	return track.map(
-		(x, i) =>
-			((track[i - 2] ?? 0) +
-				2 * (track[i - 1] ?? 0) +
-				3 * x +
-				3 * (track[i + 1] ?? 0) +
-				2 * (track[i + 2] ?? 0) +
-				(track[i + 3] ?? 0)) /
-			12
-	);
+export function jawTrack(buffer: Parameters<typeof voiceTrack>[0]) {
+	return voiceTrack(buffer).open;
 }
 
 type Scene = 'menu' | 'fight' | 'pause';
@@ -577,9 +553,9 @@ export class GameAudio {
 
 	get articulation() {
 		const mouth = this.line?.mouth;
-		if (!mouth || !this.context || !this.line) return;
-		const frame = Math.floor((this.context.currentTime - mouth.start) * mouth.rate * FPS);
-		return { id: this.line.id, open: mouth.jaw[frame] ?? 0 };
+		if (!mouth || !this.context || !this.line || this.line.stopped) return;
+		const seconds = (this.context.currentTime - mouth.start) * mouth.rate;
+		return { id: this.line.id, ...sampleVoice(mouth.track, seconds) };
 	}
 
 	resetPractice() {
@@ -603,7 +579,7 @@ export class GameAudio {
 			const response = await fetch('.' + path, { signal: this.abort.signal });
 			if (response.ok) {
 				const buffer = await ctx.decodeAudioData(await response.arrayBuffer());
-				return { buffer, jaw: jawTrack(buffer) };
+				return { buffer, track: voiceTrack(buffer) };
 			}
 		} catch {
 			// A dropped request can fall back to a local Persian voice.
@@ -692,7 +668,7 @@ export class GameAudio {
 				this.speakLocal(current);
 				return;
 			}
-			const { buffer, jaw } = recording;
+			const { buffer, track } = recording;
 			const source = ctx.createBufferSource(),
 				volume = ctx.createGain();
 			current.source = source;
@@ -723,7 +699,7 @@ export class GameAudio {
 				}
 			};
 			const start = ctx.currentTime + lead;
-			current.mouth = { start, rate: source.playbackRate.value, jaw };
+			current.mouth = { start, rate: source.playbackRate.value, track };
 			source.start(start);
 		});
 	}

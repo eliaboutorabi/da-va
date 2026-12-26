@@ -25,7 +25,7 @@ Inspect the candidate before replacing the game asset. The source faces +X. The 
 
 - The skin has 22 joints. Bone weights are diffused over welded mesh edges, normalized and reduced to four influences per vertex. Separate elbow and knee joints interpolate the two neighbouring rotations. Two coat joints follow thigh swing and the embroidered centre follows its own pivot.
 - [The renderer shared with Zahak](../../src/lib/render/fitted.ts) uses the existing two-bone solver. Jaw and blink morphs follow the same voice and impact timing as the other fighters. Combat motion is computed in the game. The GLB does not include prerecorded animation clips.
-- The GLB has color, normal and metallic/roughness maps. The game's material adds the face and fist WebPs in bind space. The portrait corresponds to a front orthographic window 44 cm tall centred at Y = 190 cm. The four hand quadrants show the back, palm, thumb and knuckles in 22 cm windows. These maps were detailed from orthographic renders of the same geometry. Standalone GLB viewers show the base atlas.
-- The hands are fixed fists. The rig changes wrist orientation for the mace. The pelt and coat use skin weights and can still fold or stretch at extreme angles.
+- The GLB has color, normal and metallic/roughness maps. The game's material adds the portrait in bind space. The portrait corresponds to a front orthographic window 44 cm tall centred at Y = 190 cm. The portrait was detailed from an orthographic render of the same geometry. Standalone GLB viewers show the base atlas.
+- The runtime replaces the fist scans with [articulated hands](../hands/README.md) and seats the mace inside the grip. The pelt and coat use skin weights and can still fold or stretch at extreme angles.
 
 Run `npx vitest run --project server src/lib/render/rostam.spec.ts` to exercise the packed skin and `npx playwright test src/routes/rostam/` for the interactive comparison.

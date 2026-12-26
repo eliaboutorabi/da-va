@@ -1,4 +1,5 @@
 import { Vector4, type BufferGeometry } from 'three';
+import type { Articulation } from '../articulation';
 import { FIRST_INTRO_FRAMES, FPS, SUPER_FREEZE } from '../game/combat';
 import { openingLine } from '../game/dialogue';
 import type { FighterId, Match } from '../game/types';
@@ -34,16 +35,24 @@ function articulate(shape: string, time: number, length: number) {
 	return Number(shape[i]) * 0.11 * Math.sin(Math.PI * (phase - i)) ** 0.8;
 }
 
+// Keep the legacy eye and lip landmarks in ZW for the procedural mesh.
+// The fitted portrait shaders read the two extra vectors directly, so
+// neither a second fighter nor another material can inherit a stale pose.
+export class FacePose extends Vector4 {
+	readonly intent = new Vector4(0, 0, 0, 0);
+	readonly speech = new Vector4(0, 0, 0, 0);
+}
+
 export function expression(id: FighterId) {
 	const queen = id === 'anahita' || id === 'sudabeh';
-	const features = new Vector4(
+	const features = new FacePose(
 		0,
 		0,
 		queen ? 4.2 : id === 'kaveh' ? 0.48 : id === 'div-e-sepid' || id === 'akvan' ? 1.65 : 1.05,
 		queen ? -4.4 : id === 'kaveh' ? -8.96 : -8.52
 	);
 	// XY control the brows. ZW displace the iris and reflection together.
-	const tension = new Vector4();
+	const tension = features.intent;
 	const restingBrow =
 		id === 'kaveh'
 			? 0.47
@@ -167,15 +176,16 @@ export function expression(id: FighterId) {
 	const [intro, rival, superMove, victory] = beats[id];
 	const phase = intro.length * 0.41 + id.length * 0.68;
 	let winAt: number | undefined;
-	function animate(match: Match, shot: Shot, side: number, recordedJaw?: number) {
+	function animate(match: Match, shot: Shot, side: number, recorded?: number | Articulation) {
 		const f = match.fighters[side];
 		const t = match.frame / FPS;
 		const shotTime = ((shot.intro - side * 0.41) * FIRST_INTRO_FRAMES) / FPS;
 		let mouth = 0;
 		if (f.action === 'victory') winAt ??= f.time;
 		else winAt = undefined;
-		if (recordedJaw !== undefined) {
-			mouth = recordedJaw;
+		const voice = typeof recorded === 'object' ? recorded : undefined;
+		if (recorded !== undefined) {
+			mouth = typeof recorded === 'number' ? recorded : recorded.open;
 		} else if (shot.intro < 1 && shotTime >= 0 && shotTime < 2.12) {
 			const challenge = openingLine(id, match.fighters[1 - side].id) === 'rival';
 			const shape = challenge ? rival : intro;
@@ -186,13 +196,23 @@ export function expression(id: FighterId) {
 			mouth = articulate(victory, f.time - winAt, 1.56);
 		} else if (
 			f.action === 'hit' ||
+			f.action === 'throw' ||
 			f.action === 'punch' ||
+			f.action === 'cross' ||
+			f.action === 'weapon' ||
 			f.action === 'kick' ||
-			f.action === 'down'
+			f.action === 'roundhouse' ||
+			f.action === 'uppercut' ||
+			f.action === 'down' ||
+			f.action === 'thrown'
 		) {
-			mouth = 0.48 * Math.sin(Math.PI * f.progress);
+			mouth = (f.action === 'hit' ? 0.64 : 0.39) * Math.sin(Math.PI * f.progress);
 		}
+		// Release the lids a little more slowly than they close. Handled
+		// separately from a hit or a knockout, which hold the eyes shut.
 		const blink = (t + phase) % (3.12 + phase * 0.285);
+		const lid =
+			blink < 0.07 ? 1 - (1 - blink / 0.07) ** 2 : Math.max(0, 1 - (blink - 0.07) / 0.119) ** 1.5;
 		const effort = f.action === 'hit' ? 0.7 : f.action === 'super' ? 0.48 : 0;
 		const challenging = shot.intro < 1 && shotTime > 0 && shotTime < 2.12;
 		const lift = challenging ? Math.sin((Math.PI * shotTime) / 2.12) ** 2 : 0;
@@ -203,25 +223,30 @@ export function expression(id: FighterId) {
 			(f.crouching ? 0.47 : 0) -
 			(opponent.crouching ? 0.47 : 0) +
 			1.64 * (stature(opponent.id) - stature(id));
-		const glance = 0.055 * Math.tanh(4 * Math.sin(3.35 * t + phase));
+		const glance = 0.065 * Math.tanh(6 * Math.sin(2.85 * t + phase));
+		const target = f.action === 'victory' ? 0 : 1;
 		tension.set(
 			restingBrow + effort + 0.31 * mouth,
 			lift * (id === 'sudabeh' || id === 'zahak' ? 0.57 : 0.22),
-			(f.action === 'victory' ? 0 : 0.28) + glance,
+			target * 0.23 + glance,
 			(f.action === 'victory' ? 0 : 0.34 * Math.tanh(height)) + 0.028 * Math.sin(4 * t + phase)
 		);
 		// A guarded gaze settles during combat and releases in victory.
 		const squint =
 			match.phase === 'fight' ? (f.action === 'block' || f.action === 'super' ? 0.21 : 0.11) : 0;
+		features.speech.set(
+			voice?.round ?? 0,
+			voice?.spread ?? 0,
+			voice?.dental ?? 0,
+			f.action === 'victory' ? 0.72 : id === 'sudabeh' || id === 'zahak' ? 0.46 * lift : 0
+		);
 		features.x = mouth;
 		features.y =
 			f.action === 'ko'
-				? 0.94 * f.progress
+				? Math.min(1, 1.75 * f.progress)
 				: f.action === 'hit'
 					? 0.66
-					: blink < 0.14
-						? squint + (0.9 - squint) * Math.sin((blink * Math.PI) / 0.14)
-						: squint;
+					: squint + (1 - squint) * lid;
 	}
 	let carve: ReturnType<typeof portrait> | undefined;
 	function sculpt(geometry: BufferGeometry) {
