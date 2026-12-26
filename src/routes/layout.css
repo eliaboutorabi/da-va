@@ -814,8 +814,8 @@ h3 {
 		transform: rotate(45deg);
 	}
 	.compass button {
-		width: 34%;
-		height: 34%;
+		width: calc(100% / 3);
+		height: calc(100% / 3);
 		font-size: calc(0.34 * var(--pad));
 		color: #deb879;
 		text-shadow: 0 1px 6px #000;
@@ -825,13 +825,13 @@ h3 {
 		text-shadow: 0 0 9px #ffb913;
 	}
 	.compass :is(.left, .right) {
-		bottom: 33%;
+		bottom: calc(100% / 3);
 	}
 	.compass .right {
 		right: 0;
 	}
 	.compass :is(.up, .down) {
-		left: 33%;
+		left: calc(100% / 3);
 	}
 	.compass .up {
 		top: 0;
@@ -946,15 +946,19 @@ h3 {
 				--edge: max(1.4vw, env(safe-area-inset-left), env(safe-area-inset-right));
 			}
 		}
+		main {
+			--pad: clamp(44px, min(8vw, 12.7dvh), 68px);
+			--wing: max(28vw, calc(var(--edge) + 3.4 * var(--pad)));
+		}
 		.power {
 			bottom: 2%;
-			width: 20%;
+			width: calc(48vw - var(--wing));
 		}
 		.power.side0 {
-			left: 28%;
+			left: var(--wing);
 		}
 		.power.side1 {
-			right: 28%;
+			right: var(--wing);
 		}
 		.arena {
 			height: 100%;
@@ -1779,6 +1783,10 @@ dialog h3 {
 	}
 }
 @media (pointer: coarse) {
+	.arena .timer {
+		line-height: 1;
+		top: 7%;
+	}
 	.follow .alternative {
 		display: none;
 	}
@@ -1795,6 +1803,9 @@ dialog h3 {
 	}
 }
 @media (pointer: coarse) and (orientation: landscape) {
+	.arena .timer {
+		top: 6%;
+	}
 	.arena .practice {
 		top: calc(16% - 17px);
 		gap: 48px;
@@ -3460,8 +3471,48 @@ h1:after,
 	}
 }
 
-@media (pointer: coarse) and (max-aspect-ratio: 4/5) and (max-height: 700px) {
+@media (pointer: coarse) and (max-aspect-ratio: 4/5) {
+	/* Anchor the start button to the screen, independent of the
+	   difficulty selector's height or the number of connected pads. */
+	.gold.fight {
+		top: calc(50% - 6.5dvh);
+	}
+	.thumb {
+		width: min(11.1vw, 8.9dvh);
+	}
 	.roster {
-		top: 69.5%;
+		top: 71%;
+	}
+	main:not(.playing) h1 span {
+		line-height: 1.95;
+	}
+}
+@media (pointer: coarse) and (orientation: landscape) and (max-height: 339px) {
+	.arena .practice {
+		top: calc(20% - 17px);
+	}
+	.arena .pause {
+		top: 20%;
+	}
+	.modes button {
+		min-height: 29px;
+		min-width: 5.1em;
+		font-size: 12px;
+	}
+	.utilities :is(button, a) {
+		min-height: 29px;
+		min-width: 29px;
+	}
+	.fighter {
+		top: 50%;
+	}
+	.fight {
+		min-height: 30px;
+	}
+	.roster {
+		top: 73%;
+	}
+	.thumb {
+		width: min(8.3vw, 10.6dvh);
 	}
 }
