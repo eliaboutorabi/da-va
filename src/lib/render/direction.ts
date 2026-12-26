@@ -1,6 +1,6 @@
 import { stature } from './stature';
-import type { FighterId, Match, GameEvent, Side } from '../game/types';
-import { FIRST_INTRO_FRAMES, SUPER_FREEZE } from '../game/combat';
+import type { FighterId, FighterState, Match, GameEvent, Side } from '../game/types';
+import { FIRST_INTRO_FRAMES, SUPER_FREEZE, tumble } from '../game/combat';
 import { roster } from '../game/roster';
 
 export const unit = (v: number) => Math.min(1, Math.max(0, v));
@@ -23,10 +23,136 @@ const salutes: Partial<Record<FighterId, number>> = {
 	simurgh: 0.275
 };
 
+export const ARENA_FOV = 28;
+export const lensDistance = 0.5 / Math.tan((Math.PI * ARENA_FOV) / 360);
+const mix = (a: number, b: number, weight: number) => a + (b - a) * weight;
+
+// The root stays at the hips when knocked down, leaving the head about
+// a metre outboard. Track the fall and the roll back up on the same arc.
+function spill(f: FighterState) {
+	if (f.action === 'downed') return 1;
+	if (f.action === 'rise') return 1 - ease(f.progress);
+	if (f.action === 'thrown') return ease((f.progress - 0.23) / 0.58);
+	return unit(tumble(f) * 1.36);
+}
+function press(f: FighterState) {
+	if (f.moving) return f.facing * f.moving * (f.action === 'dash' ? 1 : 0.65);
+	if (f.action === 'uppercut' || f.action === 'roundhouse' || f.action === 'weapon')
+		return f.facing * ease(f.progress / 0.29) * (1 - ease((f.progress - 0.41) / 0.48));
+	return 0;
+}
+
+// The combat lens stays on the audience side of the line between the
+// fighters. It follows their advance, arcs toward a confirmed attacker's
+// face and dips under a launch, keeping left and right controls stable.
+class DuelCamera {
+	private frameAt = -Infinity;
+	private aspect = 0;
+	private center = 0;
+	private field = 3.3;
+	private clearance = 0;
+	private lift = 0;
+	private yaw = 0;
+	private elevation = 0.68;
+	private lastHit = -Infinity;
+	private launch = -Infinity;
+	private drive = 0;
+	private direction = 1;
+
+	event(e: GameEvent, m: Match) {
+		if (e.type !== 'hit' && e.type !== 'heavy' && e.type !== 'parry') return;
+		const striker = m.fighters[e.side];
+		const target = m.fighters[1 - e.side];
+		const combo = unit((striker.combo - 1) / 3);
+		if (target.reaction === 'rising') this.launch = m.frame;
+		this.lastHit = m.frame;
+		this.direction = striker.facing;
+		this.drive = e.type === 'parry' ? 0.46 : (e.type === 'heavy' ? 0.72 : 0.51) + 0.28 * combo;
+	}
+
+	frame(m: Match, reduced: boolean, aspect: number, impact: number, touch: boolean) {
+		const [a, b] = m.fighters;
+		const span = Math.abs(a.x - b.x);
+		const middle = (a.x + b.x) / 2;
+		const jump = Math.max(0, a.y, b.y);
+		const elapsed = m.frame - this.frameAt;
+		const reset = elapsed < 0 || elapsed > 24 || Math.abs(this.aspect - aspect) > 0.01;
+		this.frameAt = m.frame;
+		this.aspect = aspect;
+		// Exponential response in simulation ticks. Multiple draws during
+		// one frame never advance a camera move; a catch-up draw does.
+		const track = reset ? 1 : 1 - Math.exp(-elapsed / 5.1);
+		const widen = reset ? 1 : 1 - Math.exp(-elapsed / 2.4);
+		const orbit = reset ? 1 : 1 - Math.exp(-elapsed / 8.2);
+		const close = 1 - ease((span - 1.35) / 3.6);
+		const live =
+			!reduced && (m.phase === 'fight' || (m.phase === 'ko' && m.frame - this.lastHit < 30));
+		const swing = live ? this.drive * (1 - ease((m.frame - this.lastHit - 6) / 43)) : 0;
+		const rising = live ? 1 - ease((m.frame - this.launch - 6) / 31) : 0;
+		const pressure = Math.max(-1, Math.min(1, press(a) + press(b)));
+		const flank = (m.round % 2 ? 0.15 : -0.15) - middle * 0.055 + pressure * 0.24;
+		const turn = mix(flank, this.direction * 0.57, swing);
+		const angle = live ? Math.max(-0.56, Math.min(0.56, (0.4 + 0.6 * close) * turn)) : 0;
+		this.yaw = reduced ? 0 : mix(this.yaw, angle, orbit);
+		this.elevation = reduced
+			? 0.68
+			: mix(this.elevation, 0.68 - 0.64 * swing - 0.36 * rising, track);
+		this.lift = mix(this.lift, jump * 0.51, jump * 0.51 > this.lift ? widen : track);
+		// A nearer fighter projects slightly wider. Track toward that side
+		// as the camera turns, especially in a narrow phone viewport.
+		const narrow = 1 - ease((aspect - 0.81) / 0.62);
+		const fallA = spill(a),
+			fallB = spill(b);
+		const aim =
+			middle +
+			Math.sin(this.yaw) * Math.min(span * 0.105, 0.32) -
+			0.34 * narrow * (a.facing * fallA + b.facing * fallB);
+		this.center = mix(this.center, aim, fallA || fallB ? widen : track);
+		const height = 3.26 + 0.27 * (1 - close) + jump * 0.98 - 0.32 * swing;
+		// Reserve the lower corners for the virtual stick and buttons.
+		// Limit the pullback at long range to keep silhouettes readable.
+		const controls =
+			touch && aspect > 1 ? Math.min(4.45, (span + 1.26) / Math.max(0.86, aspect - 0.84)) : 0;
+		const target = Math.max(height, controls, (span + 1.82 + 0.64 * (fallA + fallB)) / aspect);
+		this.field = mix(this.field, target, target > this.field ? widen : orbit);
+		const x = this.center;
+		const y = 1.12 + this.lift + Math.max(0, this.field - height) * 0.16;
+		const yaw = this.yaw;
+		const elevation = this.elevation;
+		const push = reduced ? 0 : Math.min(0.06, impact * 0.05);
+		let minimum = 0;
+
+		// Protect both ends of the shot during rapid separation and side
+		// switches. Use depth in camera space so a near shoulder cannot be
+		// cropped by the perspective divide at the edge of a narrow frame.
+		const sine = Math.sin(yaw),
+			cosine = Math.cos(yaw);
+		for (const f of m.fighters) {
+			const dx = f.x - x;
+			const depth = dx * sine + 0.39;
+			const fall = f === a ? fallA : fallB;
+			const across = (Math.abs(dx) + 0.74 + 0.62 * fall) * cosine + 0.37 * Math.abs(sine);
+			const up = f.y + 2.09 * stature(f.id) - y;
+			minimum = Math.max(
+				minimum,
+				(2 * across) / (0.95 * aspect) + depth / lensDistance,
+				2.35 * up + depth / lensDistance,
+				2.26 * y + depth / lensDistance
+			);
+		}
+		// The safety margin can release instantly on a juggle or a wakeup.
+		// Ease back in from the actual shot, avoiding a single-frame snap.
+		this.clearance = Math.max(minimum, mix(this.clearance, minimum, orbit));
+		const size = Math.max(this.field * (1 - push), this.clearance);
+		return { x, y, yaw, elevation, size, lift: this.lift };
+	}
+}
+
 // Every cut follows combat time, including during hitstop. No asynchronous
 // timers or camera animations can survive a rematch or outlast an attack.
 export class Director {
 	constructor(private readonly tallScenery = false) {}
+	private readonly duel = new DuelCamera();
 	private superAt = -Infinity;
 	private dodgeAt = -Infinity;
 	private impactAt = -Infinity;
@@ -38,6 +164,7 @@ export class Director {
 	private hitY = 0;
 	private hue = '#ffc083';
 	event(e: GameEvent, m: Match) {
+		this.duel.event(e, m);
 		if (e.type === 'parry' && e.action === 'dash') this.dodgeAt = m.frame;
 		if (e.type === 'heavy' && e.action === 'throw') {
 			this.throwAt = m.frame;
@@ -70,7 +197,7 @@ export class Director {
 				e.type === 'parry' || e.type === 'block' ? '#9edfff' : roster[m.fighters[e.side].id].color;
 		}
 	}
-	frame(m: Match, reduced: boolean, aspect = 16 / 9) {
+	frame(m: Match, reduced: boolean, aspect = 16 / 9, touch = false) {
 		const fighter = m.fighters[this.actor];
 		const frames = m.frame - this.superAt;
 		const intro = entrance(m);
@@ -142,11 +269,12 @@ export class Director {
 		const age = m.frame - this.throwAt;
 		const close =
 			m.phase === 'fight' && !reduced && age < 19
-				? 0.73 * ease((age + 1) / 6) * (1 - ease((age - 6) / 13))
+				? (0.43 + 0.3 * wide) * ease((age + 1) / 6) * (1 - ease((age - 6) / 13))
 				: 0;
 		const pair = m.fighters;
 		const thrower = pair[this.thrower];
 		return {
+			duel: this.duel.frame(m, reduced, aspect, impact, touch),
 			intro,
 			speaker,
 			take,

@@ -11,7 +11,7 @@ import { expression } from './expression';
 import { bakeOcclusion } from './occlusion';
 import { Group, Matrix4, Mesh, Quaternion, Vector3 } from 'three';
 import type { FighterId, Pose } from '../game/types';
-import { FPS, SUPER_FREEZE } from '../game/combat';
+import { FPS, SUPER_FREEZE, juggleHeight, tumble } from '../game/combat';
 import { basics, moves, weapons, speeds, riposte as counterStrike } from '../game/moves';
 import { fighterMaterial } from './material';
 import * as details from './regalia';
@@ -617,9 +617,7 @@ export function createFighter(id: FighterId, costume?: Costume) {
 		const rise = recovering ? 1 - ease(p / 0.9) : aerialRecovery ? 0.7 * (1 - ease(p / 0.81)) : 0;
 		const planted = recovering ? ease(p / 0.34) : 0;
 		const tuck = recovering || aerialRecovery ? Math.sin(Math.PI * p) : 0;
-		const tumble = action === 'hit' && state.knocked ? ease((p - 0.21) / 0.76) : 0;
-		const fall =
-			action === 'ko' ? ease(p * 1.62) : action === 'downed' ? 1 : Math.max(thrown, rise, tumble);
+		const fall = action === 'downed' ? 1 : Math.max(thrown, rise, tumble(state));
 		// The combat tick latches the reaction so canceling the attack does
 		// not change the victim's motion. The shoulders turn first, followed
 		// by the head and a small overshoot on the way back to guard.
@@ -829,6 +827,15 @@ export function createFighter(id: FighterId, costume?: Costume) {
 			fall
 		);
 		const impactMotion = stroke.prepare(state, beat, lastImpact, strike, wind, absorb);
+		// On the second juggle, step through with a short shovel hook
+		// under the falling hip instead of punching toward a standing chin.
+		const scoop =
+			hook && rival?.knocked
+				? ease((tumble(rival) - 0.2) / 0.44) * (1 - ease((p - beat) / 0.17))
+				: 0;
+		hipX += 5 * scoop * drive;
+		hipY -= 13 * scoop * drive;
+		lean += 0.16 * scoop * drive;
 		hipX += impactMotion.shift;
 		hipY -= impactMotion.dip;
 		twist += impactMotion.twist;
@@ -1236,6 +1243,8 @@ export function createFighter(id: FighterId, costume?: Costume) {
 				hipY,
 				150 + targetRise - dive - 30 * lowTarget
 			);
+			if (rival && scoop && handStrike)
+				arm.aim(scoop * handStrike, 100, (100 * juggleHeight(rival)) / scale);
 			hand.userData.strike = handStrike;
 			if (near) {
 				if (round && princess) arm.aim(counterSwing, hipX + 20, hipY + 48, 60);

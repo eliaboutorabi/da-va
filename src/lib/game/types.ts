@@ -81,6 +81,8 @@ export type Pose = {
 	reaction?: 'body' | 'sweep' | 'cross' | 'rising' | 'high';
 	perfect?: boolean;
 	knocked?: boolean;
+	/** Fraction of a fall already completed before an airborne follow-up. */
+	tumbleStart?: number;
 	recovering?: boolean;
 	heat?: number;
 	chill?: number;

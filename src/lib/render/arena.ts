@@ -19,7 +19,7 @@ import {
 	WebGLRenderer
 } from 'three';
 import type { FighterId, GameEvent, Match } from '../game/types';
-import { Director, unit as clampUnit } from './direction';
+import { ARENA_FOV, Director, lensDistance, unit as clampUnit } from './direction';
 import { terrace } from './terrace';
 import { Effects } from './effects';
 import { createFighter, type Costume } from './fighter';
@@ -75,7 +75,7 @@ export function createArena(
 	renderer.shadowMap.enabled = true;
 	renderer.shadowMap.type = PCFShadowMap;
 	const scene = new Scene();
-	const camera = new PerspectiveCamera(28, 1, 0.1, 120);
+	const camera = new PerspectiveCamera(ARENA_FOV, 1, 0.1, 120);
 	const key = new DirectionalLight(place.sun, 2.1);
 	key.position.set(2.5, 5, 4);
 	key.castShadow = true;
@@ -129,7 +129,6 @@ export function createArena(
 	let width = 1,
 		height = 1,
 		budget = 1900000;
-	let initial = true;
 	function resize() {
 		const w = Math.max(1, canvas.clientWidth),
 			h = Math.max(1, canvas.clientHeight);
@@ -152,7 +151,6 @@ export function createArena(
 			lastHeight = height;
 		resize();
 		if (lastWidth !== width || lastHeight !== height) {
-			initial = true;
 			draw(current, 0, undefined, paused);
 		}
 	});
@@ -184,12 +182,11 @@ export function createArena(
 			resize();
 		}
 	}
-	const distanceFactor = 0.5 / Math.tan(MathUtils.degToRad(camera.fov / 2));
+	const distanceFactor = lensDistance;
 	const reduceMotion = window.matchMedia('(prefers-reduced-motion: reduce)');
-	let center = 0,
-		view = 3.35,
-		lift = 0,
-		shake = 0,
+	const touch = window.matchMedia('(pointer: coarse)');
+	let shake = 0,
+		strikeDirection = 1,
 		phase = 0,
 		bgX = NaN,
 		bgY = NaN;
@@ -199,7 +196,7 @@ export function createArena(
 		adapt(dt);
 		const ms = MathUtils.clamp(dt, 0, 80);
 		const [a, b] = m.fighters;
-		const shot = director.frame(m, reduceMotion.matches, camera.aspect);
+		const shot = director.frame(m, reduceMotion.matches, camera.aspect, touch.matches);
 		for (let i = 0; i < 2; i++) {
 			const f = m.fighters[i],
 				actor = actors[i];
@@ -226,40 +223,29 @@ export function createArena(
 			actor.contact.material.opacity = 0.97 / (1 + f.y * 2);
 		}
 
-		// Keep the ground visible during jumps by splitting the extra headroom
-		// between a gentle upward track and a zoom out.
+		const { duel } = shot;
 		const jump = Math.max(a.y, b.y, 0);
 		const span = Math.abs(b.x - a.x);
-		const framing = Math.max(
-			3.21 + Math.min(span * 0.045, 0.27) + jump * 0.86,
-			(span + 2.2) / camera.aspect
-		);
 		const target = (a.x + b.x) * 0.5;
-		const track = initial ? 1 : 1 - Math.exp(-ms * 0.012);
-		const widen = initial ? 1 : 1 - Math.exp(-ms * 0.022);
-		center = MathUtils.lerp(center, target, track);
-		view = MathUtils.lerp(view, framing, view < framing ? widen : track * 0.55);
-		view = Math.max(view, (span + 1.65 + 2 * Math.abs(center - target)) / camera.aspect);
-		lift = MathUtils.lerp(lift, jump * 0.43, jump * 0.43 > lift ? widen : track);
-		initial = false;
+		if (reduceMotion.matches) shake = 0;
 		phase += ms * 0.105;
-		let x = MathUtils.lerp(center, shot.aimX, shot.weight) + Math.sin(phase) * shake;
+		let x =
+			MathUtils.lerp(duel.x, shot.aimX, shot.weight) + strikeDirection * Math.sin(phase) * shake;
 		let y =
-			MathUtils.lerp(view * 0.352 + lift, shot.aimY, shot.weight) +
+			MathUtils.lerp(duel.y, shot.aimY, shot.weight) +
 			0.09 * shot.crane +
 			Math.cos(phase * 1.36) * shake * 0.52;
 		shake *= Math.exp(-ms * 0.021);
-		const push = reduceMotion.matches ? 0 : Math.min(0.062, shot.impact * 0.048);
 		let distance =
 			MathUtils.lerp(
-				view,
+				duel.size,
 				shot.opening ? shot.size : Math.max(shot.size, 1.4 / camera.aspect),
 				shot.weight
 			) *
 			distanceFactor *
-			(1 - push + 0.085 * shot.crane);
-		let yaw = shot.yaw * shot.weight - 0.1 * shot.crane;
-		let elevation = MathUtils.lerp(0.71, shot.elevation, shot.weight) + 0.47 * shot.crane;
+			(1 + 0.085 * shot.crane);
+		let yaw = MathUtils.lerp(duel.yaw, shot.yaw, shot.weight) - 0.1 * shot.crane;
+		let elevation = MathUtils.lerp(duel.elevation, shot.elevation, shot.weight) + 0.47 * shot.crane;
 		// A lens shift makes room for the menu without changing the simulation
 		// or panning away from either fighter on the next gameplay frame.
 		// Finish the camera move before the menu fades in. The victory
@@ -336,9 +322,15 @@ export function createArena(
 		stage.draw(m);
 		effects.draw(m, shot, reduceMotion.matches, budget < 1000000, actors);
 		renderer.render(scene, camera);
-		const parallaxX = Math.round(-x * 95 - yaw * 1520);
+		// Distant scenery moves with the projected rear of the terrace.
+		// Preserve the reverse angle used in the entrance close-ups.
+		const parallaxX = Math.round(-x * 95 + yaw * MathUtils.lerp(2150, -1520, shot.weight));
 		const parallaxY = Math.round(
-			lift * 220 - shot.weight * 550 - shot.elevation * portrait * 1900 - shot.crane * 160
+			duel.lift * 220 +
+				(0.68 - duel.elevation) * 390 * (1 - shot.weight) -
+				shot.weight * 550 -
+				shot.elevation * portrait * 1900 -
+				shot.crane * 160
 		);
 		if (parallaxX !== bgX || parallaxY !== bgY || shot.weight) {
 			bgX = parallaxX;
@@ -349,7 +341,10 @@ export function createArena(
 				'%,' +
 				bgY / 100 +
 				'%,0) scale(' +
-				(1.1 + 0.41 * shot.weight - portrait * (shot.size - 1) * 0.24 - 0.035 * shot.crane) +
+				Math.max(
+					1.1 + 0.41 * shot.weight - portrait * (shot.size - 1) * 0.24 - 0.035 * shot.crane,
+					1.025 + Math.max(Math.abs(bgX), Math.abs(bgY)) / 5000
+				) +
 				')';
 		}
 		const grade = shot.weight * 0.48 + gain * 0.37 + 0.12 + 0.45 * portrait;
@@ -378,11 +373,11 @@ export function createArena(
 							: 0;
 		if (power) {
 			shake = Math.max(power, shake);
+			strikeDirection = m.fighters[e.side].facing;
 			phase = 1;
 		}
 	}
 	function reset() {
-		initial = true;
 		shake = 0;
 		director = new Director(tallScenery);
 		effects.reset();

@@ -1,4 +1,13 @@
-import type { Action, Controls, EventKind, FighterId, FighterState, Match, Side } from './types';
+import type {
+	Action,
+	Controls,
+	EventKind,
+	FighterId,
+	FighterState,
+	Match,
+	Pose,
+	Side
+} from './types';
 import {
 	basics,
 	hotSwing,
@@ -153,7 +162,25 @@ function emit(m: Battle, type: EventKind, f: Actor, x = f.x, y = f.y + 1, punish
 	m.events.push({ type, action: f.action, side: f.side, x, y, ...(punish && { punish }) });
 }
 
+// Juggles restart hitstun but the body is already partway through a fall.
+// Carry the angle on the simulation tick so the lens and rig agree even
+// when the renderer skips the final frame before contact.
+export function tumble(f: Pose) {
+	if (f.action !== 'ko' && !(f.action === 'hit' && f.knocked)) return 0;
+	const start = f.tumbleStart ?? 0;
+	const phase = f.action === 'ko' ? f.progress * 1.62 : (f.progress - 0.21) / 0.76;
+	const t = Math.max(0, Math.min(1, phase));
+	return start + (1 - start) * t * t * (3 - 2 * t);
+}
+
+// Aim for the tucked legs and hip once a launched opponent rotates
+// beyond shoulder height. This only guides the visuals, never the hit test.
+export function juggleHeight(f: Pose & { y: number }) {
+	return Math.max(0.91, Math.min(1.61, f.y + 1.12 - 0.4 * tumble(f)));
+}
+
 function change(f: Actor, action: Action, duration = 0) {
+	f.tumbleStart = action === 'hit' || action === 'ko' ? tumble(f) : undefined;
 	f.action = action;
 	f.duration = duration;
 	f.age = f.progress = 0;
@@ -739,8 +766,8 @@ function hurt(f: Actor, stun: number, push: number, lift = 0) {
 		if (f.knocked) f.juggles++;
 		f.vy = f.knocked && f.y < 0.6 && f.juggles < 2 ? 0.048 : Math.min(0, f.vy);
 	} else f.vy = lift;
-	f.knocked ||= lift > 0 || f.airborne;
 	change(f, 'hit', stun);
+	f.knocked ||= lift > 0 || f.airborne;
 }
 
 function escape(m: Battle, a: Actor, b: Actor) {
@@ -829,10 +856,19 @@ function resolve(m: Battle, h: Contact, trade = false) {
 	const power = key === 'super';
 	const sign = from.x === to.x ? from.facing : from.x < to.x ? 1 : -1;
 	const ground = height === 'low' || (power && (from.id === 'rostam' || from.id === 'kaveh'));
-	const y = to.y + (ground ? 0.32 : to.crouching ? 0.88 : 1.32);
+	const juggle = to.knocked && (key === 'punch' || key === 'uppercut' || key === 'cross');
+	const y = juggle ? juggleHeight(to) : to.y + (ground ? 0.32 : to.crouching ? 0.88 : 1.32);
 	const guarding = result === 'block' || result === 'parry' || result === 'counter';
 	let x =
-		to.x - sign * (guarding ? (result === 'counter' && to.id === 'ibn-sina' ? 0.8 : 0.5) : 0.24);
+		to.x -
+		sign *
+			(guarding
+				? result === 'counter' && to.id === 'ibn-sina'
+					? 0.8
+					: 0.5
+				: juggle
+					? 0.12
+					: 0.24);
 	if (result === 'evade') {
 		// Commit the entire swing to the miss so a lingering active frame cannot
 		// catch the defender returning. Keep both fighters' animations running.
