@@ -23,6 +23,7 @@ import { ARENA_FOV, Director, lensDistance, unit as clampUnit } from './directio
 import { terrace } from './terrace';
 import { Effects } from './effects';
 import { createFighter, type Costume } from './fighter';
+import { chargeRadiance } from './radiance';
 
 type Costumes = Partial<Record<FighterId, Costume>>;
 
@@ -122,7 +123,7 @@ export function createArena(
 		contact.rotation.x = -Math.PI / 2;
 		contact.renderOrder = 1;
 		scene.add(model.root, contact);
-		return { model, contact, id: f.id };
+		return { model, contact, id: f.id, glow: chargeRadiance(f.id, model.root) };
 	});
 	const effects = new Effects(fx, place.id);
 	scene.add(effects.root);
@@ -202,9 +203,11 @@ export function createArena(
 				actor = actors[i];
 			if (actor.id !== f.id) {
 				scene.remove(actor.model.root);
+				actor.glow.dispose();
 				actor.model.dispose();
 				actor.id = f.id;
 				actor.model = fighter(f.id);
+				actor.glow = chargeRadiance(f.id, actor.model.root);
 				scene.add(actor.model.root);
 			}
 			actor.model.root.visible = actor.contact.visible =
@@ -218,6 +221,11 @@ export function createArena(
 				shot.dodge
 			);
 			actor.model.animateFace(m, shot, i, speech?.id === f.id ? speech : undefined);
+			actor.glow.draw(
+				m.phase === 'fight' && f.meter >= 100 && f.action !== 'super',
+				paused ? 0 : ms,
+				reduceMotion.matches
+			);
 			actor.contact.position.x = f.x;
 			actor.contact.scale.set(1.99 + f.y * 0.35, 0.85 + f.y * 0.35, 1);
 			actor.contact.material.opacity = 0.97 / (1 + f.y * 2);
@@ -381,10 +389,12 @@ export function createArena(
 		shake = 0;
 		director = new Director(tallScenery);
 		effects.reset();
+		for (const actor of actors) actor.glow.reset();
 	}
 	function dispose() {
 		observer.disconnect();
-		for (const { model, contact } of actors) {
+		for (const { model, contact, glow } of actors) {
+			glow.dispose();
 			model.dispose();
 			contact.material.dispose();
 		}
