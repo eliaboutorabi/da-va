@@ -1,0 +1,131 @@
+import { expect, test, type Page } from '@playwright/test';
+import { dialogue } from '../lib/game/dialogue';
+import { finales, technique } from '../lib/game/techniques';
+
+async function ready(page: Page) {
+	await page.goto('/');
+	await page.locator('#svelte-announcer').waitFor({ state: 'attached' });
+}
+
+test('the question mark flashes six candidates, locks the reveal and keeps the opponent', async ({
+	page
+}) => {
+	await page.emulateMedia({ reducedMotion: 'no-preference' });
+	await ready(page);
+	await page.locator('.fighter.side1 .tag').click();
+	const draw = page.getByRole('button', { name: 'انتخاب تصادفی مبارز' });
+	await page.evaluate(() => {
+		const target = document.querySelector('.portrait.side1')!;
+		const log: string[] = [];
+		new MutationObserver(() => {
+			log.push(target.getAttribute('data-id')!);
+			target.setAttribute('data-spin', log.join(','));
+		}).observe(target, { attributes: true, attributeFilter: ['data-id'] });
+	});
+	await draw.click();
+	await expect(page.locator('.fight')).toBeDisabled();
+	await page.keyboard.press('r');
+	await expect(draw).toHaveAttribute('aria-busy', 'false');
+	const faces = (await page.locator('.portrait.side1').getAttribute('data-spin'))!.split(',');
+	expect(new Set(faces).size).toBe(7);
+	expect(faces).not.toContain('rostam');
+	expect(faces).not.toContain('zahak');
+	await expect(page.locator('.fighter.side1')).toHaveAttribute('data-fighter', faces[6]);
+	await expect(page.locator('.fighter.side0')).toHaveAttribute('data-fighter', 'rostam');
+	await expect(page.locator('.fight')).toBeEnabled();
+	await page.emulateMedia({ reducedMotion: 'reduce' });
+	await page.keyboard.press('r');
+	await expect(page.locator('.fighter.side1')).not.toHaveAttribute('data-fighter', faces[6]);
+	await expect(draw).toHaveAttribute('aria-busy', 'false');
+});
+
+test('the guide and timed follow-ups use the selected fighter on the same diagonal', async ({
+	page
+}) => {
+	await page.emulateMedia({ reducedMotion: 'reduce' });
+	const start = new Date('2026-02-01T00:00:00Z');
+	await page.clock.install({ time: start });
+	await ready(page);
+	await page.clock.pauseAt(new Date(start.getTime() + 60_000));
+	await page.getByRole('button', { name: 'راهنما' }).click();
+	await page.getByRole('button', { name: 'فنون' }).click();
+	const route = technique('rostam', 'inLow', 'special')!;
+	await expect(page.locator('.formula').last()).toContainText(route.name);
+	await page.locator('.students button').last().click();
+	await expect(page.locator('.formula').last()).toContainText(
+		technique('zahak', 'inLow', 'special')!.name
+	);
+	await page.getByRole('button', { name: 'بستن' }).click();
+	await page.getByRole('button', { name: 'تمرین', exact: true }).click();
+	await page.locator('.fight').click();
+	await page.locator('.skip').waitFor({ timeout: 16_000 });
+	await page.locator('.skip').click();
+	const run = async (n: number) => {
+		for (let i = 0; i < n; i++) await page.clock.fastForward(50);
+	};
+	await run(6);
+	await page.keyboard.press('Backspace');
+	await run(2);
+	await page.keyboard.down('d');
+	await page.keyboard.down('s');
+	await page.keyboard.press('h');
+	await page.keyboard.up('s');
+	await page.keyboard.up('d');
+	const prompt = page.locator('.side0 .sequence');
+	for (const [i, key] of ['f', 'h'].entries()) {
+		for (
+			let frame = 0;
+			frame < 14 && !(await page.locator(`.side0 .sequence[data-step="${i + 2}"]`).count());
+			frame++
+		)
+			await run(1);
+		await expect(prompt).toHaveAttribute('data-next', i === 0 ? route.next : route.finish);
+		await page.keyboard.press(key);
+		await run(2);
+	}
+	await run(6);
+	await expect(page.locator('.side0 .chain strong')).toHaveText('۳');
+	await expect(page.locator('.side0 .cue')).toHaveText(finales.rostam);
+});
+
+test('a failed opening waits for retry and plays both chosen recordings after recovery', async ({
+	page
+}) => {
+	let requests = 0;
+	await page.emulateMedia({ reducedMotion: 'reduce' });
+	await page.route('**/audio/fa/rostam/intro.mp3', (route) =>
+		++requests <= 2 ? route.fulfill({ status: 503 }) : route.continue()
+	);
+	await ready(page);
+	await page.locator('.fight').click();
+	const retry = page.getByRole('button', { name: /تلاش دوباره/ });
+	await expect(retry).toBeVisible({ timeout: 18000 });
+	await expect(page.locator('.skip')).toHaveCount(0);
+	await retry.click();
+	await expect(page.locator('.subtitle')).toHaveText(dialogue.rostam.intro);
+	await expect(page.locator('.subtitle')).toHaveText(dialogue.zahak.intro);
+	expect(requests).toBe(3);
+});
+
+test('a click and the right stick can each draw for the active player', async ({ page }) => {
+	await page.emulateMedia({ reducedMotion: 'reduce' });
+	await page.addInitScript(() => {
+		const pad = {
+			index: 0,
+			connected: true,
+			axes: [0, 0],
+			buttons: Array.from({ length: 16 }, () => ({ pressed: false }))
+		};
+		Object.defineProperty(navigator, 'getGamepads', { value: () => [pad] });
+	});
+	await ready(page);
+	await page.evaluate(() =>
+		Object.assign(navigator.getGamepads()[0]!.buttons[11], { pressed: true })
+	);
+	await expect(page.locator('.fighter.side0')).not.toHaveAttribute('data-fighter', 'rostam');
+	const selected = await page.locator('.fighter.side0').getAttribute('data-fighter');
+	await page.locator('.fighter.side1 .tag').click();
+	await page.getByRole('button', { name: 'انتخاب تصادفی مبارز' }).click();
+	expect(await page.locator('.fighter.side1').getAttribute('data-fighter')).not.toBe(selected);
+	await expect(page.locator('.fighter.side1')).not.toHaveAttribute('data-fighter', 'zahak');
+});

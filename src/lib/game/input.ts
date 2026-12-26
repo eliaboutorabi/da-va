@@ -45,6 +45,7 @@ export type Command =
 	| 'level'
 	| 'other'
 	| 'reset'
+	| 'random'
 	| 'drill';
 const commands: Command[] = [
 	'left',
@@ -59,6 +60,7 @@ const commands: Command[] = [
 	'level',
 	'other',
 	'reset',
+	'random',
 	'drill'
 ];
 export function decodePad(p: Gamepad) {
@@ -95,7 +97,8 @@ export function decodePad(p: Gamepad) {
 			level: b(3),
 			other: b(5),
 			reset: b(10),
-			drill: b(8)
+			drill: b(8),
+			random: b(11)
 		}
 	};
 }

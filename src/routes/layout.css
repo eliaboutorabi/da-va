@@ -951,7 +951,7 @@ h3 {
 			--wing: max(28vw, calc(var(--edge) + 3.4 * var(--pad)));
 		}
 		.power {
-			bottom: 2%;
+			bottom: max(2%, env(safe-area-inset-bottom));
 			width: calc(48vw - var(--wing));
 		}
 		.power.side0 {
@@ -2550,7 +2550,7 @@ h1:after,
 }
 .roster {
 	display: grid;
-	grid-template-columns: repeat(8, 1fr);
+	grid-template-columns: repeat(9, 1fr);
 	top: 74.6%;
 	gap: 0.68em 0.6em;
 }
@@ -3514,5 +3514,292 @@ h1:after,
 	}
 	.thumb {
 		width: min(8.3vw, 10.6dvh);
+	}
+}
+
+/* A double-height opening in the roster keeps the two ranks intact. */
+.fate {
+	width: min(4.4em, 10.6dvh, 10vw);
+	grid-area: 1/5/3/6;
+	position: relative;
+	align-self: stretch;
+	color: #ffdfa0;
+	isolation: isolate;
+	filter: drop-shadow(0 0 0.42em #de9d4b58);
+}
+.fate:before,
+.fate:after {
+	content: '';
+	position: absolute;
+	inset: 3% 0;
+	z-index: -2;
+	clip-path: polygon(
+		50% 0,
+		86% 16%,
+		86% 32%,
+		100% 42%,
+		100% 58%,
+		86% 68%,
+		86% 84%,
+		50% 100%,
+		14% 84%,
+		14% 68%,
+		0 58%,
+		0 42%,
+		14% 32%,
+		14% 16%
+	);
+	background: linear-gradient(#fff3b7, #805129 30%, #ffefb0 50%, #805129 70%, #ffde88);
+}
+.fate:after {
+	inset: calc(3% + 2px) 2px;
+	z-index: -1;
+	background: radial-gradient(ellipse at center, #5e2f1b, #1f1015 54%, #120c11 64%, #936432);
+}
+.fate span {
+	font: 700 min(3.4em, 8.5vw, 8.3dvh)/1 var(--display);
+	padding-top: 0.12em;
+	text-shadow: 0 0 0.4em #ffbd53ba;
+}
+.fate span:before,
+.fate span:after {
+	content: '';
+	position: absolute;
+	left: 50%;
+	top: 22%;
+	width: 0.105em;
+	aspect-ratio: 1;
+	background: currentColor;
+	transform: translate(-50%, -50%) rotate(45deg);
+}
+.fate span:after {
+	top: 78%;
+}
+.fate:is(:hover, :focus-visible, .spinning) {
+	filter: brightness(1.4) drop-shadow(0 0 0.75em #f2aa61ad);
+}
+.portrait.rolling img {
+	mask-image: radial-gradient(ellipse at 46% 43%, black 28%, transparent 70%);
+	animation: reel 0.14s ease-out;
+}
+.fighter.rolling .name span {
+	animation: none;
+}
+@keyframes reel {
+	from {
+		transform: translateY(-12%);
+		filter: blur(5px) brightness(1.55);
+	}
+	to {
+		transform: translateY(0);
+		filter: none;
+	}
+}
+@media (max-aspect-ratio: 6/5) {
+	.roster {
+		column-gap: 0.8vw;
+	}
+	.roster .thumb,
+	.roster .fate {
+		width: min(9.85vw, 8.9dvh);
+	}
+}
+.tech-lessons {
+	border-block: 1px solid #e6bf7f66;
+	padding-block: 0.65em;
+	margin-bottom: 1em;
+	background: radial-gradient(ellipse at center top, #74411638, transparent 76%);
+}
+.tech-lessons .students,
+.angles {
+	display: flex;
+	align-items: center;
+	justify-content: center;
+	gap: 0.35em;
+}
+.tech-lessons .students button {
+	gap: 0.5em;
+	flex: 1;
+	padding: 0.25em 0;
+	color: #d6c092;
+	border-block-end: 2px solid transparent;
+}
+.tech-lessons img {
+	height: 2.4em;
+	width: 2.4em;
+	object-fit: cover;
+	border-radius: 50%;
+	border: 1px solid currentColor;
+}
+.tech-lessons p {
+	font-size: 0.87em;
+	text-align: center;
+	color: var(--paper);
+	margin: 0.6em 0.25em;
+}
+.tech-lessons .angles {
+	margin-block: 0.4em;
+}
+.tech-lessons .angles button {
+	font-size: 0.84em;
+	min-height: 2.4em;
+	padding-inline: 0.5em;
+	border-block-end: 2px solid transparent;
+	color: #bcae98;
+}
+.tech-lessons .students [aria-pressed='true'],
+.tech-lessons .angles [aria-pressed='true'] {
+	background: linear-gradient(transparent, #cf9d4c38);
+	color: #ffdb91;
+	border-color: #f9c772;
+}
+.formula {
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	padding: 0.52em 0.32em;
+	border-bottom: 1px solid #ffd29524;
+	font-size: 0.87em;
+}
+.formula:last-child {
+	border: 0;
+}
+.formula > span,
+.formula > span > span {
+	display: inline-flex;
+	align-items: center;
+	gap: 0.45em;
+	color: #c4965d;
+}
+.formula > span > span {
+	color: var(--paper);
+	gap: 0.2em;
+}
+.formula kbd {
+	display: grid;
+	place-content: center;
+	color: #ffe2a2;
+	width: 1.62em;
+	height: 1.62em;
+	border: 1px solid #ce9e57ad;
+	background: #110f14b0;
+	border-radius: 50%;
+}
+@media (max-width: 510px) {
+	.tech-lessons .angles {
+		gap: 0.18em;
+		justify-content: space-around;
+	}
+	.tech-lessons .angles button {
+		font-size: 0.79em;
+		padding: 0.2em;
+		min-height: 3em;
+	}
+	.formula {
+		flex-wrap: wrap;
+		row-gap: 0.6em;
+		padding: 0.6em 0;
+	}
+	.formula > span {
+		margin-inline-start: auto;
+		gap: 0.26em;
+	}
+}
+.sequence i {
+	font-size: 0.65em;
+	font-style: normal;
+	vertical-align: middle;
+	color: #e9c994;
+	margin-inline-start: 0.25em;
+}
+.sequence i.final {
+	color: #fff4ca;
+	text-shadow: 0 0 7px #ffaa22;
+}
+@media (pointer: coarse) and (max-height: 420px) {
+	.sequence i {
+		display: none;
+	}
+}
+.entry-audio {
+	position: absolute;
+	z-index: 3;
+	inset: auto 0 0;
+	display: flex;
+	justify-content: center;
+	align-items: center;
+	gap: min(6vw, 2em);
+	font-size: clamp(12px, 1.5vw, 18px);
+	padding: 0.55em 0.4em max(0.35em, env(safe-area-inset-bottom));
+	background: linear-gradient(transparent, #05070ce8 32%);
+}
+.entry-audio button {
+	min-height: 40px;
+	color: var(--gold);
+	border-bottom: 1px solid #f8cd7e70;
+}
+.entry-audio button:last-child {
+	color: #d7d2c9;
+	font-size: 0.9em;
+	border: 0;
+}
+.power.charged .bar {
+	overflow: hidden;
+	position: relative;
+	border-color: #fff0bf;
+	box-shadow:
+		0 0 0.45em #fff5dd77,
+		0 0 1em var(--aura);
+}
+.power.charged .bar div {
+	background: linear-gradient(
+		105deg,
+		var(--aura),
+		color-mix(in srgb, var(--aura) 27%, #fff1a6) 28%,
+		#fffbdf 55%,
+		var(--aura)
+	);
+}
+.power.charged .bar:after {
+	content: '';
+	position: absolute;
+	inset: 0;
+	background: linear-gradient(105deg, transparent 28%, #fffffa 49%, transparent 66%);
+	animation: light-sweep 2.35s ease-in-out infinite;
+}
+.power.charged small {
+	color: #fff0c6;
+	text-shadow: 0 0 0.7em var(--aura);
+}
+@keyframes light-sweep {
+	0% {
+		transform: translateX(-90%);
+	}
+	70%,
+	100% {
+		transform: translateX(95%);
+	}
+}
+
+@media (max-width: 510px) {
+	dialog:not(.gallery) {
+		width: 96vw;
+		padding: 2.5em 0.85em 1em;
+		max-width: none;
+	}
+	dialog:not(.gallery) nav button {
+		min-width: 0;
+		padding-inline: 0.25em;
+		flex: 1;
+		font-size: clamp(12px, 3.5vw, 16px);
+	}
+	dialog:not(.gallery) nav {
+		gap: 0.25em;
+	}
+	.tech-lessons .angles button {
+		white-space: nowrap;
+	}
+	.tech-lessons .angles {
+		gap: 0;
 	}
 }

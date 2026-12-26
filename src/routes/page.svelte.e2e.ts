@@ -28,7 +28,8 @@ test('all sixteen fighters can be selected and have a guide for their attacks', 
 	await openSelection(page);
 	await page.getByRole('button', { name: 'دونفره' }).click();
 	const grid = page.locator('.roster');
-	await expect(grid.getByRole('button')).toHaveCount(16);
+	await expect(grid.locator('button[data-id]')).toHaveCount(16);
+	await expect(grid.getByRole('button', { name: 'انتخاب تصادفی مبارز' })).toBeVisible();
 	await expect
 		.poll(() =>
 			grid

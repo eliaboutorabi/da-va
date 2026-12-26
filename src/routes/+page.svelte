@@ -65,6 +65,7 @@
 	} from '../lib/game/voice-review';
 	import {
 		createMatch,
+		stringPrompt,
 		AIR_RECOVERY_COST,
 		step,
 		FIRST_INTRO_FRAMES,
@@ -84,6 +85,9 @@
 	import { FightClock } from '../lib/game/clock';
 	import { directionPad, directions } from '../lib/game/stick';
 	import { Input, bindings, keys, type Command } from '../lib/game/input';
+	import { drawFighters } from '../lib/game/draw';
+	import { finales, technique, type Bearing } from '../lib/game/techniques';
+	import { bearings, buttons, directionNames } from '../lib/game/strings';
 	import { weapons } from '../lib/game/moves';
 	import {
 		ids,
@@ -184,7 +188,11 @@
 		const f = match.fighters[0];
 		if (f.knocked && f.meter >= AIR_RECOVERY_COST) return 'block';
 		if (f.grapple && !f.grapple.command) return 'grab';
-		return comboRoute(match, 0)?.next ?? (f.timing > 0 ? followUp(match, 0).next : null);
+		return (
+			stringPrompt(match, 0)?.next ??
+			comboRoute(match, 0)?.next ??
+			(f.timing > 0 ? followUp(match, 0).next : null)
+		);
 	}
 	const audio = new GameAudio();
 	const cast = ids.filter((id) => lines.some((line) => hasRecording(id, line)));
@@ -402,6 +410,38 @@
 	let picks = $state<[FighterId, FighterId]>(['rostam', 'zahak']);
 	let active = $state<Side>(0);
 	const study = $derived(picks[active]);
+	let rolling = $state<Side | null>(null);
+	let spinTimer: ReturnType<typeof setTimeout>;
+	let sample = $state<FighterId>();
+	const displayed = $derived(sides.map((s) => (s === rolling && sample ? sample : picks[s])));
+	let bearing = $state<Bearing>('inLow');
+	let lessonSide = $state<Side>(0);
+	let openingIssue = $state<'waiting' | 'missing' | 'device' | null>(null);
+	let loadingPass = 0;
+	function shuffle(s: Side) {
+		if (rolling !== null || guide || !menu) return;
+		const run = drawFighters(picks[s], picks[1 - s]);
+		const chosen = run[run.length - 1];
+		// Only download the winning portrait. The reel reuses the sixteen
+		// thumbnails already in the roster, even on a cold mobile connection.
+		new Image().src = portrait(chosen);
+		active = s;
+		let i = matchMedia('(prefers-reduced-motion: reduce)').matches ? run.length - 1 : 0;
+		const spin = () => {
+			if (destroyed || !menu) return;
+			if (i === run.length - 1) {
+				rolling = null;
+				sample = undefined;
+				choose(chosen, s);
+				return;
+			}
+			rolling = s;
+			sample = run[i++];
+			audio.play('select', s === 0 ? -0.55 : 0.55);
+			spinTimer = setTimeout(spin, 60 + i * i * 6);
+		};
+		spin();
+	}
 	let training = $state(false);
 	let drill = $state(0);
 	let local = $state(false),
@@ -480,10 +520,12 @@
 		}
 	}
 	function activate(side: Side) {
+		if (rolling !== null) return;
 		active = side;
 		audio.play('select', side === 0 ? -0.62 : 0.62);
 	}
 	function choose(id: FighterId, side: Side = active) {
+		if (rolling !== null) return;
 		active = side;
 		const other = side === 0 ? 1 : 0;
 		if (picks[other] === id) return;
@@ -491,6 +533,7 @@
 		audio.play(id, side === 0 ? -0.62 : 0.62);
 	}
 	function cycle(s: Side, d: number, vertical = false) {
+		if (rolling !== null) return;
 		const columns = 8;
 		const current = order.indexOf(picks[s]);
 		const row = Math.floor(current / columns);
@@ -503,6 +546,7 @@
 		choose(cell(), s);
 	}
 	function mode(v: boolean, practice = false) {
+		if (rolling !== null) return;
 		training = practice;
 		local = v;
 		active = 0;
@@ -533,6 +577,11 @@
 		audio.play('select');
 	}
 	function resume() {
+		if (screen === 'paused' && introducing) {
+			// The mixer stops speech on pause. Return to the beginning of the
+			// interrupted close-up so the complete line fits the camera cut.
+			game.frame = game.phaseFrame = entrant === 0 ? 0 : Math.ceil(FIRST_INTRO_FRAMES * 0.41);
+		}
 		notice = '';
 		screen = 'game';
 		input.reset();
@@ -557,8 +606,35 @@
 		audio.setScene('menu');
 		input.reset();
 	}
+	function enterArena() {
+		openingIssue = null;
+		loadingPass++;
+		resume();
+		if (document.hidden) pause();
+	}
+	async function checkOpening(opening: Promise<void> | undefined) {
+		const pass = ++loadingPass;
+		openingIssue = 'waiting';
+		if (!muted) await opening;
+		if (pass !== loadingPass || destroyed) return;
+		if (audio.entranceMissing) openingIssue = 'missing';
+		else if (audio.needsGesture) openingIssue = 'device';
+		else enterArena();
+	}
+	function retryOpening() {
+		if (!openingIssue || openingIssue === 'waiting') return;
+		audio.unlock();
+		void checkOpening(audio.prepare(...picks));
+	}
+	function silentStart() {
+		if (!openingIssue) return;
+		if (!muted) sound();
+		enterArena();
+	}
 	async function start() {
+		if (rolling !== null) return;
 		screen = 'loading';
+		openingIssue = null;
 		notice = '';
 		audio.unlock();
 		audio.play('confirm');
@@ -588,26 +664,25 @@
 				arena = mod.createArena(canvas, fx, bg, game, place, costume);
 			} else arena.reset();
 			arena.draw(game, 0);
-			// The mixer bounds the wait for both introductions from the start
-			// of loading, in parallel with the stage and models.
-			if (opening && !muted) await opening;
 			await title;
 			reveal = undefined;
 			if (destroyed) return;
-			resume();
-			if (document.hidden) pause();
+			await checkOpening(opening);
 		} catch (error) {
 			console.error(error);
 			screen = 'error';
 		}
 	}
 	function controls() {
+		if (rolling !== null) return;
+		lessonSide = active;
 		moves = 0;
 		guide = true;
 		audio.play('select');
 		dialog.showModal();
 	}
 	function voices(allTakes = false) {
+		if (rolling !== null) return;
 		changeView(!allTakes && ballots.length > 0);
 		moves = 3;
 		guide = true;
@@ -647,11 +722,20 @@
 				else if (cmd === 'accept') playAll();
 				return;
 			}
-			if (['back', 'guide', 'accept', 'menu'].includes(cmd)) close();
+			if (moves === 2 && (cmd === 'up' || cmd === 'down')) {
+				bearing =
+					bearings[
+						(bearings.indexOf(bearing) + (cmd === 'up' ? -1 : 1) + bearings.length) %
+							bearings.length
+					];
+			} else if (moves === 2 && cmd === 'other') lessonSide = lessonSide === 1 ? 0 : 1;
+			else if (['back', 'guide', 'accept', 'menu'].includes(cmd)) close();
 			else if (['left', 'right'].includes(cmd)) moves = (moves + (cmd === 'left' ? 2 : 1)) % 3;
 			return;
 		}
 		if (menu) {
+			if (rolling !== null) return;
+			if (cmd === 'random') shuffle(local && pads[1] && side !== undefined ? side : active);
 			const vertical = cmd === 'up' || cmd === 'down';
 			if (cmd === 'left' || cmd === 'right' || vertical)
 				cycle(
@@ -671,7 +755,10 @@
 			else if (cmd === 'reset') resetPractice();
 			else if (cmd === 'drill') nextDrill();
 		} else if (screen === 'loading') {
-			if (cmd === 'accept' || cmd === 'menu') reveal?.finish();
+			if (openingIssue) {
+				if (cmd === 'back') silentStart();
+				else if (cmd === 'accept' || cmd === 'menu') retryOpening();
+			} else if (cmd === 'accept' || cmd === 'menu') reveal?.finish();
 		} else {
 			if (cmd === 'back' || cmd === 'menu') {
 				if (screen === 'paused') resume();
@@ -730,6 +817,11 @@
 			return;
 		}
 		if (menu && !guide) {
+			if (e.code === 'KeyR' || e.code === 'Slash') {
+				e.preventDefault();
+				shuffle(active);
+				return;
+			}
 			if (e.code === 'KeyQ' || e.code === 'KeyE') {
 				changeArena(e.code === 'KeyQ' ? -1 : 1);
 				return;
@@ -787,6 +879,17 @@
 			else if (e.type === 'heavy' && e.action === 'weapon') message = weapons[id].name;
 			if ((e.type === 'forward' || e.type === 'special') && cue[e.side] !== 'بی‌نقص!')
 				message = roster[id].moves[e.action === 'down' ? 3 : e.type === 'forward' ? 1 : 0][0];
+			const actor = game.fighters[e.side];
+			if (
+				actor.route &&
+				actor.chainStep &&
+				(e.type === 'punch' || e.type === 'kick' || e.type === 'hit' || e.type === 'heavy')
+			) {
+				message =
+					actor.chainStep === 3 && (e.type === 'heavy' || e.type === 'hit')
+						? finales[id]
+						: actor.route.name;
+			}
 			if (message) {
 				cue[e.side] = message;
 				cueTime[e.side] = game.frame + 40;
@@ -795,7 +898,7 @@
 		for (const s of sides) if (cue[s] && game.frame >= cueTime[s]) cue[s] = '';
 	}
 	function warmEntrances() {
-		if (guide || muted) return;
+		if (guide || muted || rolling !== null) return;
 		const [first, second] = picks;
 		const takes = { ...playback };
 		const timer = setTimeout(() => audio.preloadEntrances(first, second, takes), 260);
@@ -828,6 +931,10 @@
 			});
 			if (next[0] !== pads[0] || next[1] !== pads[1]) pads = next;
 			if (screen !== 'game') return;
+			if (game.phase === 'ready' && audio.needsGesture) {
+				pause('برای فعال کردن صدا، «ادامه» را بزن.');
+				return;
+			}
 			const ticks = clock.advance(now);
 			if (!ticks) return;
 			for (let i = 0; i < ticks; i++) update();
@@ -850,6 +957,7 @@
 		document.addEventListener('fullscreenchange', change);
 		return () => {
 			destroyed = true;
+			clearTimeout(spinTimer);
 			reveal?.cancel();
 			cancelAnimationFrame(raf);
 			arena?.dispose();
@@ -882,9 +990,13 @@
 		<div class="scene" style={backdrop} {@attach warmEntrances}></div>
 		<div class="sky"></div>
 		{#each sides as s (s)}
-			{const id = $derived(picks[s])}
-			<div class="portrait side{s}" data-id={id}>
-				{#key id}<img src={portrait(id)} alt="" fetchpriority="high" />{/key}
+			{const id = $derived(displayed[s])}
+			<div class={['portrait', 'side' + s, { rolling: rolling === s }]} data-id={id}>
+				{#key id}<img
+						src={rolling === s ? './art/thumb/' + id + '.webp' : portrait(id)}
+						alt=""
+						fetchpriority="high"
+					/>{/key}
 			</div>
 		{/each}
 		<div class="shade"></div>
@@ -957,8 +1069,11 @@
 			<button aria-label="میدان بعدی" onclick={() => changeArena(1)}><ChevronRight /></button>
 		</div>
 		{#each sides as s (s)}
-			{const fighter = $derived(roster[picks[s]])}
-			<section class={['fighter', 'side' + s, { active: active === s }]} data-fighter={picks[s]}>
+			{const fighter = $derived(roster[displayed[s]])}
+			<section
+				class={['fighter', 'side' + s, { active: active === s, rolling: rolling === s }]}
+				data-fighter={displayed[s]}
+			>
 				<button class="tag" aria-pressed={active === s} onclick={() => activate(s)}>
 					{s === 0 ? 'بازیکن ۱' : local ? 'بازیکن ۲' : training ? 'حریف تمرینی' : 'رایانه'}
 				</button>
@@ -967,20 +1082,20 @@
 						<ChevronLeft />
 					</button>
 					<button onclick={() => activate(s)}>
-						{#key picks[s]}<span>{fighter.name}</span>{/key}
+						{#key displayed[s]}<span>{fighter.name}</span>{/key}
 					</button>
 					<button aria-label={'مبارز بعدی برای ' + playerTags[s]} onclick={() => cycle(s, 1)}>
 						<ChevronRight />
 					</button>
 				</div>
 				<div class="epithet">
-					{fighter.title}<span class="armament">{weapons[picks[s]].name}</span>
+					{fighter.title}<span class="armament">{weapons[displayed[s]].name}</span>
 				</div>
 			</section>
 		{/each}
 		<div class="roster" aria-label="مبارزان">
 			{#each order as id (id)}
-				{const s = $derived(picks.indexOf(id))}
+				{const s = $derived(displayed.indexOf(id))}
 				<button
 					class={['thumb', 'side' + s, { current: s === active }]}
 					data-id={id}
@@ -988,6 +1103,7 @@
 					aria-label={roster[id].name}
 					title={roster[id].name}
 					onclick={() => {
+						if (rolling !== null) return;
 						if (s === -1) choose(id);
 						else {
 							active = s as Side;
@@ -999,10 +1115,21 @@
 					{#if s >= 0}<b>{playerTags[s]}</b>{/if}
 				</button>
 			{/each}
+			<button
+				class={['fate', { spinning: rolling !== null }]}
+				aria-label="انتخاب تصادفی مبارز"
+				title="انتخاب تصادفی · R / R3"
+				aria-busy={rolling !== null}
+				onclick={() => shuffle(active)}
+			>
+				<span aria-hidden="true">؟</span>
+			</button>
 		</div>
 		<footer>
 			<button class="guide" onclick={controls}><Gamepad2 /> راهنما</button>
-			<button class="gold fight" onclick={() => void start()}><Swords /> نبرد</button>
+			<button disabled={rolling !== null} class="gold fight" onclick={() => void start()}>
+				<Swords /> نبرد
+			</button>
 			{#if training}<div class="training-status">
 					<small>تمرین</small> نیروی نامحدود
 				</div>{:else if !local}
@@ -1085,6 +1212,7 @@
 				{#each sides as s (s)}
 					{const f = $derived({ ...game.fighters[s] })}
 					{const route = $derived(comboRoute(game, s))}
+					{const chain = $derived(stringPrompt(game, s))}
 					<div class="stats side{s}">
 						<div class="statname">
 							<small>{playerTags[s]}</small>{roster[f.id].name}
@@ -1103,7 +1231,10 @@
 						{/if}
 						{#if cue[s]}<div class="cue">{cue[s]}</div>{/if}
 					</div>
-					<div class={['power', 'side' + s, { charged: f.meter === 100 }]}>
+					<div
+						class={['power', 'side' + s, { charged: f.meter === 100 }]}
+						style:--aura={roster[f.id].color}
+					>
 						{#if (local || training || s === 0) && game.phase === 'fight' && f.knocked && f.meter >= AIR_RECOVERY_COST}
 							<div class={['prompt escape', { armed: !!f.recoveryDirection }]}>
 								<kbd>{binding(s, 'block')}</kbd> گریز هوایی
@@ -1111,6 +1242,14 @@
 						{:else if (local || training || s === 0) && f.grapple && !f.grapple.command}
 							<div class="prompt escape">
 								<kbd>{binding(s, 'grab')}</kbd> رهایی
+							</div>
+						{:else if chain && (local || training || s === 0)}
+							<div class="prompt follow sequence" data-next={chain.next} data-step={chain.step}>
+								<b style:--timer={chain.timing * 360 + 'deg'}>{binding(s, chain.next)}</b>
+								{touchNames[chain.next]}
+								<i class={{ final: chain.step === 3 }} aria-hidden="true">
+									{chain.step === 3 ? '◆ ◆ ◇' : '◆ ◇ ◇'}
+								</i>
 							</div>
 						{:else if (f.timing > 0 || route) && (local || training || s === 0)}
 							{const { next, timing } = $derived(followUp(game, s))}
@@ -1228,7 +1367,22 @@
 					<h2>{place.name}</h2>
 					<small>{place.verse}</small>
 				</div>
-				<button class="pass" onclick={() => reveal?.finish()}>رد کردن <ChevronLeft /></button>
+				{#if openingIssue}
+					<div class="entry-audio" role="status">
+						{#if openingIssue === 'waiting'}
+							<span>در حال آماده‌سازی صدا…</span>
+						{:else}
+							<button onclick={retryOpening}>
+								<Volume2 size={17} />{openingIssue === 'missing'
+									? 'صدا بارگیری نشد · تلاش دوباره'
+									: 'فعال کردن صدا'}
+							</button>
+						{/if}
+						<button onclick={silentStart}><VolumeX size={17} />شروع بی‌صدا</button>
+					</div>
+				{:else}
+					<button class="pass" onclick={() => reveal?.finish()}>رد کردن <ChevronLeft /></button>
+				{/if}
 			</div>
 		{:else if screen === 'error'}
 			<div class="overlay">
@@ -1652,6 +1806,38 @@
 			<button class={{ chosen: moves === 2 }} onclick={() => (moves = 2)}><Swords /> فنون</button>
 		</nav>
 		{#if moves === 2}
+			<div class="tech-lessons">
+				<div class="students">
+					{#each sides as s (s)}
+						<button aria-pressed={lessonSide === s} onclick={() => (lessonSide = s)}>
+							<img alt="" src={'./art/thumb/' + picks[s] + '.webp'} />{roster[picks[s]].name}
+						</button>
+					{/each}
+				</div>
+				<p>جهت را تنها با ضربهٔ اول بگیر. با هر برخورد، دکمهٔ بعدی را بزن.</p>
+				{#if pads[0]}<small>بالا و پایین · تغییر جهت · <bdi>RB</bdi> · تغییر مبارز</small>{/if}
+				<div class="angles">
+					{#each bearings as key (key)}
+						<button aria-pressed={bearing === key} onclick={() => (bearing = key)}>
+							{directionNames[key]}
+						</button>
+					{/each}
+				</div>
+				{#each buttons as first (first)}
+					{const id = $derived(picks[lessonSide])}
+					{const entry = $derived(technique(id, bearing, first))}
+					<div class="formula">
+						<strong>{entry?.name ?? roster[id].moves[bearing === 'in' ? 1 : 3][0]}</strong>
+						<span dir="rtl">
+							{#each entry ? [first, entry.next, entry.finish] : [first] as button, i (i)}
+								{#if i}←{/if}<span>
+									<kbd>{binding(lessonSide, button)}</kbd>{touchNames[button]}
+								</span>
+							{/each}
+						</span>
+					</div>
+				{/each}
+			</div>
 			{#each lessons as lesson (lesson[0])}<div class="move">
 					<strong>{lesson[0]}</strong><span>{lesson[1]}</span>
 				</div>{/each}
@@ -1697,6 +1883,9 @@
 				برای اتصال هر دسته یکی از دکمه‌های آن را بزن. تعداد دسته‌های متصل {fa(
 					pads.filter(Boolean).length
 				)} است. برای مکث <bdi>Esc</bdi> یا <bdi>Start</bdi> را بزن.
+			</p>
+			<p>
+				برای انتخاب تصادفی، «؟» را بزن یا از کلید <bdi>R</bdi> یا دکمهٔ <bdi>R3</bdi> دسته استفاده کن.
 			</p>
 			<p>
 				در صفحهٔ انتخاب، با <bdi>W A S D</bdi> مبارز اول، با پیکان‌ها حریف و با <bdi>Q / E</bdi>
