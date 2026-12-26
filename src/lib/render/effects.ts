@@ -1,9 +1,11 @@
 import type { Arena } from '../game/arenas';
-import type { Group } from 'three';
+import { type Group, Vector3 } from 'three';
 import { Spells } from './spells';
 import { rand } from './trails';
 import { roster } from '../game/roster';
-import type { GameEvent, Match } from '../game/types';
+import type { FighterId, GameEvent, Match, Side } from '../game/types';
+import { finishImpact } from './finish-impact';
+import { strikingPoint } from './weapon-wake';
 import { ease, unit, type Shot } from './direction';
 type Paint = CanvasRenderingContext2D;
 const gold = '#ff952b';
@@ -120,6 +122,8 @@ function atmosphere(c: Paint, m: Match, shot: Shot, reduced: boolean, venue: Are
 }
 
 type Burst = {
+	contact?: Side;
+	finisher?: FighterId;
 	start: number;
 	duration: number;
 	x: number;
@@ -133,6 +137,7 @@ type Burst = {
 };
 export class Effects extends Spells {
 	private ctx: Paint;
+	private point = new Vector3();
 	private bursts: Burst[] = [];
 	private current?: Match['fighters'];
 	constructor(
@@ -164,7 +169,10 @@ export class Effects extends Spells {
 		if (!dust && !defense && !heavy && e.type !== 'hit' && e.type !== 'perfect') return;
 		const ko = e.type === 'ko';
 		const center = e.type === 'perfect' || ko;
+		const strike = f.technique && (e.type === 'hit' || e.type === 'heavy');
 		this.bursts.push({
+			contact: strike ? e.side : undefined,
+			finisher: strike && f.chainStep === 3 ? f.id : undefined,
 			start: m.frame,
 			duration: heavy ? 24 : 15,
 			dir: f.facing,
@@ -206,8 +214,20 @@ export class Effects extends Spells {
 				this.bursts.splice(i, 1);
 				continue;
 			}
+			// Input can advance several ticks between draws. Latch the
+			// first rendered contact, then let the sparks leave the limb.
+			if (b.contact !== undefined) {
+				const side = b.contact;
+				const f = m.fighters[side];
+				if (f.technique && strikingPoint(f, actors[side].model.root, this.point)) {
+					b.x += Math.max(-0.19, Math.min(0.19, this.point.x - b.x));
+					b.y = this.point.y;
+				}
+				b.contact = undefined;
+			}
 			this.origin(b.x, b.dir);
 			this.burst(b, age);
+			if (b.finisher && !reduced) finishImpact(this, b.finisher, b.tint, b.y, age);
 		}
 		this.end();
 	}

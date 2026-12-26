@@ -27,6 +27,9 @@ import {
 	type Move
 } from './moves';
 
+import { technique, type Bearing, type Button, type Technique } from './techniques';
+import { bearingOf, followStrike, forms, linkButton, type StrokeData } from './strings';
+
 export const FPS = 60;
 export const FIRST_INTRO_FRAMES = 320;
 export const SUPER_FREEZE = 24;
@@ -58,7 +61,6 @@ interface Actor extends FighterState {
 	jumpTicks: number;
 	age: number;
 	duration: number;
-	move?: Move;
 	strikes: number;
 	evaded: boolean;
 	nextImpact: number;
@@ -78,7 +80,14 @@ interface Actor extends FighterState {
 	perfect: boolean;
 	chargedTrap: boolean;
 	mirrorDirection: number;
-	queue?: { command: Command; low: boolean; timed: boolean; direction: number };
+	queue?: {
+		command: Command;
+		low: boolean;
+		timed: boolean;
+		direction: number;
+		button?: Button;
+		bearing?: Bearing;
+	};
 	buffer: number;
 	pressed: number;
 	guardTime: number;
@@ -187,6 +196,7 @@ function change(f: Actor, action: Action, duration = 0) {
 	f.moving = 0;
 	f.crouching = false;
 	f.move = undefined;
+	f.route = f.technique = f.chainStep = f.bearing = undefined;
 	f.reaction = undefined;
 	f.perfect = f.armored = f.recovering = false;
 	f.beat = undefined;
@@ -270,24 +280,43 @@ function capture(m: Battle, f: Actor, input: Controls) {
 	else if (edges & 1) command = 'jump';
 	else if (dash && !f.duration && !f.airborne) command = 'dash';
 	if (command) {
-		f.queue = { command, low: input.down, timed: f.confirm > 0, direction };
+		// Remember the physical button separately. The same punch may become
+		// a cross, a new opener, or the second hit of a connected string.
+		const button =
+			command === 'throw' || command === 'super'
+				? undefined
+				: edges & 8
+					? 'special'
+					: edges & 256
+						? 'weapon'
+						: edges & 4
+							? 'kick'
+							: edges & 2
+								? 'punch'
+								: undefined;
+		const bearing =
+			button && !f.airborne && !input.up ? bearingOf(direction * f.facing, input.down) : undefined;
+		f.queue = { command, low: input.down, timed: f.confirm > 0, direction, button, bearing };
 		f.buffer = 8;
 	}
 }
 
-function attack(m: Battle, f: Actor, key: Attack, low: boolean, cancel: boolean) {
+type Link = { route: Technique; bearing: Bearing; step: 1 | 2 | 3; stroke: StrokeData };
+function attack(m: Battle, f: Actor, key: Attack, low: boolean, cancel: boolean, link?: Link) {
 	const perfect = cancel && key !== 'super' && isSignature(key);
 	const running = f.action === 'dash' && f.moving > 0 && !low;
 	const returning = f.action === 'dash' && f.moving < 0 && cancel;
 	if ((running || returning) && key === 'punch') key = 'cross';
 	if (running && key === 'kick') key = 'roundhouse';
-	let data = isSignature(key)
-		? moves[f.id][key]
-		: key === 'weapon'
-			? weapons[f.id]
-			: key === 'kick' && low
-				? sweep
-				: basics[key];
+	let data = link
+		? link.stroke.move
+		: isSignature(key)
+			? moves[f.id][key]
+			: key === 'weapon'
+				? weapons[f.id]
+				: key === 'kick' && low
+					? sweep
+					: basics[key];
 	if (perfect && data.counter) data = riposte;
 	if ((running || returning) && key === 'cross') data = runningCross;
 	if (running && key === 'roundhouse') data = runningKick;
@@ -303,9 +332,15 @@ function attack(m: Battle, f: Actor, key: Attack, low: boolean, cancel: boolean)
 	}
 	change(f, key, data.startup + data.active + data.recovery);
 	f.move = data;
+	if (link) {
+		f.route = link.route;
+		f.bearing = link.bearing;
+		f.chainStep = link.step;
+		f.technique = link.stroke.motion;
+	}
 	f.armored = key === 'super' || !!data.armor;
 	f.crouching =
-		(low && key === 'kick') ||
+		(link ? data.height === 'low' : low && key === 'kick') ||
 		(f.id === 'anahita' && key === 'special') ||
 		(f.id === 'barbad' && key === 'forward');
 	f.confirm = 0;
@@ -371,10 +406,50 @@ function takeOff(m: Battle, f: Actor, direction: number) {
 	emit(m, 'jump', f);
 }
 
-function command(m: Battle, f: Actor) {
+// Hitstop does not consume the follow-up window. A late tap must never
+// be advertised as a guaranteed hit after an opponent can guard or rise.
+export function stringPrompt(m: Battle, side: Side) {
+	const f = m.fighters[side],
+		opponent = m.fighters[1 - side];
+	const { route, chainStep } = f;
+	if (
+		!route ||
+		!chainStep ||
+		chainStep === 3 ||
+		!f.confirm ||
+		f.airborne ||
+		opponent.action !== 'hit' ||
+		opponent.juggles >= 2 ||
+		f.combo >= 5
+	)
+		return;
+	const strike = followStrike(f.id, route, chainStep);
+	const window = Math.min(
+		f.duration - f.age + opponent.age - 1,
+		opponent.duration - strike.move.startup - 1
+	);
+	if (opponent.age >= window) return;
+	return {
+		next: linkButton(route, chainStep),
+		timing: (window - opponent.age) / window,
+		stroke: strike,
+		step: chainStep === 1 ? (2 as const) : (3 as const)
+	};
+}
+
+function queuedLink(m: Battle, f: Actor): Link | undefined {
+	const queued = f.queue;
+	if (!queued?.button || !f.route || !f.bearing || (queued.bearing && queued.bearing !== f.bearing))
+		return;
+	const follow = stringPrompt(m, f.side);
+	if (follow?.next === queued.button)
+		return { route: f.route, bearing: f.bearing, step: follow.step, stroke: follow.stroke };
+}
+
+function command(m: Battle, f: Actor, follow?: Link) {
 	const pending = f.queue;
 	if (!pending) return;
-	const { low, timed, direction } = pending;
+	const { low, timed, direction, button, bearing } = pending;
 	let key =
 		pending.command === 'punch' && f.action === 'punch' && f.confirm > 0 && !f.airborne
 			? 'cross'
@@ -395,10 +470,19 @@ function command(m: Battle, f: Actor) {
 		if (!free || f.airborne) return;
 		takeOff(m, f, direction);
 	} else {
+		// Holding the opener's direction and releasing it both work. Deliberate
+		// changes of direction keep the ordinary launch and signature cancels.
+		let link = follow;
+		if (!link && free && f.action !== 'dash' && !f.airborne && bearing && button && !f.confirm) {
+			const route = technique(f.id, bearing, button);
+			if (route) link = { route, bearing, step: 1, stroke: route };
+		}
+		if (link) key = link.stroke.action;
 		const cancel =
-			f.confirm > 0 &&
-			((canChain(f, key) && (timed || !isSignature(key))) ||
-				(f.action === 'dash' && timed && !isSignature(key) && key !== 'throw'));
+			(!!link && link.step > 1) ||
+			(f.confirm > 0 &&
+				((canChain(f, key) && (timed || !isSignature(key))) ||
+					(f.action === 'dash' && timed && !isSignature(key) && key !== 'throw')));
 		// The two throw buttons need not share the exact same display frame.
 		const chord =
 			key === 'throw' &&
@@ -406,11 +490,12 @@ function command(m: Battle, f: Actor) {
 			(f.action === 'punch' ||
 				f.action === 'kick' ||
 				f.action === 'cross' ||
-				f.action === 'roundhouse');
+				f.action === 'roundhouse' ||
+				f.action === 'uppercut');
 		if (!free && !cancel && !chord) return;
 		if (f.airborne && key !== 'punch' && key !== 'kick') return;
 		if (key === 'super' && f.meter < 100) return;
-		attack(m, f, key, low && !f.airborne, cancel);
+		attack(m, f, key, low && !f.airborne, cancel, link);
 	}
 	f.queue = undefined;
 }
@@ -452,7 +537,7 @@ function airRecover(m: Battle, f: Actor, c: Controls) {
 	emit(m, 'parry', f);
 }
 
-function act(m: Battle, f: Actor, c: Controls) {
+function act(m: Battle, f: Actor, c: Controls, follow?: Link) {
 	f.time += 1 / FPS;
 	f.age++;
 	f.guardTime = c.block ? f.guardTime + 1 : 0;
@@ -464,7 +549,7 @@ function act(m: Battle, f: Actor, c: Controls) {
 	if (f.rebound) change(f, 'jump', 4);
 	if (f.duration && f.age >= f.duration) recover(f, c);
 	const direction = +c.right - +c.left;
-	if (f.queue) command(m, f);
+	if (f.queue) command(m, f, follow);
 	else if (c.up && !f.airborne && !f.duration) takeOff(m, f, direction);
 	if (f.buffer > 0 && --f.buffer === 0) f.queue = undefined;
 	if (f.confirm > 0) f.confirm--;
@@ -853,6 +938,7 @@ function silkMirage(a: Actor, b: Actor) {
 function resolve(m: Battle, h: Contact, trade = false) {
 	const { from, to, move, height, key, zone, result, perfect, pulse } = h;
 	const basic = !isSignature(key);
+	const end = basic && from.chainStep === 3 && !zone ? forms[from.id].impact : undefined;
 	const power = key === 'super';
 	const sign = from.x === to.x ? from.facing : from.x < to.x ? 1 : -1;
 	const ground = height === 'low' || (power && (from.id === 'rostam' || from.id === 'kaveh'));
@@ -964,7 +1050,10 @@ function resolve(m: Battle, h: Contact, trade = false) {
 		const crumple = key === 'down' && from.id === 'div-e-sepid' && to.chill && !to.airborne;
 		const vertical = key === 'uppercut' || (key === 'down' && from.id === 'rostam');
 		if (crumple) to.chill = 0;
-		if (key === 'down' && from.id === 'ibn-sina' && !trade) {
+		if (end === 'heat') from.heat = Math.min(2, from.heat + 1);
+		if (end === 'frost') to.chill = 150;
+		if (end === 'mark') from.mark = to.x;
+		if ((end === 'drain' || (key === 'down' && from.id === 'ibn-sina')) && !trade) {
 			const stolen = Math.min(20, to.meter, 100 - from.meter);
 			to.meter -= stolen;
 			meter(from, stolen);
@@ -973,7 +1062,8 @@ function resolve(m: Battle, h: Contact, trade = false) {
 		// same orientation, regardless of which side the resolver visits first.
 		const swap =
 			!trade &&
-			((zone && from.id === 'sudabeh' && to.action === 'dash') ||
+			((end === 'switch' && !to.knocked && !to.airborne) ||
+				(zone && from.id === 'sudabeh' && to.action === 'dash') ||
 				(from.id === 'anahita' && key === 'special' && perfect) ||
 				(from.id === 'akvan' && (power || (key === 'forward' && to.action === 'dash'))) ||
 				(key === 'forward' &&
@@ -1000,6 +1090,9 @@ function resolve(m: Battle, h: Contact, trade = false) {
 		else if (drive) push = 0.29;
 		else if (pull) push = -0.34;
 		else if (power) push = 0.22;
+		else if (end === 'drive') push = 0.24;
+		else if (end === 'tether') push = -0.09;
+		else if (from.chainStep && from.chainStep < 3 && key === 'roundhouse') push = 0.068;
 		else if (key === 'roundhouse') push = 0.16;
 		else if (vertical) push = 0.02;
 		else if (
@@ -1010,7 +1103,7 @@ function resolve(m: Battle, h: Contact, trade = false) {
 		const tail = from.id === 'ezhdeha' && key === 'forward' && Math.abs(from.x - to.x) >= 2.24;
 		const lift = !last ? 0 : tail ? 0.061 : (move.launch ?? (power ? 0.095 : 0));
 		const opening = (h.interrupt && !power) || h.punish;
-		const antiAir = move.antiAir && from.id === 'zahak' && to.airborne && !pulse;
+		const antiAir = key === 'down' && move.antiAir && from.id === 'zahak' && to.airborne && !pulse;
 		damage(from, to, amount + (opening ? 2 : 0) + (antiAir ? 4 : 0), !power);
 		hurt(to, stun + (opening ? 4 : 0), sign * push, lift);
 		if (height === 'low') to.reaction = 'sweep';
@@ -1028,7 +1121,7 @@ function resolve(m: Battle, h: Contact, trade = false) {
 		if (from.id === 'div-e-sepid' && key === 'forward') to.chill = 150;
 		// The defender is invulnerable after two airborne follow-ups.
 		// Don't invite another attack into the protected landing.
-		if (basic && from.action !== 'hit' && to.juggles < 2) from.confirm = CONFIRM;
+		if (basic && !end && from.action !== 'hit' && to.juggles < 2) from.confirm = CONFIRM;
 		if (from.action !== 'hit' && perfect && from.id === 'gordafarid' && key === 'special')
 			from.vx = -sign * 0.06;
 	}
@@ -1036,9 +1129,9 @@ function resolve(m: Battle, h: Contact, trade = false) {
 		meter(from, power ? 0 : basic ? 10 : 13);
 		meter(to, power ? 18 : basic ? 7 : 10);
 	}
-	const heavy = !basic || key === 'uppercut' || key === 'roundhouse' || key === 'weapon';
+	const heavy = !!end || !basic || key === 'uppercut' || key === 'roundhouse' || key === 'weapon';
 	emit(m, heavy ? 'heavy' : 'hit', from, x, y, h.punish);
-	m.freeze = Math.max(m.freeze, !last ? 4 : power ? 16 : heavy || h.punish ? 8 : 5);
+	m.freeze = Math.max(m.freeze, !last ? 4 : power ? 16 : end ? 11 : heavy || h.punish ? 8 : 5);
 	if (from.id === 'simurgh' && key === 'forward' && perfect && !trade) {
 		from.rebound = true;
 		from.vx = -sign * 0.023;
@@ -1111,8 +1204,12 @@ export function step(m: Battle, inputs: [Controls, Controls]): void {
 		m.freeze--;
 		return;
 	}
-	act(m, a, inputs[0]);
-	act(m, b, inputs[1]);
+	// Judge both prompts before either hit reaction has advanced a tick.
+	// Otherwise the fighter on the right loses the last frame of each link.
+	const leftLink = queuedLink(m, a),
+		rightLink = queuedLink(m, b);
+	act(m, a, inputs[0], leftLink);
+	act(m, b, inputs[1], rightLink);
 	silkMirage(a, b);
 	separate(a, b);
 	for (const f of m.fighters) {

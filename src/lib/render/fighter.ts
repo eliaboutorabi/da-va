@@ -2,6 +2,7 @@ import { stances } from './stance';
 import { royalBraid } from './royalBraid';
 import { clinch } from './clinch';
 import { striking } from './striking';
+import { techniqueRig } from './technique';
 import { weapon } from './armory';
 import { salutations } from './victory';
 import { drapeSkirt } from './skirt';
@@ -173,13 +174,17 @@ function grip(weapon: Mesh, palmDepth = 3) {
 	const rotation = new Quaternion();
 	const lastTangent = new Vector3(),
 		lastArm = new Vector3();
-	return (hand: Mesh, angle: number, dt: number, swing = 0) => {
+	return (hand: Mesh, angle: number, dt: number, swing = 0, reach = 0) => {
 		shaft.set(-Math.sin(angle), Math.cos(angle), 0);
+		// Directional cuts travel from outside the shoulder towards the
+		// centre line. Lead with the tip while keeping the grip off the ribs.
+		if (reach) shaft.z = (-swing * hand.position.z) / reach;
+		shaft.normalize();
 		forearm.set(0, -1, 0).applyQuaternion(hand.quaternion);
 		// A diagonal grip lets the haft run across the palm while keeping
 		// the wrist within its original limit.
 		const cosine = shaft.dot(forearm);
-		const limit = 0.48 + 0.19 * swing;
+		const limit = 0.48 + (reach ? 0.34 : 0.19) * swing;
 		const tilt = Math.max(-limit, Math.min(limit, cosine));
 		tangent.copy(shaft).addScaledVector(forearm, -cosine);
 		if (tangent.lengthSq() < 0.001) tangent.set(0, 0, 1);
@@ -192,8 +197,9 @@ function grip(weapon: Mesh, palmDepth = 3) {
 				forearm.dot(z.crossVectors(lastTangent, tangent)),
 				lastTangent.dot(tangent)
 			);
-			if (Math.abs(change) > dt * 30)
-				tangent.copy(lastTangent).applyAxisAngle(forearm, Math.sign(change) * dt * 30);
+			const turn = dt * (reach ? 30 + 14 * swing : 30);
+			if (Math.abs(change) > turn)
+				tangent.copy(lastTangent).applyAxisAngle(forearm, Math.sign(change) * turn);
 		}
 		lastArm.copy(forearm);
 		lastTangent.copy(tangent);
@@ -203,6 +209,7 @@ function grip(weapon: Mesh, palmDepth = 3) {
 			.addScaledVector(forearm, -wristTilt);
 		tangent.multiplyScalar(Math.sqrt(1 - tilt * tilt)).addScaledVector(forearm, tilt);
 		weapon.rotation.set(0, 0, angle);
+		if (reach) shaft.set(-Math.sin(angle), Math.cos(angle), 0);
 		weapon.quaternion.premultiply(rotation.setFromUnitVectors(shaft, tangent));
 		z.crossVectors(forearm, x).normalize();
 		y.crossVectors(z, x);
@@ -226,6 +233,7 @@ export function createFighter(id: FighterId, costume?: Costume) {
 	const stance = stances[id];
 	const ceremony = salutations[id];
 	const stroke = striking(id);
+	const form = techniqueRig(id);
 	let wonAt = -Infinity;
 	const scale = stature(id);
 	const root = new Group();
@@ -419,7 +427,10 @@ export function createFighter(id: FighterId, costume?: Costume) {
 		dodge = 0
 	) {
 		motion = state;
-		const { action, progress: p, time: t, facing, moving, airborne, crouching } = state;
+		const { action, progress: p, time: t, facing, moving, airborne, technique } = state;
+		// A sword cut sinks through its own hip track. Do not also apply
+		// the crouch offset from low-guard collision handling.
+		const crouching = state.crouching && technique !== 'cut';
 		const dt = t - last;
 		const blend = dt > 0 ? 1 - Math.exp(-dt * 36) : dt === 0 ? 0 : 1;
 		last = t;
@@ -455,18 +466,27 @@ export function createFighter(id: FighterId, costume?: Costume) {
 			rear = action === 'cross',
 			hook = action === 'uppercut';
 		const spinning = (downSpecial && warrior) || (forward && dragon);
-		const round = action === 'roundhouse' || spinning,
-			footStrike = action === 'kick';
+		const round =
+				technique === 'crescent' || (action === 'roundhouse' && technique !== 'heel') || spinning,
+			footStrike = technique === 'heel' || (action === 'kick' && !round);
 		const grappling =
 			action === 'throw' || (special && div && !trickster) || (superMove && (trickster || braid));
 		const armed = action === 'weapon';
-		const preparation = armed
-			? weapons[id]
-			: jab || rear || hook || footStrike || action === 'roundhouse' || action === 'throw'
-				? basics[action]
-				: special || forward || downSpecial || superMove
-					? moves[id][action]
-					: undefined;
+		const preparation =
+			technique && state.move
+				? state.move
+				: armed
+					? weapons[id]
+					: jab ||
+						  rear ||
+						  hook ||
+						  action === 'kick' ||
+						  action === 'roundhouse' ||
+						  action === 'throw'
+						? basics[action]
+						: special || forward || downSpecial || superMove
+							? moves[id][action]
+							: undefined;
 		const move = preparation?.counter && state.perfect ? counterStrike : preparation;
 		const duration = move ? move.startup + move.active + move.recovery : 1;
 		const beat = move ? move.startup / duration : 0;
@@ -489,8 +509,11 @@ export function createFighter(id: FighterId, costume?: Costume) {
 		// ticks. The handle reaches the strike plane a little before the tip.
 		const swing = armed ? envelope(p, beat * 0.16, beat, lastImpact + 0.025, 0.88) : 0;
 		const withdraw = armed ? ease(((p - lastImpact) * duration + 1) / 8) : 0;
-		const arcCut = armed ? ease(((p - beat) * duration + 2) / (weapons[id].active + 3)) : 0;
+		const arcCut = armed
+			? ease(((p - beat) * duration + 2) / ((move?.active ?? weapons[id].active) + 3))
+			: 0;
 		const freeHand = holdPose && holdPose.weight > 0.12;
+		const unsheathe = technique && !blade.visible;
 		blade.visible = (smith || draw > 0.02) && !freeHand;
 		if (prop) prop.visible = !blade.visible && !freeHand;
 		if (bard && back) back.visible = !blade.visible;
@@ -511,7 +534,7 @@ export function createFighter(id: FighterId, costume?: Costume) {
 		// than snapping both hands and the kicking leg back to guard.
 		// A juggle refreshes hitstun, and an air recovery returns to a normal
 		// jump with the same action. Both restart the pose curve.
-		const restarted = (action === 'hit' || action === 'jump') && p < previousProgress;
+		const restarted = (action === 'hit' || action === 'jump' || technique) && p < previousProgress;
 		if (action !== previousAction || dt < 0 || restarted) {
 			const entering =
 				p < 0.15 &&
@@ -827,6 +850,13 @@ export function createFighter(id: FighterId, costume?: Costume) {
 			fall
 		);
 		const impactMotion = stroke.prepare(state, beat, lastImpact, strike, wind, absorb);
+		const weight = technique && form.prepare(state, technique, beat, lastImpact, wind, strike);
+		if (weight) {
+			hipX += weight.step;
+			hipY -= weight.sink;
+			twist += weight.turn;
+			lean += weight.lean;
+		}
 		// On the second juggle, step through with a short shovel hook
 		// under the falling hip instead of punching toward a standing chin.
 		const scoop =
@@ -864,7 +894,7 @@ export function createFighter(id: FighterId, costume?: Costume) {
 			rest * (stance.rest[1][1] - stance.rest[0][1]) * 0.00124 +
 			0.014 * rockWeight * Math.cos(cycle * 0.5 - 0.25);
 		torso.rotation.set(
-			-0.14 * (upper + cross) + 0.08 * step + slope + impactMotion.roll,
+			-0.14 * (upper + cross) + 0.08 * step + slope + impactMotion.roll + (weight?.roll ?? 0),
 			twist,
 			-lean,
 			'ZXY'
@@ -1081,6 +1111,7 @@ export function createFighter(id: FighterId, costume?: Costume) {
 				// height. The heel rises past the jaw on follow-through.
 				leg.aim(flip, 113 - 47 * skybreak, 65 + 102 * skybreak, 10);
 				leg.target.z += impactMotion.knee;
+				if (technique) form.foot(leg);
 			} else {
 				leg.aim(
 					legStrike,
@@ -1089,6 +1120,7 @@ export function createFighter(id: FighterId, costume?: Costume) {
 					-12
 				);
 				leg.aim(upper, 42, 9.9, -17);
+				if (technique === 'reap') leg.target.z -= 13 * sweep;
 				leg.aim(toss, 62 - 21 * inside, 9.9, -12);
 				if (spinning) leg.aim(wind, 2, 9.9, -6);
 				leg.aim(raisedKnee, 18, 82, -22);
@@ -1417,7 +1449,8 @@ export function createFighter(id: FighterId, costume?: Costume) {
 					);
 					// Reserve the opponent’s near-side hurt radius. A longer
 					// blade needs less elbow extension to reach the same target.
-					const reach = (weapons[id].reach * 100 - 28) / scale - reachStep - tipRadius;
+					const reach =
+						((move?.reach ?? weapons[id].reach) * 100 - 28) / scale - reachStep - tipRadius;
 					// At point-blank range the paw must still pass in front of
 					// the chest. Zahak's gauntlet can draw back halfway.
 					const pullback = costume && (mane || lion) ? 0 : costume && king ? 6 : 13;
@@ -1441,6 +1474,9 @@ export function createFighter(id: FighterId, costume?: Costume) {
 					arm.aim(cut, thrust ? 47 : 6, hipY + (thrust ? 42 : 37), -39);
 				}
 			}
+			if (technique && ((armed && near) || ((jab || rear || hook) && near !== (cup || rear))))
+				form.wrist(arm, near, handStrike, hipX, hipY, targetRise);
+			if (technique) form.cover(arm, near, hipX, hipY, hero || mane || king || lion);
 			if (fold) arm.aim(fold, near ? 18 : 45, hipY + (near ? 29 : 35), -s * 29);
 			else if (stagger) arm.aim(stagger, near ? -28 : 49, hipY + (near ? 15 : 29), -s * 47);
 			else if (buckle) arm.aim(buckle, near ? 14 : 61, hipY + (near ? 73 : 68), -s * 44);
@@ -1481,7 +1517,7 @@ export function createFighter(id: FighterId, costume?: Costume) {
 			// Route the counterbalancing hand under the shoulder on sweeping kicks.
 			// Passing directly across the shoulder axis makes the elbow reverse
 			// its bend in the middle of a single frame.
-			if (near && ((round && !princess) || sweep || flip)) {
+			if (near && ((round && !princess) || (sweep && technique !== 'reap') || flip)) {
 				const across =
 					ease((55 - Math.abs(wrist.x - arm.start.x)) / 46) * ease(counterSwing / 0.45);
 				wrist.y = mix(wrist.y, Math.min(wrist.y, arm.start.y - (round ? 26 : 38)), across);
@@ -1612,17 +1648,27 @@ export function createFighter(id: FighterId, costume?: Costume) {
 				if (grasp && prop?.visible) grasp(hand, haft, armStep);
 			}
 			if (blade.visible && near) {
-				const drawAngle = mix(club ? 0.78 : thrust ? -0.58 : 0.29, -0.52, withdraw);
-				const height = thrust ? 142 - 18 * arcCut : club ? 153 - 53 * arcCut : 149 - 39 * arcCut;
+				const drawAngle = mix(
+					technique ? form.drawAngle() : club ? 0.78 : thrust ? -0.58 : 0.29,
+					-0.52,
+					withdraw
+				);
+				const height = technique
+					? form.bladeHeight()
+					: thrust
+						? 142 - 18 * arcCut
+						: club
+							? 153 - 53 * arcCut
+							: 149 - 39 * arcCut;
 				// Kaveh's shorter hammer needs a shallower finish on a crouching opponent.
-				const drop = smith ? 27 - 12 * arcCut : 27;
+				const drop = technique === 'cut' ? 0 : smith ? 27 - 12 * arcCut : 27;
 				const aim = (height * targetScale) / scale - drop * lowTarget;
 				const contact =
 					Math.asin(Math.max(-0.63, Math.min(0.63, (aim - hand.position.y) / tipRadius))) -
 					tipAngle;
 				const angle = mix(haft, mix(drawAngle, contact, swing), draw);
 				restingWrist.copy(hand.quaternion);
-				hold(hand, angle, armStep, swing);
+				hold(hand, angle, unsheathe ? Infinity : armStep, swing, technique ? tipRadius : 0);
 				if (!smith) {
 					hand.quaternion.slerp(restingWrist, 1 - draw);
 					blade.scale.setScalar(draw);

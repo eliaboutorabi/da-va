@@ -10,6 +10,7 @@ import {
 	weapons,
 	type Move
 } from './moves';
+import { linkButton } from './strings';
 import { AIR_RECOVERY_COST } from './combat';
 import {
 	neutral,
@@ -35,6 +36,7 @@ const crossRange = punchReach(basics.cross);
 const runningRange = punchReach(runningCross);
 
 function readAttack(f: FighterState) {
+	if (f.move) return f.move;
 	const move = f.action;
 	if (isSignature(move)) return moves[f.id][move];
 	if (move === 'weapon') return weapons[f.id];
@@ -196,7 +198,9 @@ export function createCpu(difficulty: Difficulty, seed = 1951) {
 		if (followUp && now >= followUp) {
 			followUp = 0;
 			const choice = random();
-			if (me.action === 'dash' && distance < runningRange) c.punch = true;
+			if (me.route && me.chainStep && me.chainStep !== 3 && choice < 0.83)
+				c[linkButton(me.route, me.chainStep)] = true;
+			else if (me.action === 'dash' && distance < runningRange) c.punch = true;
 			else if (me.meter === 100 && choice < 0.3) c.super = true;
 			else if (me.action === 'punch' && choice < 0.73) {
 				c.punch = true;

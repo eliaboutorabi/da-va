@@ -409,7 +409,7 @@ export class Spells extends Trails {
 		const { id, action, progress: p, time: t } = f;
 		const tint = roster[id].color;
 		this.zone(f, tint);
-		if (action === 'weapon') return this.wakes[side].draw(this, f, root, tint);
+		if (action === 'weapon' || f.technique) return this.wakes[side].draw(this, f, root, tint);
 		this.wakes[side].clear();
 		if (!isSignature(action)) {
 			const kick = action === 'roundhouse' || action === 'kick';

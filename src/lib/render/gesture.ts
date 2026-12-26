@@ -467,7 +467,8 @@ export function makeHands(id: FighterId, instance: Object3D, map?: Texture) {
 			const impact =
 				Number(wrist.userData.strike ?? 0) > 0.08 ||
 				(p < 0.68 && ((punch && rear !== cup) || (action === 'cross' && !rear)));
-			const palmStrike = impact && action === fit.openStrike;
+			const palmStrike =
+				impact && (state.technique ? state.technique === 'palm' : action === fit.openStrike);
 			const contact = Number(wrist.userData.strike ?? 0);
 			if (palmStrike) {
 				// Uncoil in the windup. The forearm drives through the heel

@@ -207,9 +207,10 @@ export function striking(id: FighterId) {
 		jab = action === 'punch';
 		cross = action === 'cross';
 		upper = action === 'uppercut';
-		heel = action === 'kick' && !state.crouching;
-		if (wheel !== (action === 'roundhouse') || progress < plantedAt) plantedAt = -1;
-		wheel = action === 'roundhouse';
+		heel = state.technique ? state.technique === 'heel' : action === 'kick' && !state.crouching;
+		const round = state.technique ? state.technique === 'crescent' : action === 'roundhouse';
+		if (wheel !== round || progress < plantedAt) plantedAt = -1;
+		wheel = round;
 		const fist = jab || cross || upper;
 		const active = fist || heel || wheel || action === 'weapon';
 		const launch = active ? ease(progress / beat) : 0;

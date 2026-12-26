@@ -1,3 +1,6 @@
+import type { Move } from './moves';
+import type { Bearing, Motion, Technique } from './techniques';
+
 export const ids = [
 	'rostam',
 	'zahak',
@@ -70,6 +73,9 @@ export const neutral = (): Controls => ({
 	super: false
 });
 export type Pose = {
+	move?: Move;
+	technique?: Motion;
+	chainStep?: 1 | 2 | 3;
 	action: Action;
 	progress: number;
 	time: number;
@@ -88,6 +94,8 @@ export type Pose = {
 	chill?: number;
 };
 export interface FighterState extends Pose {
+	route?: Technique;
+	bearing?: Bearing;
 	id: FighterId;
 	x: number;
 	y: number;
