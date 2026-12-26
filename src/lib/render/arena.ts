@@ -34,10 +34,9 @@ export async function loadCostume(roster: readonly FighterId[]): Promise<Costume
 		[...new Set(roster)].map(async (id) => {
 			if (query.get(id) === 'classic') return;
 			try {
-				if (id === 'rostam') costumes[id] = await (await import('./rostam')).loadRostam();
-				if (id === 'zahak') costumes[id] = await (await import('./zahak')).loadZahak();
+				costumes[id] = await (await import('./collection')).loadFitted(id);
 			} catch (error) {
-				console.warn(`Using the original ${id === 'rostam' ? 'Rostam' : 'Zahak'} model`, error);
+				console.warn(`Using the original ${id.charAt(0).toUpperCase() + id.slice(1)} model`, error);
 			}
 		})
 	);

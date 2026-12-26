@@ -1,3 +1,4 @@
+import { royalBraid } from './royalBraid';
 import { clinch } from './clinch';
 import { weapon } from './armory';
 import { salutations } from './victory';
@@ -435,6 +436,23 @@ export function createFighter(id: FighterId, costume?: Costume) {
 		div = id === 'div-e-sepid' || trickster,
 		veilMage = id === 'sudabeh';
 	const queen = water || veilMage;
+	// Match wrist and elbow clearance to the fitted silhouette. In particular, the
+	// White Div wears a deep mane and the two robes have flared sleeves.
+	const mane = costume && id === 'div-e-sepid';
+	const beast = costume && (div || lion || dragon);
+	const brow = mane
+		? 59
+		: beast
+			? 46
+			: div || (costume && bird)
+				? 34
+				: hero || (king && costume)
+					? 37
+					: 29;
+	const chest = mane ? 51 : (div ? 33 : princess ? 36 : 30) * build;
+	const sleeve = costume ? (princess ? 9 : scholar ? 6 : mane ? 8 : hero ? 3 : 0) : 0;
+	const looseSleeve = costume && (princess || scholar);
+	const guardWidth = mane ? 44 : beast || (costume && princess) ? 34 : hero ? 29 : 21;
 	const caster = king || scholar || queen || cup || bard || braid || bird || dragon || lion;
 	// A complete imported skin needs the solved transforms and weapon,
 	// but no procedural body geometry, UV projection or ambient bake.
@@ -525,6 +543,7 @@ export function createFighter(id: FighterId, costume?: Costume) {
 	const club = hero || div || smith;
 	const thrust = warrior || scholar || sovereign;
 	const restingWrist = new Quaternion();
+	const plait = costume && braid ? royalBraid(body, head, torso) : null;
 	const hair = gear.hair ? part(gear.hair, 'hair') : null;
 	const train =
 		back && (smith || queen || sovereign)
@@ -1110,6 +1129,13 @@ export function createFighter(id: FighterId, costume?: Costume) {
 		const free = (1 - fall) * (1 - 0.6 * tuck);
 		train?.(t, dt, drag + 0.33 * dash, free);
 		locks?.(t, dt, drag + 0.21 * lift, free);
+		plait?.sync(
+			state,
+			dt,
+			drag,
+			fall,
+			(special || superMove || forward ? strike : 0) + 0.24 * flight
+		);
 		plumage?.(t, fall, low, dash, flight, strike, wind, action);
 		windCloth?.(t, free * (0.6 + dash + 0.5 * lead + 0.6 * lift + 0.31 * drag));
 		for (const { s, hand, boot, arm, leg, shin, lastBoot } of limbs) {
@@ -1237,7 +1263,8 @@ export function createFighter(id: FighterId, costume?: Costume) {
 			const space = Math.max(0, 16 * build + s * arm.start.z);
 			arm.start.z -= s * space * 0.49;
 			const [reach, height, depth] = near ? stance.near : stance.far;
-			const outward = -s * depth * build;
+			const flare = !near && looseSleeve;
+			const outward = -s * (depth * build + (flare ? (princess ? 15 : 8) : 0));
 			const gather = (near && (smith || cup) ? 0.26 : 0.64) * ready;
 			const pulse = t * stance.tempo - (near ? 0.84 : 0.38);
 			const drift = Math.sin(pulse) * (1.52 + 0.94 * rest);
@@ -1249,7 +1276,7 @@ export function createFighter(id: FighterId, costume?: Costume) {
 
 			// Each entrance starts settled, then raises the fighter's signature
 			// implement or hands before easing into their ready stance.
-			arm.aim(entry, near ? -15 : 39, hipY + (near ? 4 : 12), -s * 32 * build);
+			arm.aim(entry, near ? -15 : 39, hipY + (near ? 4 : 12), -s * (costume ? 47 : 32) * build);
 			if (cup) arm.aim(salute, near ? 4 : 54, hipY + (near ? 47 : 27), -s * 45);
 			if (bard || braid) arm.aim(salute, near ? 14 : 65, hipY + (near ? 33 : 57), -s * 32);
 			if (bird || dragon || lion)
@@ -1267,9 +1294,9 @@ export function createFighter(id: FighterId, costume?: Costume) {
 			arm.aim(evade, near ? -10 : 13, hipY + (near ? 69 : 28), -s * 32);
 			arm.aim(
 				guard,
-				hipX + (near ? 39 : 51) - 8 * absorb,
+				hipX + (near ? 39 : 51) + (beast ? 10 : 0) - 8 * absorb,
 				hipY + (near ? 77 : 69) - 7 * absorb,
-				-s * (hero ? 29 : 21)
+				-s * guardWidth
 			);
 			if (guardMove) {
 				arm.aim(guard, near ? (hero ? 39 : 33) : hero ? 57 : 68, hipY + (near ? 39 : 66));
@@ -1532,8 +1559,9 @@ export function createFighter(id: FighterId, costume?: Costume) {
 			}
 			const centerY = Math.max(0, Math.min(54, wrist.y - torso.position.y));
 			const centerX = torso.position.x + centerY * Math.sin(lean);
-			const torsoRadius = (div ? 33 : princess ? 36 : 30) * build;
-			const headRadius = div ? 34 : hero || (king && costume) ? 37 : 29;
+			// Pad the waist below the sash, where coats flare around the thighs.
+			const hem = costume ? ease((torso.position.y + 28 - wrist.y) / 26) : 0;
+			const torsoRadius = chest + hem * (princess || veilMage ? 20 : dragon || king ? 16 : 12);
 			const ribs = Math.sqrt(
 				Math.max(
 					0,
@@ -1541,10 +1569,7 @@ export function createFighter(id: FighterId, costume?: Costume) {
 				)
 			);
 			const face = Math.sqrt(
-				Math.max(
-					0,
-					headRadius ** 2 - (wrist.x - head.position.x) ** 2 - (wrist.y - head.position.y) ** 2
-				)
+				Math.max(0, brow ** 2 - (wrist.x - head.position.x) ** 2 - (wrist.y - head.position.y) ** 2)
 			);
 			wrist.z = outside * Math.max(outside * wrist.z, ribs, face + outside * head.position.z, 8);
 			const extension = near ? Math.max(punch, upper, cast, riposte, forge, cut) : cross;
@@ -1554,8 +1579,12 @@ export function createFighter(id: FighterId, costume?: Costume) {
 			if (holdPose) arm.pole.z = mix(arm.pole.z, holdPose.attack ? 0.51 : 0.79, holdPose.weight);
 			const sideReach = clamp((arm.start.x - centerX) / 29);
 			const sideBehind = clamp((centerX - arm.start.x) / 22);
+			const extra = flare ? 5 : mane ? 5 * guard : 0;
 			const sideClearance =
-				(26 + 6 * sideBehind - 6 * sideReach) * (1 - 0.26 * extension) * build * (1 - 0.36 * fall);
+				(26 + sleeve + extra + 6 * sideBehind - 6 * sideReach) *
+				(1 - 0.26 * extension) *
+				build *
+				(1 - 0.36 * fall);
 			// On the way up from a ground slam the elbow passes outside
 			// the bent front knee, then tucks back under the shoulder.
 			const elbowRoom = !near && smash ? 49 * ease(smash / 0.52) * ease(p / beat) : 0;
@@ -1700,6 +1729,7 @@ export function createFighter(id: FighterId, costume?: Costume) {
 			skin?.sync(motion);
 		},
 		dispose() {
+			plait?.dispose();
 			skin?.dispose();
 			for (const part of parts) part.geometry.dispose();
 			material.dispose();

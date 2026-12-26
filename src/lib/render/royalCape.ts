@@ -18,9 +18,9 @@ const columns = 80;
 const rows = 28;
 const { smoothstep, clamp, lerp } = MathUtils;
 
-// The crown's winged lion is repeated in gold thread along the velvet hem.
-// Its green component separates it from the red dye without a second atlas.
-function velvet(map: Texture) {
+// Share the velvet construction between the two kings. The contrasting dye
+// channel separates the gilded motifs without a second atlas.
+function velvet(map: Texture, blue: boolean) {
 	map.colorSpace = SRGBColorSpace;
 	map.anisotropy = 4;
 	const material = new MeshStandardMaterial({
@@ -29,13 +29,14 @@ function velvet(map: Texture) {
 		side: DoubleSide,
 		roughness: 0.96
 	});
+	material.customProgramCacheKey = () => (blue ? 'lapis' : 'crimson');
 	material.onBeforeCompile = (shader) => {
 		shader.fragmentShader = shader.fragmentShader
 			.replace(
 				'#include <metalnessmap_fragment>',
 				`
 			#include <metalnessmap_fragment>
-			float embroidery = smoothstep(.023, .145, diffuseColor.g);
+			float embroidery = smoothstep(.023, .145, diffuseColor.${blue ? 'r' : 'g'});
 			roughnessFactor -= .54 * embroidery;
 			metalnessFactor = .45 * embroidery;
 			`
@@ -44,7 +45,7 @@ function velvet(map: Texture) {
 				'#include <opaque_fragment>',
 				`
 			float nap = 1. - abs(dot(normal, normalize(vViewPosition)));
-			outgoingLight += vec3(.071,.007,.019) * nap * nap * nap * (1.-embroidery);
+			outgoingLight += vec3(${blue ? '.014,.033,.102' : '.071,.007,.019'}) * nap * nap * nap * (1.-embroidery);
 			#include <opaque_fragment>
 			`
 			);
@@ -52,21 +53,27 @@ function velvet(map: Texture) {
 	return material;
 }
 
-export function royalCape(instance: Object3D, body: Object3D, spine: Object3D, map: Texture) {
+export function royalCape(
+	instance: Object3D,
+	body: Object3D,
+	spine: Object3D,
+	map: Texture,
+	king: 'Zahak' | 'Jamshid' = 'Zahak'
+) {
 	const geometry = new PlaneGeometry(1, 1, columns, rows);
 	const position = geometry.attributes.position as Float32BufferAttribute;
 	position.setUsage(DynamicDrawUsage);
 	(geometry.attributes.normal as Float32BufferAttribute).setUsage(DynamicDrawUsage);
 	const tint = new Float32BufferAttribute(new Float32Array(position.count * 3), 3);
 	geometry.setAttribute('color', tint);
-	const material = velvet(map);
+	const material = velvet(map, king === 'Jamshid');
 	const cape = new Mesh(geometry, material);
-	cape.name = 'Zahak cape';
+	cape.name = king + ' cape';
 	cape.castShadow = cape.receiveShadow = true;
 	cape.frustumCulled = false;
 	instance.add(cape);
 
-	// Pin five broad folds above the five lions. Narrow secondary folds
+	// Pin five broad folds across the shoulders. Narrow secondary folds
 	// emerge below the mantle and spread out towards the weighted trim.
 	const panels = Array.from({ length: columns + 1 }, (_, column) => {
 		const u = (2 * column) / columns - 1;
@@ -159,8 +166,11 @@ export function royalCape(instance: Object3D, body: Object3D, spine: Object3D, m
 			const wind = lerp(drag, trail, v) * (1 - fallen);
 			const ripple = Math.sin(3.1 * t - 7 * v) * (1 - fallen);
 			const lift = 39 * tuck + 18 * Math.max(wind, 0) + 4.8 * ripple;
-			const width = 28 + 52 * smoothstep(v, 0.06, 1.0) + tip * (5 * ripple + 4 * wind);
-			const height = 55 - 135 * v + tip * (state ? lift : -10);
+			const width =
+				(king === 'Jamshid' ? 23 : 28) +
+				52 * smoothstep(v, 0.06, 1.0) +
+				tip * (5 * ripple + 4 * wind);
+			const height = (king === 'Jamshid' ? 49 : 55) - 135 * v + tip * (state ? lift : -10);
 			// Driver coordinates are in cm. The first 26 cm ride under the
 			// sculpted shoulder folds before releasing into five separate pleats.
 			const spread = smoothstep(v, 0, 0.19);

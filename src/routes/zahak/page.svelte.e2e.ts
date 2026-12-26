@@ -2,17 +2,6 @@ import { expect, test } from '@playwright/test';
 import { roster } from '../../lib/game/roster';
 import { weapons } from '../../lib/game/moves';
 
-test('the 3D shortcut follows the selected fighter', async ({ page }) => {
-	await page.goto('/');
-	await page.locator('#svelte-announcer').waitFor({ state: 'attached' });
-	for (const id of ['zahak', 'rostam'] as const) {
-		await page.locator('.roster').getByRole('button', { name: roster[id].name }).click();
-		await expect(
-			page.getByRole('link', { name: 'نمای سه‌بعدی ' + roster[id].name })
-		).toHaveAttribute('href', new RegExp('/' + id + '/?$'));
-	}
-});
-
 test('Zahak study tracks the striking viper, switches rigs and links to Rostam', async ({
 	page
 }) => {

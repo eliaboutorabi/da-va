@@ -1,3 +1,4 @@
+import { fighterAsset } from './asset';
 import {
 	DoubleSide,
 	DynamicDrawUsage,
@@ -77,7 +78,7 @@ export function drapeSkirt(mesh: Mesh) {
 			);
 	};
 	if (typeof document !== 'undefined' && typeof document.createElementNS === 'function') {
-		const map = new TextureLoader().load('./art/fabric/rose.webp', (texture) => {
+		const map = new TextureLoader().load(fighterAsset('art/fabric/rose.webp'), (texture) => {
 			dye.value = texture;
 			loaded.value = 1;
 		});

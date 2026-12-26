@@ -40,7 +40,7 @@ def relax(vertices, faces, influences, passes_by_height=None):
     return ids.astype('u1'), weights.astype('<f4')
 
 
-def write_skin(dest, data, textures, pivots, parents, shapes, name="Rostam", armor="Babr-e Bayan"):
+def write_skin(dest, data, textures, pivots, parents, shapes, name="Rostam", armor="Babr-e Bayan", joint_extras=None):
     doc = gl.GLTF2(asset=gl.Asset(generator=f"Da'va | {name}"))
     blob = bytearray()
 
@@ -85,7 +85,8 @@ def write_skin(dest, data, textures, pivots, parents, shapes, name="Rostam", arm
         parent = parents.get(name)
         delta = center - pivots[parent] if parent else center
         children = [j for j, n in enumerate(joints) if parents.get(n) == name]
-        doc.nodes.append(gl.Node(name=name, translation=delta.tolist(), children=children))
+        doc.nodes.append(gl.Node(name=name, translation=delta.tolist(), children=children,
+                                 extras=(joint_extras or {}).get(name, {})))
         bind[i, 3, :3] = -center  # glTF stores each matrix column first
     doc.skins.append(gl.Skin(skeleton=0, joints=list(range(len(joints))),
                              inverseBindMatrices=attribute(bind, 'MAT4')))
@@ -227,7 +228,7 @@ def expression(pos):
     return {'Jaw': jaw, 'Blink': blink}
 
 
-def bake(name, armor, rig, expression, passes_by_height=None):
+def bake(name, armor, rig, expression, passes_by_height=None, joint_extras=None):
     parser = argparse.ArgumentParser(description=f"Skin the {name} model for combat")
     parser.add_argument('scan', type=Path)
     parser.add_argument('output', type=Path)
@@ -241,7 +242,7 @@ def bake(name, armor, rig, expression, passes_by_height=None):
         ids, weights = relax(pos, faces, w, passes_by_height)
         data = (pos, normal, uv, faces, ids, weights)
         skin = folder / 'skin.glb'
-        write_skin(skin, data, textures, joints, parents, expression(pos), name, armor)
+        write_skin(skin, data, textures, joints, parents, expression(pos), name, armor, joint_extras)
         args.output.parent.mkdir(parents=True, exist_ok=True)
         subprocess.run([args.gltfpack, '-i', str(skin), '-o', str(args.output),
                         '-kn', '-ke', '-cc', '-ce', 'ext', '-vpf', '-vp', '16',

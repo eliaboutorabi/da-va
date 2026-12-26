@@ -2178,8 +2178,14 @@ h1 {
 	pointer-events: none;
 }
 h1 span {
-	line-height: 2.5;
+	line-height: 2.25;
 	transform: translateY(-0.23em);
+}
+@media (min-aspect-ratio: 4/5) {
+	/* Let the flourishes contract while the longer voice trial label is showing. */
+	header:has(.trial) h1 {
+		max-width: 32vw;
+	}
 }
 h1:before,
 h1:after,
@@ -2680,6 +2686,10 @@ h1:after,
 	width: 1em;
 }
 @media (max-aspect-ratio: 6/5) {
+	h1:before,
+	h1:after {
+		width: 2.8em;
+	}
 	.versus {
 		top: 31%;
 		width: 7em;

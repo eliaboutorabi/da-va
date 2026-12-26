@@ -1,6 +1,7 @@
 <script lang="ts">
 	import { onMount, tick } from 'svelte';
 	import { resolve } from '$app/paths';
+	import { portrait } from './portrait';
 	import {
 		ChevronLeft,
 		ChevronRight,
@@ -95,7 +96,6 @@
 	import type { createArena } from '../lib/render/arena';
 	const sides = [0, 1] as const;
 	const order = [ids[0], ids[2], ids[3], ids[1], ...ids.slice(4)];
-	const portrait = (id: FighterId) => './art/' + id + (ids.indexOf(id) < 4 ? '-ii' : '') + '.webp';
 	const lessons = [
 		['خیز', 'برای خیز سریع، جهت را دو بار بزن. هنگام برخاستن با گرفتن جهت غلت بزن.'],
 		[
@@ -386,11 +386,7 @@
 	const input = new Input();
 	let picks = $state<[FighterId, FighterId]>(['rostam', 'zahak']);
 	let active = $state<Side>(0);
-	const study = $derived(
-		picks[active] === 'zahak' || (!picks.includes('rostam') && picks.includes('zahak'))
-			? 'zahak'
-			: 'rostam'
-	);
+	const study = $derived(picks[active]);
 	let training = $state(false);
 	let drill = $state(0);
 	let local = $state(false),
@@ -793,7 +789,10 @@
 			// Leave the default on if this browser blocks storage.
 		}
 		audio.setEcho(echo, place.id);
-		const gallery = new URLSearchParams(location.search).get('voices');
+		const params = new URLSearchParams(location.search);
+		const returning = ids.find((id) => id === params.get('fighter'));
+		if (returning) picks = [returning, returning === 'zahak' ? 'rostam' : 'zahak'];
+		const gallery = params.get('voices');
 		if (gallery !== null) {
 			const requested = playlist.findIndex((clip) => reviewKey(clip) === gallery);
 			if (requested >= 0) selected = requested;
@@ -883,7 +882,7 @@
 			<h1><span>انتخاب مبارز</span></h1>
 			<div class="utilities">
 				<a
-					href={resolve(`/${study}`)}
+					href={resolve(`${study}/`)}
 					aria-label={'نمای سه‌بعدی ' + roster[study].name}
 					title={'نمای سه‌بعدی ' + roster[study].name}
 				>

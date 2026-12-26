@@ -18,6 +18,8 @@ import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
 import { clone } from 'three/addons/utils/SkeletonUtils.js';
 import { fighterAsset } from './asset';
 
+import type { FighterId } from '../game/types';
+import { likeness, loadLikeness } from './likeness';
 import type { Costume, Motion } from './fighter';
 
 type Extensions = {
@@ -28,7 +30,7 @@ type Extensions = {
 };
 
 type Profile = {
-	name: 'Rostam' | 'Zahak';
+	name: 'Rostam' | 'Zahak' | FighterId;
 	mount?(instance: Object3D, body: Object3D, spine: Bone): Extensions;
 	textures?: Texture[];
 };
@@ -156,8 +158,9 @@ function portrait(
 	};
 }
 
-export type Scan = { scene: Group; face: Texture; hands: Texture };
-export async function loadScan(id: 'rostam' | 'zahak') {
+export type Scan = { scene: Group; face?: Texture; hands?: Texture };
+export async function loadScan(id: FighterId) {
+	const detailed = id === 'rostam' || id === 'zahak';
 	const loader = new GLTFLoader().setMeshoptDecoder(MeshoptDecoder);
 	const [file, face, hands] = await Promise.all([
 		fetch(fighterAsset(`models/${id}.glb`), { signal: AbortSignal.timeout(15000) }).then(
@@ -166,8 +169,10 @@ export async function loadScan(id: 'rostam' | 'zahak') {
 				return loader.parseAsync(await response.arrayBuffer(), '');
 			}
 		),
-		new TextureLoader().loadAsync(fighterAsset(`models/${id}-portrait.webp`)),
-		new TextureLoader().loadAsync(fighterAsset(`models/${id}-fists.webp`))
+		detailed
+			? new TextureLoader().loadAsync(fighterAsset(`models/${id}-portrait.webp`))
+			: loadLikeness(id),
+		detailed ? new TextureLoader().loadAsync(fighterAsset(`models/${id}-fists.webp`)) : undefined
 	]);
 	return { scene: file.scene, face, hands };
 }
@@ -175,6 +180,8 @@ export async function loadScan(id: 'rostam' | 'zahak') {
 export function fittedCostume({ scene, face, hands }: Scan, profile: Profile) {
 	const { name } = profile;
 	const king = name === 'Zahak';
+	const calibrated = !king && name !== 'Rostam';
+	const div = name === 'div-e-sepid' || name === 'akvan';
 	const source = scene.getObjectByName(name);
 	if (!(source instanceof SkinnedMesh) || !(source.material instanceof MeshStandardMaterial))
 		throw new Error(`Invalid ${name} skin`);
@@ -191,9 +198,15 @@ export function fittedCostume({ scene, face, hands }: Scan, profile: Profile) {
 		const torso = motion('torso'),
 			head = motion('head');
 		const expression = head.userData.expression as Vector4;
-		const previous = body.children.filter((node) => node.name !== 'weapon' && node.visible);
+		const previous = body.children.filter(
+			(node) => node.name !== 'weapon' && !node.userData.keepWithCostume && node.visible
+		);
+		const cup = body.getObjectByName('cup');
+		let binding = false;
+		const props = body.children.filter((node) => node.userData.keepWithCostume);
 		const surface = material.clone();
-		portrait(surface, face, hands, expression, king);
+		if (face && hands) portrait(surface, face, hands, expression, king);
+		else if (face && calibrated) likeness(surface, face, expression, name);
 		mesh.material = surface;
 		mesh.castShadow = mesh.receiveShadow = true;
 		mesh.frustumCulled = false;
@@ -258,20 +271,29 @@ export function fittedCostume({ scene, face, hands }: Scan, profile: Profile) {
 				foot = bone('Foot' + side);
 			const elbow = bone('Elbow' + side),
 				knee = bone('Knee' + side);
-			const upper = segment(bone('Arm' + side), elbow, 35.5, Math.PI / 2);
+			const upper = segment(bone('Arm' + side), elbow, div ? 39 : 35.5, Math.PI / 2);
 			const lower = segment(
 				bone('Forearm' + side),
 				hand,
-				32.5,
+				div ? 35 : 32.5,
 				Math.PI / 2 - s * (king ? 0.84 : 0.53)
 			);
 			const femur = segment(bone('Thigh' + side), knee, 52);
 			const calf = segment(bone('Shin' + side), foot, 50);
+			// Individual cuffs end at different angles, especially on the divs.
+			const socket = hand.userData.grip as number[] | undefined;
+			const fistAxis = socket ? new Vector3().fromArray(socket) : pivot(hand).sub(pivot(elbow));
+			const gripDepth = fistAxis.length();
 			const grip = new Quaternion()
 				.setFromAxisAngle(yAxis, (s === -1 ? -1.78 : 1.22) - (king ? s * 0.33 : 0))
 				.multiply(
 					new Quaternion().setFromUnitVectors(
-						(king ? new Vector3(s * 0.5, -10, 3.8) : new Vector3(-s * 1.2, -10, 5.5)).normalize(),
+						(calibrated
+							? fistAxis
+							: king
+								? new Vector3(s * 0.5, -10, 3.8)
+								: new Vector3(-s * 1.2, -10, 5.5)
+						).normalize(),
 						down
 					)
 				);
@@ -296,6 +318,14 @@ export function fittedCostume({ scene, face, hands }: Scan, profile: Profile) {
 					place(hand, fist.position, frame.copy(fist.quaternion).multiply(twist));
 					// Seat the blade between the thumb and curled fingers throughout
 					// the draw, including while the wrist rolls into its grip.
+					if (socket && s === -1) {
+						const heldItem = draw ? weapon : cup;
+						if (heldItem?.visible)
+							heldItem.position
+								.set(0, -gripDepth, 0)
+								.applyQuaternion(fist.quaternion)
+								.add(fist.position);
+					}
 					if (king && draw)
 						weapon.position.set(0, -9.1, 0.16).applyQuaternion(fist.quaternion).add(fist.position);
 					femur.apply(thigh);
@@ -310,8 +340,56 @@ export function fittedCostume({ scene, face, hands }: Scan, profile: Profile) {
 			};
 		});
 
+		// Fatemeh's flared skirt rests on the thighs. Rotate only the folds
+		// over a raised knee, with a continuous falloff around the waist.
+		const pleats =
+			name === 'fatemeh-khanum'
+				? Array.from({ length: 16 }, (_, i) => {
+						const joint = bone('Pleat' + i);
+						const dir = new Vector3(Math.sin((i * Math.PI) / 8), 0, Math.cos((i * Math.PI) / 8));
+						return {
+							joint,
+							offset: pivot(joint).sub(pivot(pelvis)),
+							dir,
+							axis: new Vector3(-dir.z, 0, dir.x)
+						};
+					})
+				: [];
+		const knees = [new Vector3(), new Vector3()];
+		const undo = new Quaternion();
+		function dress() {
+			if (!pleats.length) return;
+			undo.copy(hipTurn).invert();
+			for (let i = 0; i < 2; i++)
+				knees[i].subVectors(limbs[i].shin.position, torso.position).applyQuaternion(undo);
+			const low = Math.max(0, Math.min(1, (88 - torso.position.y) / 35));
+			for (const { joint, offset, dir, axis: hinge } of pleats) {
+				let angle = 0.34 * low;
+				for (const knee of knees) {
+					const toward = knee.dot(dir) / Math.max(10, Math.hypot(knee.x, knee.z));
+					const raised = Math.min(
+						1.68 - low * 0.3,
+						Math.max(0, (knee.y + 60) * 0.0195 + Math.max(0, knee.y + 40) * (0.005 - 0.004 * low))
+					);
+					angle = Math.max(
+						angle,
+						raised * Math.min(1, Math.max(0, (toward + 0.05 + 0.085 * low) * 1.12))
+					);
+				}
+				axis.copy(offset).applyQuaternion(hipTurn).add(torso.position);
+				frame.setFromAxisAngle(hinge, angle).premultiply(hipTurn);
+				place(joint, axis, frame);
+			}
+		}
 		const extra = profile.mount?.(instance, body, spine);
 		function sync(state: Motion) {
+			if (binding) {
+				// Pose already controls cups, drawn weapons and Barbad's lute.
+				for (const part of props) {
+					if (part !== cup && !(name === 'barbad' && part.name === 'mantle')) part.visible = true;
+				}
+				binding = false;
+			}
 			place(spine, torso.position, torso.quaternion);
 			place(hood, head.position, frame.copy(head.quaternion).slerp(torso.quaternion, 0.06));
 			stance.subVectors(limbs[1].thigh.position, limbs[0].thigh.position);
@@ -326,7 +404,8 @@ export function fittedCostume({ scene, face, hands }: Scan, profile: Profile) {
 				.addScaledVector(torso.position, -2);
 			axis.y = Math.min(-38, axis.y);
 			flapTurn.setFromUnitVectors(down, axis.normalize()).multiply(hipTurn).slerp(hipTurn, 0.41);
-			place(drape, torso.position, flapTurn);
+			place(drape, torso.position, pleats.length ? hipTurn : flapTurn);
+			dress();
 			for (const limb of limbs) limb.apply();
 			mask[0] = expression.x;
 			mask[1] = expression.y;
@@ -334,6 +413,9 @@ export function fittedCostume({ scene, face, hands }: Scan, profile: Profile) {
 			instance.matrixWorldNeedsUpdate = true;
 		}
 		function rest() {
+			binding = true;
+			weapon.visible = false;
+			for (const part of props) part.visible = false;
 			for (const [bone, mat] of restPose) bone.matrix.copy(mat);
 			mask.fill(0);
 			extra?.rest();

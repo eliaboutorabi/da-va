@@ -16,14 +16,13 @@ import {
 	WebGLRenderer
 } from 'three';
 import { createMatch, FPS, step } from '../game/combat';
-import { neutral } from '../game/types';
+import { neutral, type FighterId } from '../game/types';
 import { Director } from './direction';
 import { createFighter } from './fighter';
-import { loadRostam } from './rostam';
-import { loadZahak } from './zahak';
+import { loadFitted } from './collection';
+import { stature } from './stature';
 
-const costumes = { rostam: loadRostam, zahak: loadZahak };
-export type StudyFighter = keyof typeof costumes;
+export type StudyFighter = FighterId;
 export type StudyPose = 'rest' | 'idle' | 'punch' | 'kick' | 'weapon' | 'special';
 export type StudyView = 'front' | 'quarter' | 'back' | 'face' | 'hand' | 'viper';
 export type Atelier = Awaited<ReturnType<typeof createAtelier>>;
@@ -31,12 +30,12 @@ export type Atelier = Awaited<ReturnType<typeof createAtelier>>;
 // Width includes the full reach of the sword or extended snake on a
 // narrow display. Measurements are metres and front is the yaw in radians.
 const framing = {
-	idle: { x: 0, y: 0.92, height: 2.58, width: 1.93, front: 1.08 },
+	idle: { x: 0, y: 0.99, height: 2.67, width: 1.93, front: 1.08 },
 	rest: { x: 0, y: 1.035, height: 2.74, width: 1.93, front: 0 },
-	punch: { x: 0.2, y: 0.92, height: 2.58, width: 1.93, front: 1.42 },
-	kick: { x: 0.44, y: 0.99, height: 2.67, width: 1.93, front: 1.28 },
-	weapon: { x: 0.55, y: 0.92, height: 2.58, width: 2.64, front: 1.42 },
-	special: { x: 0.8, y: 1.055, height: 2.82, width: 4, front: 1.32 }
+	punch: { x: 0.3, y: 0.97, height: 2.66, width: 2.02, front: 1.42 },
+	kick: { x: 0.5, y: 1, height: 2.67, width: 2.07, front: 1.28 },
+	weapon: { x: 0.59, y: 0.96, height: 2.7, width: 2.77, front: 1.42 },
+	special: { x: 0.18, y: 0.98, height: 2.66, width: 2.25, front: 1.32 }
 } satisfies Record<
 	StudyPose,
 	{ x: number; y: number; height: number; width: number; front: number }
@@ -45,11 +44,61 @@ const framing = {
 const kingFraming: typeof framing = {
 	idle: { x: 0.22, y: 1.055, height: 2.82, width: 2.25, front: 0.89 },
 	rest: { x: 0, y: 1.055, height: 2.82, width: 1.93, front: 0 },
-	punch: { x: 0.24, y: 1.055, height: 2.82, width: 2.48, front: 1.42 },
-	kick: { x: 0.22, y: 1.055, height: 2.82, width: 2.55, front: 1.28 },
-	weapon: { x: 0.35, y: 1.055, height: 2.82, width: 2.8, front: 1.42 },
-	special: framing.special
+	punch: { x: 0.14, y: 1.055, height: 2.82, width: 2.65, front: 1.42 },
+	kick: { x: 0.22, y: 1.055, height: 2.82, width: 2.63, front: 1.28 },
+	weapon: { x: 0.35, y: 1.055, height: 2.82, width: 3.08, front: 1.42 },
+	special: { x: 0.8, y: 1.055, height: 2.82, width: 4, front: 1.32 }
 };
+
+// The banner follows Kaveh's back through the entire move. The hammer
+// extends in the opposite direction to the boot during the kick.
+const smithFraming: typeof framing = {
+	idle: { x: 0, y: 1.17, height: 3.08, width: 2.1, front: 1.08 },
+	rest: framing.rest,
+	punch: { x: 0.2, y: 1.17, height: 3.08, width: 2.36, front: 1.42 },
+	kick: { x: 0.14, y: 1.17, height: 3.08, width: 2.8, front: 1.28 },
+	weapon: { x: 0.46, y: 1.17, height: 3.08, width: 2.56, front: 1.42 },
+	special: { x: 0.09, y: 1.17, height: 3.08, width: 2.15, front: 1.59 }
+};
+
+function framingFor(id: FighterId): typeof framing {
+	if (id === 'zahak') return kingFraming;
+	if (id === 'kaveh') return smithFraming;
+	if (id === 'jamshid') {
+		return {
+			...kingFraming,
+			idle: { ...framing.idle, width: 2.3 },
+			rest: framing.rest,
+			special: { ...framing.special, x: -0.09, width: 2.4 }
+		};
+	}
+	// Keep the moving wing tips and trailing tail clear of the edge fade,
+	// especially when the stage is taller than it is wide.
+	if (id === 'simurgh' || id === 'ezhdeha') {
+		return {
+			idle: { ...framing.idle, x: -0.1, width: id === 'simurgh' ? 1.86 : 2.34 },
+			rest: framing.rest,
+			punch: { ...framing.punch, x: 0, width: 2.34 },
+			kick: { ...framing.kick, x: 0.15, width: 2.4 },
+			weapon: { ...framing.weapon, x: 0.32, width: 3 },
+			special: { ...framing.special, x: -0.07, width: 2.42 }
+		};
+	}
+	if (id === 'gordafarid') {
+		return { ...framing, special: { ...framing.special, x: 0.53, height: 2.78 } };
+	}
+	if (id === 'rudabeh') {
+		// The braid swings out behind her even as the strike travels forward.
+		return {
+			...framing,
+			punch: { ...framing.punch, x: 0.19, width: 2.29 },
+			kick: { ...framing.kick, x: 0.28, width: 2.5 },
+			weapon: { ...framing.weapon, x: 0.46, width: 2.95 },
+			special: { ...framing.special, x: 0.01, width: 2.46 }
+		};
+	}
+	return framing;
+}
 
 // Draw the dial on a floor plane so the contact shadows and engraving
 // foreshorten together when looking down at the boots.
@@ -90,9 +139,11 @@ export async function createAtelier(
 	onOrbit: () => void
 ) {
 	const king = id === 'zahak';
-	const shots = king ? kingFraming : framing;
+	const shots = framingFor(id);
+	const scale = stature(id);
+	const creature = ['akvan', 'div-e-sepid', 'ezhdeha', 'manticore', 'simurgh'].includes(id);
 	const start = () => createMatch(id, king ? 'rostam' : 'zahak');
-	const costume = await costumes[id]();
+	const costume = await loadFitted(id);
 	const renderer = new WebGLRenderer({ canvas, antialias: true, alpha: true });
 	renderer.shadowMap.enabled = true;
 	renderer.shadowMap.type = PCFShadowMap;
@@ -163,6 +214,7 @@ export async function createAtelier(
 	const rear = rigged.root.getObjectByName('rear fist')!;
 	const viper = rigged.root.getObjectByName('lead viper');
 	const oldViper = original.root.getObjectByName('lead viper');
+	const restingHead = rigged.root.getObjectByName('Head')!;
 	const restingHand = rigged.root.getObjectByName('HandR')!;
 	const focus = new Vector3();
 	let pose: StudyPose = 'idle';
@@ -190,7 +242,12 @@ export async function createAtelier(
 		step(match, [input, neutral()]);
 		if (pose !== 'idle' && pose !== 'rest') {
 			input[pose] = false;
-			atImpact = actor.action === pose && actor.age >= (actor.move?.startup ?? 0);
+			// Counter guards are active immediately. Give the arms time to
+			// settle in the guard before freezing their first active beat.
+			const stop = actor.move?.counter
+				? Math.floor(actor.move.active / 2)
+				: (actor.move?.startup ?? 0);
+			atImpact = actor.action === pose && actor.age >= stop;
 		}
 		const shot = director.frame(match, true);
 		for (const model of [rigged, original]) {
@@ -224,23 +281,31 @@ export async function createAtelier(
 		}
 
 		const shot = shots[pose];
+		const lift = match.fighters[0].y;
 		// The snake's full side profile is almost twice as wide as a guard.
 		// Project that reach onto the dial as the camera turns.
-		const width =
-			pose === 'special'
-				? Math.max(2.35, shot.width * Math.abs(Math.cos(angle)) + 0.72)
-				: shot.width;
-		let field = Math.max(shot.height, width / camera.aspect);
-		focus.set(shot.x, shot.y, 0);
+		let width = shot.width;
+		if (king && pose === 'special')
+			width = Math.max(2.35, width * Math.abs(Math.cos(angle)) + 0.72);
+		if (id === 'ezhdeha' && pose === 'idle') width -= 0.58 * Math.sin(angle) ** 2;
+		// The same leg and head anchors serve every fighter. Include the
+		// height of a leap and leave the full length of drawn weapons in shot.
+		let field = Math.max(
+			shot.height * scale + lift + (creature ? 0.24 : 0),
+			(width * (pose === 'weapon' ? 1 : scale) + (creature ? 0.4 : 0)) / camera.aspect
+		);
+		focus.set(shot.x, shot.y * scale + lift * 0.5 + (creature ? 0.09 : 0), 0);
 		if (lens === 'face') {
-			field = Math.max(king ? 0.71 : 0.65, 0.67 / camera.aspect);
-			if (pose === 'rest') focus.set(0, 1.93, 0);
-			else turntable.worldToLocal(head.getWorldPosition(focus)).sub(rigged.root.position);
+			field = Math.max(king ? 0.71 : 0.65, 0.67 / camera.aspect) * scale * (creature ? 1.32 : 1);
+			const target = pose === 'rest' ? restingHead : head;
+			turntable.worldToLocal(target.getWorldPosition(focus)).sub(rigged.root.position);
+			focus.y += lift;
 		} else if (lens === 'hand') {
-			field = Math.max(0.54, 0.59 / camera.aspect);
+			field = Math.max(0.54, 0.59 / camera.aspect) * scale * (creature ? 1.18 : 1);
 			const hand =
 				pose === 'rest' ? restingHand : pose === 'punch' || pose === 'weapon' ? rear : lead;
 			turntable.worldToLocal(hand.getWorldPosition(focus)).sub(rigged.root.position);
+			focus.y += lift;
 			if (pose === 'rest') focus.y -= 0.06;
 			else if (king) focus.y += 0.04;
 		} else if (lens === 'viper') {
@@ -260,7 +325,7 @@ export async function createAtelier(
 		}
 		const distance = (height * 0.5) / Math.tan(MathUtils.degToRad(camera.fov / 2));
 		turntable.rotation.y = -angle;
-		rigged.root.position.set(-focus.x, 0, -focus.z);
+		rigged.root.position.set(-focus.x, lift, -focus.z);
 		original.root.position.copy(rigged.root.position);
 		const y = focus.y + panY;
 		camera.position.set(panX, y + Math.sin(pitch) * distance, Math.cos(pitch) * distance);
@@ -278,7 +343,10 @@ export async function createAtelier(
 		previous.copy(focus);
 		if (height > 0) changeAt = performance.now();
 		lens = mode;
-		const quarter = pose === 'special' ? 0.37 : Math.PI / 4;
+		let quarter = Math.PI / 4;
+		if (pose === 'special' && king) quarter = 0.37;
+		// Look past the hammer to see Kaveh's eyes during his counter.
+		if (pose === 'special' && id === 'kaveh') quarter = -Math.PI / 4;
 		yaw = shots[pose].front + (mode === 'quarter' ? -quarter : mode === 'back' ? Math.PI : 0);
 		if (lens === 'face' && pose === 'idle') yaw = king ? 0.58 : 1.28;
 		if (lens === 'viper') yaw = pose === 'rest' ? 0.04 : 0.65;
@@ -304,7 +372,9 @@ export async function createAtelier(
 			input[mode] = true;
 			if (reduce.matches) for (let i = 0; i < 30 && !atImpact; i++) tick();
 		}
-		view(mode === 'idle' || mode === 'rest' ? 'front' : 'quarter');
+		const front = mode === 'idle' || mode === 'rest' || (mode === 'special' && id === 'kaveh');
+		view(front ? 'front' : 'quarter');
+		return lens;
 	}
 	function compare(previous: boolean) {
 		rigged.root.visible = !previous;
@@ -402,6 +472,7 @@ export async function createAtelier(
 			map.dispose();
 			key.shadow.dispose();
 			renderer.dispose();
+			renderer.forceContextLoss();
 		}
 	};
 }

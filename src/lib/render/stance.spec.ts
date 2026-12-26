@@ -54,6 +54,7 @@ test('the fitted driver keeps combat props without generating a second costume',
 		['fatemeh-khanum', ['cup']],
 		['kaveh', ['mantle']],
 		['barbad', ['mantle']],
+		['rudabeh', ['Rudabeh braid']],
 		['akvan', []],
 		['simurgh', ['train', 'wing-1', 'wing1']],
 		['manticore', ['tail', 'tail arc', 'sting']],
@@ -68,3 +69,28 @@ test('the fitted driver keeps combat props without generating a second costume',
 		}
 	}
 });
+
+test.each(['div-e-sepid', 'akvan', 'ezhdeha', 'manticore'] as const)(
+	'%s keeps the guard outside its horns and muzzle',
+	(id) => {
+		const actor = createFighter(id, drivers);
+		const [fighter, opponent] = createMatch(id, 'rostam').fighters;
+		const head = actor.root.getObjectByName('head')!.position;
+		const hands = ['rear', 'lead'].map(
+			(side) => actor.root.getObjectByName(side + ' fist')!.position
+		);
+		try {
+			fighter.action = 'block';
+			let closest = Infinity;
+			for (let i = 0; i < 60; i++) {
+				fighter.time = i / FPS;
+				fighter.crouching = i >= 30;
+				actor.pose(fighter, 1, opponent);
+				if (i >= 10) for (const hand of hands) closest = Math.min(closest, head.distanceTo(hand));
+			}
+			expect(closest).toBeGreaterThan(id === 'div-e-sepid' ? 45 : 38);
+		} finally {
+			actor.dispose();
+		}
+	}
+);

@@ -2,6 +2,8 @@
 	import { asset, resolve } from '$app/paths';
 	import {
 		ArrowRight,
+		ChevronLeft,
+		ChevronRight,
 		Image as Picture,
 		Minus,
 		Plus,
@@ -11,18 +13,22 @@
 	} from '@lucide/svelte';
 	import { weapons } from '../lib/game/moves';
 	import { roster } from '../lib/game/roster';
+	import { ids } from '../lib/game/types';
+	import { portrait } from './portrait';
 	import type { Atelier, StudyFighter, StudyPose, StudyView } from '../lib/render/atelier';
 
-	const fighters = ['rostam', 'zahak'] as const;
 	let { id }: { id: StudyFighter } = $props();
 	const character = $derived(roster[id]);
+	const index = $derived(ids.indexOf(id));
+	const previousId = $derived(ids[(index + ids.length - 1) % ids.length]);
+	const nextId = $derived(ids[(index + 1) % ids.length]);
 	const poses = $derived([
 		['idle', 'گارد'],
 		['rest', 'ایستاده'],
 		['punch', 'مشت'],
 		['kick', 'لگد'],
 		['weapon', weapons[id].name],
-		...(id === 'zahak' ? [['special', character.moves[0][0]] as const] : [])
+		['special', character.moves[0][0]]
 	] as const);
 	const views = $derived([
 		['front', 'روبه‌رو'],
@@ -40,6 +46,22 @@
 	let pose = $state<StudyPose>('idle');
 	let view = $state<StudyView>('front');
 	let orbited = $state(false);
+	// A change of fighter should retain the chosen detail or move for comparison.
+	const angle = $derived(view === 'viper' ? 'face' : view);
+	const lens = $derived(pose === 'idle' && angle === 'front' ? '' : `?pose=${pose}&view=${angle}`);
+
+	function followSelection(strip: HTMLElement) {
+		const current = strip.querySelector('[aria-current]')!;
+		const observer = new ResizeObserver(() => {
+			// Scroll the portrait strip alone. Scrolling its ancestors can also
+			// move the stage when a phone rotates to landscape.
+			const bounds = strip.getBoundingClientRect();
+			const icon = current.getBoundingClientRect();
+			strip.scrollBy(icon.x - bounds.x + (icon.width - bounds.width) / 2, 0);
+		});
+		observer.observe(strip);
+		return () => observer.disconnect();
+	}
 
 	function display(canvas: HTMLCanvasElement) {
 		let active = true;
@@ -74,8 +96,7 @@
 		}
 		orbited = false;
 		pose = choice;
-		view = choice === 'rest' || choice === 'idle' ? 'front' : 'quarter';
-		studio?.select(choice);
+		view = studio?.select(choice) ?? 'front';
 	}
 	function compare(old: boolean) {
 		if (matchMedia('(max-aspect-ratio: 1/1)').matches) reference = false;
@@ -137,13 +158,14 @@
 <svelte:window onkeydown={shortcut} />
 
 <main
+	style:--tint={character.color}
 	class={[
 		'atelier',
 		id,
 		{ reference, detail: view === 'face' || view === 'hand' || view === 'viper' }
 	]}
 >
-	<img class="mural" src={asset(`art/${id}-ii.webp`)} alt="" />
+	<img class="mural" src={portrait(id)} alt="" />
 	<div class="stage">
 		<svg
 			class="seal"
@@ -187,21 +209,29 @@
 	</div>
 
 	<div class="rail top">
-		<a href={resolve('/')} aria-label="بازگشت به بازی"><ArrowRight /><span>بازگشت به بازی</span></a>
-		<div class="rule"></div>
+		<a class="return" href={resolve(`/?fighter=${id}`)} aria-label="بازگشت به بازی">
+			<ArrowRight /><span>بازگشت به بازی</span>
+		</a>
 		<nav aria-label="پیکرهٔ مبارز">
-			{#each fighters as fighter (fighter)}
-				<a
-					href={resolve(`/${fighter}`)}
-					aria-current={fighter === id ? 'page' : undefined}
-					aria-label={roster[fighter].name}
-				>
-					<img src={asset(`art/thumb/${fighter}.webp`)} alt="" />
-					<span>{roster[fighter].name}</span>
-				</a>
-			{/each}
+			<a class="step" href={resolve(`${previousId}/${lens}`)} aria-label="مبارز قبلی">
+				<ChevronRight />
+			</a>
+			<div class="strip" {@attach followSelection}>
+				{#each ids as fighter (fighter)}
+					<a
+						href={resolve(`${fighter}/${lens}`)}
+						aria-current={fighter === id ? 'page' : undefined}
+						aria-label={roster[fighter].name}
+						title={roster[fighter].name}
+					>
+						<img src={asset(`art/thumb/${fighter}.webp`)} alt="" />
+					</a>
+				{/each}
+			</div>
+			<a class="step" href={resolve(`${nextId}/${lens}`)} aria-label="مبارز بعدی">
+				<ChevronLeft />
+			</a>
 		</nav>
-		<div class="rule"></div>
 		<div class="versions" role="group" aria-label="مقایسهٔ پیکره‌ها">
 			<button
 				disabled={!studio}
@@ -239,7 +269,7 @@
 	{#if reference}
 		<div class="artwork">
 			{#if view === 'face' || view === 'viper' || (id === 'zahak' && pose === 'special')}
-				<img src={asset(`art/${id}-ii.webp`)} alt="نگارهٔ چهرهٔ {character.name}" />
+				<img src={portrait(id)} alt="نگارهٔ چهرهٔ {character.name}" />
 			{:else}
 				<img
 					class="study"
@@ -304,9 +334,18 @@
 		--bar: clamp(54px, 9dvh, 100px);
 		--warm: #eac787;
 		--muted: #c3bbac;
+		--light: color-mix(in srgb, var(--tint) 36%, #473445);
+		--shade: color-mix(in srgb, var(--tint) 14%, #0d0c16);
+		--deep: color-mix(in srgb, var(--tint) 6%, #0d0c16);
 		background:
 			radial-gradient(ellipse at 50% 82%, #b779362e, transparent 40%),
-			radial-gradient(ellipse at 58% 34%, #446961, #1a3130 32%, #10181b 57%, #0b0d10 84%);
+			radial-gradient(
+				ellipse at 58% 34%,
+				var(--light),
+				var(--shade) 32%,
+				var(--deep) 57%,
+				#0b0a10 84%
+			);
 		font: 500 clamp(14px, 1.92dvh, 19px)/1.5 var(--sans);
 		color: var(--muted);
 	}
@@ -318,10 +357,15 @@
 		background: linear-gradient(#0504048f, transparent 23%, transparent 68%, #09080acc);
 		z-index: -1;
 	}
+	.rostam {
+		--light: #446961;
+		--shade: #1a3130;
+		--deep: #10181b;
+	}
 	.zahak {
-		background:
-			radial-gradient(ellipse at 50% 82%, #d272222e, transparent 40%),
-			radial-gradient(ellipse at 58% 34%, #8e4b4c, #461a28 32%, #21111d 57%, #100a10 84%);
+		--light: #8e4b4c;
+		--shade: #461a28;
+		--deep: #21111d;
 	}
 	.mural {
 		height: 110%;
@@ -396,51 +440,80 @@
 		justify-content: space-between;
 		gap: 2em;
 	}
-	.rule {
-		flex: 1;
-		height: 1px;
-		background: linear-gradient(90deg, #e4b7720d, #e4b77276, #e4b7720d);
+	.top {
+		display: grid;
+		grid-template-columns: minmax(10em, 1fr) auto minmax(10em, 1fr);
+		gap: 0.9em;
+	}
+	.return {
+		justify-self: start;
+	}
+	.versions {
+		justify-self: end;
 	}
 	nav {
-		gap: 1em;
 		margin: 0;
+		min-width: 0;
+		gap: 0;
 	}
-	nav::after {
-		content: '';
-		order: 1;
-		width: 0.42em;
-		height: 0.42em;
-		background: var(--warm);
-		transform: rotate(45deg);
-		box-shadow:
-			0 0 0 3px #1b2525,
-			0 0 0 4px #d6b98299;
+	.step {
+		width: 2.25em;
+		justify-content: center;
+		color: var(--warm);
+		flex: none;
 	}
-	nav a {
-		font: 700 1.32em/1 var(--display);
+	.strip {
+		display: flex;
+		align-items: center;
+		overflow-x: auto;
+		scrollbar-width: none;
+		mask-image: linear-gradient(90deg, transparent, #000 6px calc(100% - 6px), transparent);
+		scroll-snap-type: x proximity;
+		overscroll-behavior-inline: contain;
 	}
-	nav a:first-child {
-		flex-direction: row-reverse;
+	.strip a {
+		flex: none;
+		justify-content: center;
+		position: relative;
+		width: clamp(40px, min(3.6vw, 6.1dvh), 62px);
+		height: var(--bar);
+		scroll-snap-align: center;
 	}
-	nav a:last-child {
-		order: 2;
+	.strip a:focus-visible {
+		outline-offset: -2px;
 	}
-	nav img {
-		width: min(2.2em, 7dvh);
-		aspect-ratio: 1;
+	.strip img {
+		width: min(82%, 5.25dvh);
 		border-radius: 50%;
-		border: 1px solid #aa9370;
+		aspect-ratio: 1;
+		object-fit: cover;
+		border: 1px solid #aa9370b0;
 		background: #180f16;
-		filter: saturate(0.45);
+		filter: saturate(0.56) brightness(0.88);
+		transition:
+			filter 150ms,
+			transform 150ms;
 	}
-	nav [aria-current] {
-		color: var(--gold);
-	}
-	nav [aria-current] img,
-	nav a:hover img {
+	.strip [aria-current] img,
+	.strip a:hover img,
+	.strip a:focus-visible img {
 		filter: none;
 		border-color: var(--gold);
 		box-shadow: 0 0 1.05em #eea74038;
+		transform: scale(1.06);
+	}
+	.strip [aria-current] img {
+		outline: 1px solid var(--gold);
+		outline-offset: 2px;
+	}
+	.strip [aria-current]::after {
+		content: '';
+		position: absolute;
+		width: 0.35em;
+		aspect-ratio: 1;
+		background: var(--gold);
+		top: calc(50% + min(40%, 2.6dvh) - 0.12em);
+		transform: rotate(45deg);
 	}
 	.rail a,
 	.rail button,
@@ -507,7 +580,7 @@
 		flex-direction: column;
 		white-space: nowrap;
 		color: var(--warm);
-		font: 700 clamp(20px, 3.2dvh, 36px)/1.5 var(--display);
+		font: 700 min(2.45vw, 3.2dvh, 36px)/1.5 var(--display);
 	}
 	h1 {
 		position: static;
@@ -515,7 +588,7 @@
 		display: block;
 		margin-block: -0.4em 0.04em;
 		padding-inline: 0.18em;
-		font: 700 min(9vw, 11dvh)/1.98 var(--script);
+		font: 700 min(6.5vw, 10dvh)/1.98 var(--script);
 		background: linear-gradient(#fff5c9 38%, #e3af65 71%, #9e622b);
 		background-clip: text;
 		color: transparent;
@@ -524,6 +597,19 @@
 	h1:before,
 	h1:after {
 		display: none;
+	}
+	.rostam h1 {
+		font-size: min(9vw, 11dvh);
+	}
+	.gordafarid h1,
+	.ibn-sina h1,
+	.manticore h1 {
+		font-size: min(5.5vw, 9dvh);
+	}
+	.fatemeh-khanum h1,
+	.div-e-sepid h1,
+	.akvan h1 {
+		font-size: min(4.6vw, 8.6dvh);
 	}
 	.rostam h1:first-letter {
 		margin-inline-end: -0.32em;
@@ -638,7 +724,7 @@
 			display: none;
 		}
 	}
-	@media (max-width: 740px) {
+	@media (max-width: 940px) {
 		.rail a span,
 		.versions button span {
 			display: none;
@@ -646,12 +732,11 @@
 		.rail {
 			gap: 0.6em;
 		}
-		nav {
-			gap: 0.6em;
+		.top {
+			grid-template-columns: auto minmax(0, 1fr) auto;
 		}
-		nav a {
-			width: 44px;
-			justify-content: center;
+		.step {
+			width: 1.9em;
 		}
 		.versions {
 			gap: 0.5em;
@@ -688,8 +773,7 @@
 			right: var(--edge);
 			pointer-events: none;
 		}
-		h1,
-		.zahak h1 {
+		.signature h1 {
 			margin-top: 0;
 			font-size: min(10vw, 5dvh);
 		}
@@ -706,7 +790,7 @@
 		.poses button {
 			min-height: 42px;
 			height: 44px;
-			font-size: min(1em, 3.85vw);
+			font-size: min(1em, 3.5vw);
 		}
 		.poses button:before {
 			display: none;
@@ -739,10 +823,9 @@
 		.choices {
 			gap: 1dvh;
 		}
-		h1,
-		.zahak h1 {
+		.signature h1 {
 			margin-top: 0;
-			font-size: min(7vw, 9dvh);
+			font-size: min(5vw, 8dvh);
 		}
 		.poses button {
 			min-height: 0;
@@ -756,6 +839,12 @@
 		.views,
 		.versions {
 			gap: 1.2em;
+		}
+		.strip a {
+			width: max(32px, min(4.6vw, 10dvh));
+		}
+		.strip img {
+			width: min(79%, 7.65dvh);
 		}
 		.tools button {
 			width: 35px;
