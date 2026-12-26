@@ -23,7 +23,7 @@ test.each(ids)('%s has the original and every published take for all four cues',
 		expect(
 			takes.filter((n) => n >= 5),
 			line
-		).toEqual(ids.indexOf(id) >= 8 ? [] : extra ? [5, 6, 7, 8] : [5, 6]);
+		).toEqual(ids.indexOf(id) >= 8 && id !== 'rudabeh' ? [] : extra ? [5, 6, 7, 8] : [5, 6]);
 	}
 });
 
@@ -37,6 +37,8 @@ function recordings(unavailable?: string, duration = 1) {
 	type Clip = { start: number; stop?: number; plucked?: boolean; offset?: number; length?: number };
 	const effects: Clip[] = [];
 	const efforts: Clip[] = [];
+	const calls: (Clip & { url: string })[] = [];
+	const foley: Clip[] = [];
 	const pans: { value: number }[] = [];
 	const clock = { now: 0 };
 	const disconnect = vi.fn();
@@ -104,6 +106,13 @@ function recordings(unavailable?: string, duration = 1) {
 						played.push(this.buffer.url);
 						timing.push({ start: when, rate: this.playbackRate.value });
 						queueMicrotask(this.onended);
+					} else if (this.buffer.url.includes('/announcer/')) {
+						const call = { url: this.buffer.url, start: when };
+						this.effect = call;
+						calls.push(call);
+					} else if (this.buffer.url.includes('foley.mp3')) {
+						this.effect = { start: when, offset, length };
+						foley.push(this.effect);
 					} else if (this.buffer.url.includes('efforts.mp3')) {
 						this.effect = { start: when, offset, length };
 						efforts.push(this.effect);
@@ -127,6 +136,8 @@ function recordings(unavailable?: string, duration = 1) {
 		impulses,
 		effects,
 		efforts,
+		calls,
+		foley,
 		pans,
 		clock,
 		disconnect
@@ -752,5 +763,127 @@ test('a super suppresses additional attack breaths and the defeated fighter reac
 	expect(efforts.map((c) => c.offset)).toEqual([7.9]);
 	audio.setMuted(true);
 	expect(efforts[0].stop).toBeLessThan(0.04);
+	audio.dispose();
+});
+
+test('a menu prefetch follows the actual picks and the second fighter holds the opening gate', async () => {
+	vi.useFakeTimers();
+	const { audio, requests, played } = recordings();
+	const fetchTake = fetch;
+	let release!: () => void;
+	const last = new Promise<void>((resolve) => {
+		release = resolve;
+	});
+	vi.stubGlobal('fetch', async (url: string) => {
+		const result = fetchTake(url);
+		if (url.endsWith('manticore/rival.mp3')) await last;
+		return result;
+	});
+	const picks = { 'rudabeh/rival': 6 } as const;
+	audio.preloadEntrances('rudabeh', 'manticore', picks);
+	audio.preloadEntrances('rudabeh', 'manticore', picks);
+	expect(requests).toEqual(['./audio/fa/rudabeh/rival-6.mp3', './audio/fa/manticore/rival.mp3']);
+	audio.setPicks(picks);
+	const ready = vi.fn();
+	const gate = audio.prepare('rudabeh', 'manticore')?.then(ready);
+	await vi.advanceTimersByTimeAsync(1500);
+	expect(ready).not.toHaveBeenCalled();
+	release();
+	await gate;
+	expect(ready).toHaveBeenCalledOnce();
+	expect(requests).toHaveLength(6);
+	audio.setScene('fight');
+	const match = createMatch('rudabeh', 'manticore');
+	audio.motion(match);
+	await vi.advanceTimersByTimeAsync(0);
+	match.phaseFrame = Math.ceil(FIRST_INTRO_FRAMES * 0.41);
+	audio.motion(match);
+	await vi.advanceTimersByTimeAsync(0);
+	expect(played).toEqual(requests.slice(0, 2));
+	audio.dispose();
+});
+
+test('a stalled take has a bounded wait and cannot double an installed Persian voice', async () => {
+	vi.useFakeTimers();
+	const { audio, played } = recordings();
+	const synth = speech([{ lang: 'fa-IR', localService: true }]);
+	const fetchTake = fetch;
+	let release!: () => void;
+	const slow = new Promise<void>((resolve) => {
+		release = resolve;
+	});
+	vi.stubGlobal('fetch', async (url: string) => {
+		if (url.endsWith('rostam/intro.mp3')) await slow;
+		return fetchTake(url);
+	});
+	const ready = vi.fn();
+	const gate = audio.prepare('rostam', 'zahak')?.then(ready);
+	await vi.advanceTimersByTimeAsync(4600);
+	expect(ready).toHaveBeenCalledOnce();
+	await gate;
+	audio.setScene('fight');
+	audio.motion(createMatch('rostam', 'zahak'));
+	await vi.advanceTimersByTimeAsync(410);
+	expect(synth.speak).toHaveBeenCalledOnce();
+	release();
+	await vi.advanceTimersByTimeAsync(10);
+	expect(played).toEqual([]);
+	audio.dispose();
+});
+
+test.each(ids)(
+	'the announcer calls the opening and names %s without driving the fighter mouth',
+	async (id) => {
+		const { audio, calls, clock } = recordings();
+		const other = id === 'kaveh' ? 'zahak' : 'kaveh';
+		await audio.prepare(other, id);
+		audio.setScene('fight');
+		audio.play('fight');
+		await Promise.resolve();
+		expect(calls[0].url).toBe('./audio/announcer/fight.mp3');
+		expect(audio.articulation).toBeUndefined();
+		clock.now = 5;
+		audio.play('win', 0, id);
+		await Promise.resolve();
+		expect(calls[1].url).toBe('./audio/announcer/' + id + '.mp3');
+		expect(calls[1].start).toBeGreaterThan(5.2);
+		audio.setScene('menu');
+		expect(calls[1].stop).toBeLessThan(5.04);
+		audio.dispose();
+	}
+);
+
+test('a pause or mute during a pending announcement prevents a late replay', async () => {
+	const { audio, calls } = recordings();
+	await audio.prepare('rudabeh', 'manticore');
+	audio.setScene('fight');
+	audio.play('fight');
+	audio.setScene('pause');
+	await Promise.resolve();
+	audio.setScene('fight');
+	audio.play('win', 0, 'manticore');
+	audio.setMuted(true);
+	await Promise.resolve();
+	expect(calls).toEqual([]);
+	audio.dispose();
+});
+
+test('a throw catches cloth once, then lands in gravel once', async () => {
+	const { audio, foley } = recordings();
+	await audio.prepare('rostam', 'zahak');
+	audio.setScene('fight');
+	const game = createMatch('rostam', 'zahak');
+	game.phase = 'fight';
+	const target = game.fighters[1];
+	target.action = 'thrown';
+	audio.motion(game);
+	audio.motion(game);
+	target.airborne = true;
+	audio.motion(game);
+	target.action = 'downed';
+	target.airborne = false;
+	audio.motion(game);
+	audio.motion(game);
+	expect(foley.map((v) => v.offset)).toEqual([0.05, 0.93]);
 	audio.dispose();
 });

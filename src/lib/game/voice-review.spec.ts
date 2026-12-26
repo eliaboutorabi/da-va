@@ -157,7 +157,7 @@ test('all 64 lines preserve the original IDs and accept only their recorded perf
 			const key = reviewKey(take);
 			const extra = ['rostam/rival', 'anahita/intro', 'sudabeh/win'].includes(key);
 			const numbers = takeNumbers(take);
-			if (ids.indexOf(id) >= 8) {
+			if (ids.indexOf(id) >= 8 && id !== 'rudabeh') {
 				expect(numbers).toEqual([0]);
 				notes[key] = '';
 				picks[key] = 0;
@@ -178,7 +178,7 @@ test('all 64 lines preserve the original IDs and accept only their recorded perf
 	expect(readPicks(picks)).toEqual(picks);
 	expect(readNotes(notes)).toEqual(notes);
 	const entries = retakes(readNotes(notes), readPicks(picks));
-	expect(entries).toHaveLength(166);
+	expect(entries).toHaveLength(174);
 	expect(entries.filter((entry) => entry.chosen)).toHaveLength(64);
 	expect(entries.every((entry) => entry.note === '')).toBe(true);
 });
@@ -210,7 +210,8 @@ test('matches use the reviewed performances and retain the unrated releases', ()
 		kaveh: [5, 5, 5, 6],
 		anahita: [2, 6, 5, 0],
 		'div-e-sepid': [0, 0, 2, 1],
-		sudabeh: [5, 6, 4, 8]
+		sudabeh: [5, 6, 4, 8],
+		rudabeh: [5, 5, 5, 5]
 	};
 	for (const id of Object.keys(mix) as (keyof typeof mix)[]) {
 		expect(lines.map((line) => defaultVariant({ id, line }))).toEqual(mix[id]);

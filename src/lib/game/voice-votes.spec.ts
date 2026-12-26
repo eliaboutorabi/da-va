@@ -33,10 +33,10 @@ test('only the original six auditioned lines accept the legacy ElevenLabs vote',
 	]);
 });
 
-test('all 32 ballots accept the original comparison take, both new performances and neither', () => {
+test('all 36 ballots accept the original comparison take, both new performances and neither', () => {
 	const takes = ballotLines;
 	expect(readVotes({ 'akvan/intro': { vote: 'game' }, 'jamshid/super': { vote: 6 } })).toEqual({});
-	expect(takes).toHaveLength(32);
+	expect(takes).toHaveLength(36);
 	for (const vote of ['game', 'neither', 5, 6] as const) {
 		const input = Object.fromEntries(
 			takes.map((take) => [reviewKey(take), { vote, note: '  صدا  ' }])
@@ -44,7 +44,7 @@ test('all 32 ballots accept the original comparison take, both new performances 
 		const votes = readVotes(input);
 		expect(votes).toEqual(input);
 		const entries = voteEntries(votes);
-		expect(entries).toHaveLength(32);
+		expect(entries).toHaveLength(36);
 		for (const [i, take] of takes.entries()) {
 			const entry = entries[i];
 			expect(entry).toMatchObject({
@@ -57,7 +57,7 @@ test('all 32 ballots accept the original comparison take, both new performances 
 			if (typeof vote === 'number') expect(entry).toMatchObject({ candidateVariant: vote });
 		}
 		const report = voteReport(votes);
-		expect(report.split('\n\n')).toHaveLength(32);
+		expect(report.split('\n\n')).toHaveLength(36);
 		if (typeof vote === 'number') expect(report).toContain('رأی من · ' + variantNames[vote]);
 	}
 });

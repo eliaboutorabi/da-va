@@ -63,7 +63,11 @@ const selected: Picks = {
 	'sudabeh/intro': 5,
 	'sudabeh/rival': 6,
 	'sudabeh/super': 4,
-	'sudabeh/win': 8
+	'sudabeh/win': 8,
+	'rudabeh/intro': 5,
+	'rudabeh/rival': 5,
+	'rudabeh/super': 5,
+	'rudabeh/win': 5
 };
 export const defaultVariant = (take: Take): Variant =>
 	selected[reviewKey(take)] ?? ballotBase(take);
@@ -77,7 +81,8 @@ const auditionCast = new Set<FighterId>([
 	'kaveh',
 	'anahita',
 	'div-e-sepid',
-	'sudabeh'
+	'sudabeh',
+	'rudabeh'
 ]);
 export function takeNumbers(take: Take) {
 	const edition = editions[reviewKey(take)];

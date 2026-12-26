@@ -10,7 +10,7 @@ const speakers: Record<FighterId, Partial<Record<Variant, string>>> = {
 	barbad: { 0: 'کریس' },
 	'fatemeh-khanum': { 0: 'ماتیلدا' },
 	ezhdeha: { 0: 'آدام' },
-	rudabeh: { 0: 'بلا' },
+	rudabeh: { 0: 'بلا', 5: 'آلیس', 6: 'آلیس' },
 	simurgh: { 0: 'سارا' },
 	manticore: { 0: 'هری' },
 	rostam: { 4: 'آدام', 5: 'برایان', 6: 'بیل', 7: 'جورج', 8: 'چارلی' },
@@ -29,6 +29,8 @@ export function performances(clip: Take & { takes: Variant[] }) {
 	return takes.map((v) => {
 		const vote: Vote =
 			v === eleven ? 'eleven' : v === 5 || v === 6 || v === 7 || v === 8 ? v : 'game';
-		return { v, vote, speaker: speakers[clip.id][v] };
+		const speaker =
+			clip.id === 'rudabeh' && clip.line === 'rival' && v === 6 ? 'لورا' : speakers[clip.id][v];
+		return { v, vote, speaker };
 	});
 }
