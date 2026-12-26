@@ -1,5 +1,6 @@
 import { fighterAsset } from './render/asset';
 import { Announcer } from './announcer';
+import { decodeVoiceFile, readVoiceFile } from './voice-file';
 import { sampleVoice, voiceTrack, type VoiceTrack } from './articulation';
 import { barbat } from './barbat';
 import { moves, weapons } from './game/moves';
@@ -380,10 +381,13 @@ export class GameAudio {
 	private entrances = new Map<string, Promise<ArrayBuffer | undefined>>();
 	private picks: Picks = {};
 	private prepared = new Map<string, Promise<Recording | undefined>>();
+	private decoded = new Map<string, Recording>();
+	private missing = false;
 	private sample?: VoiceSource;
 	private match?: Match;
 	private phase?: Match['phase'];
 	private entrant?: number;
+	private announcedRound?: number;
 	private context?: AudioContext;
 	private venue: Venue = 'damavand';
 	private echo?: ArenaEcho;
@@ -415,6 +419,16 @@ export class GameAudio {
 	private abort = new AbortController();
 	private menu?: MenuAudio;
 	private pending?: { name: Sound; pan: number; time: number };
+
+	/** The browser has not yet allowed this page to send audio to the device. */
+	get needsGesture() {
+		return !this.muted && !!this.context && this.context.state !== 'running';
+	}
+
+	/** At least one chosen opening line or the starting call failed to decode. */
+	get entranceMissing() {
+		return !this.muted && this.missing;
+	}
 
 	/** Call directly from a user gesture, including after an OS audio interruption. */
 	unlock() {
@@ -480,7 +494,7 @@ export class GameAudio {
 		for (const path of this.entrances.keys()) if (!wanted.has(path)) this.entrances.delete(path);
 		for (const path of wanted) {
 			if (this.voices.has(path) || this.entrances.has(path)) continue;
-			const request = this.voiceBytes(path);
+			const request = readVoiceFile('.' + path, this.abort.signal, 'high');
 			this.entrances.set(path, request);
 			void request.then((data) => {
 				if (!data && this.entrances.get(path) === request) this.entrances.delete(path);
@@ -495,6 +509,7 @@ export class GameAudio {
 		this.resetFootsteps();
 		this.clearLine();
 		this.entrant = undefined;
+		this.announcedRound = undefined;
 		this.opponents = [a, b];
 		this.match = undefined;
 		this.phase = undefined;
@@ -502,33 +517,54 @@ export class GameAudio {
 		this.updateScore();
 		this.unlock();
 		this.prepared.clear();
+		this.missing = false;
+		const decoded = new Map<string, Recording>();
+		this.decoded = decoded;
 		// Some engines enumerate the local voices asynchronously on first use.
 		if (typeof speechSynthesis !== 'undefined') speechSynthesis.getVoices();
 		const ctx = this.context;
-		if (!ctx) return;
+		if (!ctx) {
+			this.missing = true;
+			return;
+		}
 		const opening = openingLine(a, b);
-		const pair: Promise<Recording | undefined>[] = [];
+		const pair: Promise<void>[] = [];
+		let unavailable = false;
+		const fighters = new Set([a, b]);
 		for (const line of [opening, 'super', 'win'] as const) {
-			for (const id of [a, b]) {
-				const clip = this.warm(id, line, ctx);
-				if (!clip) continue;
-				this.prepared.set(reviewKey({ id, line }), clip);
-				if (line === opening) pair.push(clip);
+			for (const id of fighters) {
+				const clip = this.warm(id, line, ctx, undefined, () => {
+					if (line === opening) unavailable = true;
+				});
+				if (!clip) {
+					if (line === opening) unavailable = true;
+					continue;
+				}
+				const key = reviewKey({ id, line });
+				this.prepared.set(key, clip);
+				const ready = clip.then((recording) => {
+					if (this.decoded !== decoded || this.abort.signal.aborted) return;
+					if (recording) decoded.set(key, recording);
+					else if (line === opening) unavailable = true;
+				});
+				if (line === opening) pair.push(ready);
 			}
 		}
-		// Start both camera cuts with their decoded performances ready. Put
-		// an upper bound on a stalled network while the stage loads in parallel.
+		// A match can be replaced while its clips are still downloading.
+		// Never publish a stale failure or a different pair's recordings.
 		const call = this.announcer?.prepare(a, b);
-		return new Promise<void>((resolve) => {
-			const timer = setTimeout(resolve, 4500);
-			void Promise.all([...pair, call]).then(() => {
-				clearTimeout(timer);
-				resolve();
-			});
+		return Promise.all([Promise.all(pair), call]).then(([, fight]) => {
+			if (this.decoded === decoded) this.missing = unavailable || !fight;
 		});
 	}
 
-	private warm(id: FighterId, kind: Line, ctx: AudioContext, requested?: Variant) {
+	private warm(
+		id: FighterId,
+		kind: Line,
+		ctx: AudioContext,
+		requested?: Variant,
+		onFallback?: () => void
+	) {
 		// An explicit audition must never silently present another recording
 		// under the requested label.
 		if (requested !== undefined) return this.cachedVoice(id, kind, ctx, requested);
@@ -536,7 +572,10 @@ export class GameAudio {
 		const clip = this.cachedVoice(id, kind, ctx, variant);
 		if (variant === 0) return clip;
 		// Fall back to the original in a match, keeping failures out of the cache.
-		const original = () => this.cachedVoice(id, kind, ctx, 0);
+		const original = () => {
+			onFallback?.();
+			return this.cachedVoice(id, kind, ctx, 0);
+		};
 		return clip ? clip.then((recording) => recording ?? original()) : original();
 	}
 
@@ -641,32 +680,18 @@ export class GameAudio {
 			step.action = 'idle';
 		}
 	}
-	private async voiceBytes(path: string) {
-		try {
-			const url = this.studio ? fighterAsset(path.slice(1)) : '.' + path;
-			const response = await fetch(url, {
-				signal: this.abort.signal,
-				priority: /\/(intro|rival)/.test(path) ? 'high' : 'auto'
-			});
-			if (response.ok) return await response.arrayBuffer();
-		} catch {
-			// A dropped request can fall back to a local Persian voice.
-		}
-		return undefined;
-	}
-
 	private async voiceBuffer(path: string, ctx: AudioContext) {
-		const request = this.entrances.get(path) ?? this.voiceBytes(path);
+		const request = this.entrances.get(path);
 		// Decoding transfers the ArrayBuffer, so only one consumer owns it.
 		this.entrances.delete(path);
-		const bytes = await request;
-		if (!bytes || this.abort.signal.aborted) return;
-		try {
-			const buffer = await ctx.decodeAudioData(bytes);
-			return { buffer, track: voiceTrack(buffer) };
-		} catch {
-			return;
-		}
+		const buffer = await decodeVoiceFile(
+			ctx,
+			this.studio ? fighterAsset(path.slice(1)) : '.' + path,
+			this.abort.signal,
+			/\/(intro|rival)/.test(path) ? 'high' : 'auto',
+			request
+		);
+		if (buffer && !this.abort.signal.aborted) return { buffer, track: voiceTrack(buffer) };
 	}
 
 	private underSpeech(active: boolean, kind?: Line) {
@@ -719,6 +744,7 @@ export class GameAudio {
 	// missing recording. A late load can never start in the next fighter's shot.
 	private say(id: FighterId, kind: Line) {
 		this.clearLine();
+		this.announcer?.stop();
 		const captionMs = kind === 'win' ? 2950 : kind === 'super' ? 1910 : 2500;
 		const current: ActiveLine = {
 			id,
@@ -728,17 +754,13 @@ export class GameAudio {
 		this.line = current;
 		this.onLine?.(id, kind);
 		if (this.muted || typeof document === 'undefined' || document.hidden) return;
-		const clip = this.prepared.get(reviewKey({ id, line: kind }));
+		const key = reviewKey({ id, line: kind });
+		const clip = this.prepared.get(key);
 		if (!clip) {
 			this.speakLocal(current);
 			return;
 		}
-		const requested = performance.now();
-		current.fallback = setTimeout(() => {
-			if (this.line === current && !current.stopped && !this.muted && !document.hidden)
-				this.speakLocal(current);
-		}, 400);
-		void clip.then((recording) => {
+		const play = (recording?: Recording, wait = 0) => {
 			clearTimeout(current.fallback);
 			const ctx = this.context;
 			if (
@@ -750,8 +772,7 @@ export class GameAudio {
 				document.hidden
 			)
 				return;
-			const wait = (performance.now() - requested) / 1000;
-			if (wait > 0.4 || current.utterance || current.waiting) return;
+			if (current.utterance || current.waiting) return;
 			if (!recording) {
 				this.speakLocal(current);
 				return;
@@ -789,7 +810,22 @@ export class GameAudio {
 			const start = ctx.currentTime + lead;
 			current.mouth = { start, rate: source.playbackRate.value, track };
 			source.start(start);
-		});
+		};
+		// This call runs before the first WebGL draw. A Promise callback can
+		// be delayed by shader compilation for longer than a whole syllable.
+		const ready = this.decoded.get(key);
+		if (ready) play(ready);
+		else {
+			const requested = performance.now();
+			current.fallback = setTimeout(() => {
+				if (this.line === current && !current.stopped && !this.muted && !document.hidden)
+					this.speakLocal(current);
+			}, 400);
+			void clip.then((recording) => {
+				const wait = (performance.now() - requested) / 1000;
+				if (wait <= 0.4) play(recording, wait);
+			});
+		}
 	}
 
 	// No remote synthesis, implicit default voice or transliteration. The
@@ -904,11 +940,15 @@ export class GameAudio {
 		this.stopCombat();
 		this.stopPreview();
 		this.scene = scene;
-		if (scene !== 'fight') this.clearLine();
+		if (scene !== 'fight') {
+			this.clearLine();
+			// The camera restarts the interrupted portrait on resume.
+			this.entrant = undefined;
+		}
 		if (scene === 'menu') {
 			this.fighting = false;
 			this.match = undefined;
-			this.entrant = undefined;
+			this.announcedRound = undefined;
 		}
 		this.updateScore();
 	}
@@ -956,7 +996,7 @@ export class GameAudio {
 
 	/** Advance captions on simulation ticks, including while muted. */
 	motion(match: Match & { phaseFrame?: number }) {
-		if (this.abort.signal.aborted) return;
+		if (this.abort.signal.aborted || this.scene === 'pause' || this.needsGesture) return;
 		const phase = match.phase;
 		const shot =
 			phase === 'ready' && match.round === 1
@@ -987,7 +1027,7 @@ export class GameAudio {
 		}
 		this.match = match;
 		this.phase = phase;
-		if (!this.context || this.muted || document.hidden || this.scene === 'pause') return;
+		if (!this.context || this.muted || document.hidden) return;
 		if (knockout) {
 			for (let i = 0; i < 2; i++) {
 				if (match.fighters[i].action === 'ko') this.effort(i, 'fall', 0.93, 0.061);
@@ -1145,6 +1185,12 @@ export class GameAudio {
 
 	play(name: Sound, pan = 0, fighter?: FighterId, move?: Action) {
 		if (this.abort.signal.aborted) return;
+		if (name === 'fight' && this.scene === 'fight') {
+			if (this.needsGesture) return;
+			const round = this.match?.round ?? 1;
+			if (this.announcedRound === round) return;
+			this.announcedRound = round;
+		}
 		if (name === 'super' && fighter) this.say(fighter, 'super');
 		if (name === 'fight' && (this.line?.kind === 'intro' || this.line?.kind === 'rival'))
 			this.clearLine();
@@ -1453,6 +1499,7 @@ export class GameAudio {
 		this.abort.abort();
 		this.entrances.clear();
 		this.prepared.clear();
+		this.decoded.clear();
 		this.voices.clear();
 		this.bed = undefined;
 		this.match = undefined;

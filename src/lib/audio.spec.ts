@@ -41,6 +41,7 @@ function recordings(unavailable?: string, duration = 1) {
 	const foley: Clip[] = [];
 	const pans: { value: number }[] = [];
 	const clock = { now: 0 };
+	const device = { state: 'running', blocked: false };
 	const disconnect = vi.fn();
 	vi.stubGlobal('document', new EventTarget());
 	vi.stubGlobal('fetch', (url: string) => {
@@ -51,7 +52,14 @@ function recordings(unavailable?: string, duration = 1) {
 	vi.stubGlobal(
 		'AudioContext',
 		class {
-			state = 'running';
+			get state() {
+				return device.state;
+			}
+			resume() {
+				if (device.blocked) return Promise.reject(new Error('activation required'));
+				device.state = 'running';
+				return Promise.resolve();
+			}
 			get currentTime() {
 				return clock.now;
 			}
@@ -140,6 +148,7 @@ function recordings(unavailable?: string, duration = 1) {
 		foley,
 		pans,
 		clock,
+		device,
 		disconnect
 	};
 }
@@ -344,11 +353,11 @@ test('a late challenge fits the camera cut without changing the audition speed',
 	const { audio, timing } = recordings(undefined, duration);
 	await audio.preview('kaveh', 'rival', 5);
 	audio.setPicks({ 'kaveh/rival': 5 });
-	await audio.prepare('kaveh', 'zahak');
+	const opening = audio.prepare('kaveh', 'zahak');
 	audio.setScene('fight');
 	audio.motion(createMatch('kaveh', 'zahak'));
 	vi.advanceTimersByTime(120);
-	await Promise.resolve();
+	await opening;
 	expect(timing[0].rate).toBe(1);
 	expect(timing[1].rate).toBeLessThanOrEqual(1.09);
 	expect(0.12 + duration / timing[1].rate).toBeLessThan((FIRST_INTRO_FRAMES * 0.41) / FPS);
@@ -803,7 +812,7 @@ test('a menu prefetch follows the actual picks and the second fighter holds the 
 	audio.dispose();
 });
 
-test('a stalled take has a bounded wait and cannot double an installed Persian voice', async () => {
+test('a stalled take needs an explicit decision and cannot double an installed Persian voice', async () => {
 	vi.useFakeTimers();
 	const { audio, played } = recordings();
 	const synth = speech([{ lang: 'fa-IR', localService: true }]);
@@ -819,8 +828,11 @@ test('a stalled take has a bounded wait and cannot double an installed Persian v
 	const ready = vi.fn();
 	const gate = audio.prepare('rostam', 'zahak')?.then(ready);
 	await vi.advanceTimersByTimeAsync(4600);
+	expect(ready).not.toHaveBeenCalled();
+	await vi.advanceTimersByTimeAsync(20_000);
 	expect(ready).toHaveBeenCalledOnce();
 	await gate;
+	expect(audio.entranceMissing).toBe(true);
 	audio.setScene('fight');
 	audio.motion(createMatch('rostam', 'zahak'));
 	await vi.advanceTimersByTimeAsync(410);
@@ -853,7 +865,7 @@ test.each(ids)(
 	}
 );
 
-test('a pause or mute during a pending announcement prevents a late replay', async () => {
+test('a pause or mute silences a scheduled announcement without a late replay', async () => {
 	const { audio, calls } = recordings();
 	await audio.prepare('rudabeh', 'manticore');
 	audio.setScene('fight');
@@ -864,7 +876,8 @@ test('a pause or mute during a pending announcement prevents a late replay', asy
 	audio.play('win', 0, 'manticore');
 	audio.setMuted(true);
 	await Promise.resolve();
-	expect(calls).toEqual([]);
+	expect(calls).toHaveLength(2);
+	for (const call of calls) expect(call.stop).toBeLessThan(0.04);
 	audio.dispose();
 });
 
@@ -907,5 +920,174 @@ test('a cold start can skip the entrance and still hear the opening call', async
 	audio.play('fight');
 	await Promise.resolve();
 	expect(calls.map((call) => call.url)).toEqual(['./audio/announcer/fight.mp3']);
+	audio.dispose();
+});
+
+test('a cold draw cannot starve either portrait or the round call', async () => {
+	vi.useFakeTimers();
+	const { audio, played, calls, clock } = recordings();
+	const match = createMatch('rudabeh', 'manticore');
+	await audio.prepare('rudabeh', 'manticore');
+	expect(audio.entranceMissing).toBe(false);
+	audio.setScene('fight');
+	const render = () => {
+		// A synchronous shader compile blocks microtasks, but Web Audio
+		// has already received the start command.
+		clock.now += 0.9;
+		vi.advanceTimersByTime(900);
+	};
+	audio.motion(match);
+	render();
+	expect(played).toEqual(['./audio/fa/rudabeh/rival-5.mp3']);
+	match.phaseFrame = Math.ceil(FIRST_INTRO_FRAMES * 0.41);
+	audio.motion(match);
+	render();
+	expect(played).toEqual(['./audio/fa/rudabeh/rival-5.mp3', './audio/fa/manticore/rival.mp3']);
+	match.phase = 'fight';
+	audio.motion(match);
+	audio.play('fight');
+	render();
+	expect(calls).toHaveLength(1);
+	await vi.advanceTimersByTimeAsync(0);
+	expect(calls).toHaveLength(1);
+	expect(played).toHaveLength(2);
+	audio.dispose();
+});
+
+test('a long but healthy request waits for the selected take rather than dropping the line', async () => {
+	vi.useFakeTimers();
+	const { audio, played, requests } = recordings();
+	const get = fetch;
+	const response = Promise.withResolvers<void>();
+	vi.stubGlobal('fetch', async (url: string) => {
+		if (url.endsWith('/rostam/rival-7.mp3')) await response.promise;
+		return get(url);
+	});
+	audio.setPicks({ 'rostam/rival': 7 });
+	const ready = vi.fn();
+	const opening = audio.prepare('rostam', 'div-e-sepid')?.then(ready);
+	await vi.advanceTimersByTimeAsync(7600);
+	expect(ready).not.toHaveBeenCalled();
+	response.resolve();
+	await opening;
+	expect(audio.entranceMissing).toBe(false);
+	audio.setScene('fight');
+	audio.motion(createMatch('rostam', 'div-e-sepid'));
+	expect(played).toEqual(['./audio/fa/rostam/rival-7.mp3']);
+	expect(requests).not.toContain('./audio/fa/rostam/rival.mp3');
+	audio.dispose();
+});
+
+test('a failed first response retries the same choice and the starting call without stale cache', async () => {
+	const { audio, played, calls } = recordings();
+	const get = fetch;
+	const failures = new Set(['./audio/fa/rudabeh/intro-5.mp3', './audio/announcer/fight.mp3']);
+	const retries: string[] = [];
+	vi.stubGlobal('fetch', async (url: string, options: RequestInit) => {
+		if (failures.delete(url)) return { ok: false };
+		if (options.cache === 'reload') retries.push(url);
+		return get(url);
+	});
+	await audio.prepare('rudabeh', 'kaveh');
+	expect(retries.sort()).toEqual(['./audio/announcer/fight.mp3', './audio/fa/rudabeh/intro-5.mp3']);
+	expect(audio.entranceMissing).toBe(false);
+	audio.setScene('fight');
+	audio.motion(createMatch('rudabeh', 'kaveh'));
+	audio.play('fight');
+	expect(played).toEqual(['./audio/fa/rudabeh/intro-5.mp3']);
+	expect(calls).toHaveLength(1);
+	audio.dispose();
+});
+
+test.each(['./audio/fa/zahak/intro-1.mp3', './audio/announcer/fight.mp3'])(
+	'a missing %s permits a clean retry without fetching the entire cast again',
+	async (missing) => {
+		const { audio, requests, played, calls } = recordings();
+		const get = fetch;
+		let attempts = 0;
+		vi.stubGlobal('fetch', async (url: string) => {
+			if (url === missing && ++attempts <= 2) return { ok: false };
+			return get(url);
+		});
+		await audio.prepare('rostam', 'zahak');
+		expect(audio.entranceMissing).toBe(true);
+		audio.setMuted(true);
+		expect(audio.entranceMissing).toBe(false);
+		audio.setMuted(false);
+		expect(audio.entranceMissing).toBe(true);
+		await audio.prepare('rostam', 'zahak');
+		expect(attempts).toBe(3);
+		expect(requests.filter((path) => path.endsWith('rostam/intro.mp3'))).toHaveLength(1);
+		expect(audio.entranceMissing).toBe(false);
+		audio.setScene('fight');
+		const match = createMatch('rostam', 'zahak');
+		audio.motion(match);
+		match.phaseFrame = Math.ceil(FIRST_INTRO_FRAMES * 0.41);
+		audio.motion(match);
+		audio.play('fight');
+		expect(played).toEqual(['./audio/fa/rostam/intro.mp3', './audio/fa/zahak/intro-1.mp3']);
+		expect(calls).toHaveLength(1);
+		audio.dispose();
+	}
+);
+
+test('suspended output does not consume the opening before the unlocking gesture', async () => {
+	const { audio, device, played, calls } = recordings();
+	device.state = 'suspended';
+	device.blocked = true;
+	await audio.prepare('rostam', 'zahak');
+	expect(audio.entranceMissing).toBe(false);
+	expect(audio.needsGesture).toBe(true);
+	const match = createMatch('rostam', 'zahak');
+	audio.setScene('fight');
+	audio.motion(match);
+	audio.play('fight');
+	expect(played).toEqual([]);
+	expect(calls).toEqual([]);
+	device.blocked = false;
+	audio.unlock();
+	expect(audio.needsGesture).toBe(false);
+	audio.motion(match);
+	audio.motion(match);
+	audio.play('fight');
+	expect(played).toHaveLength(1);
+	expect(calls).toHaveLength(1);
+	audio.dispose();
+});
+
+test('a paused portrait restarts only its own line and later rounds call the fight once each', async () => {
+	const { audio, played, calls } = recordings();
+	const match = createMatch('rostam', 'zahak');
+	await audio.prepare('rostam', 'zahak');
+	audio.setScene('fight');
+	audio.motion(match);
+	match.phaseFrame = Math.ceil(FIRST_INTRO_FRAMES * 0.41);
+	audio.motion(match);
+	audio.setScene('pause');
+	audio.motion(match);
+	audio.setScene('fight');
+	audio.motion(match);
+	audio.motion(match);
+	for (const round of [1, 2, 3]) {
+		match.round = round;
+		match.phase = 'ready';
+		audio.motion(match);
+		match.phase = 'fight';
+		audio.motion(match);
+		audio.play('fight');
+		audio.play('fight');
+	}
+	expect(calls).toHaveLength(3);
+	expect(played).toEqual([
+		'./audio/fa/rostam/intro.mp3',
+		'./audio/fa/zahak/intro-1.mp3',
+		'./audio/fa/zahak/intro-1.mp3'
+	]);
+	await audio.prepare('rostam', 'zahak');
+	audio.setScene('fight');
+	audio.motion(createMatch('rostam', 'zahak'));
+	audio.play('fight');
+	expect(calls).toHaveLength(4);
+	expect(played.at(-1)).toBe('./audio/fa/rostam/intro.mp3');
 	audio.dispose();
 });
