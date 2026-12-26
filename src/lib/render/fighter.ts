@@ -212,154 +212,182 @@ function grip(weapon: Mesh, palmDepth = 3) {
 	};
 }
 
-// Guard positions [reach, height above the hip, distance from the spine] in cm.
-// The rear elbow stays behind the wrist, including Zahak's chambered claw.
-const stances = {
+// A fighter settles from their own resting posture into the load angles
+// used by the strike and reaction curves. Distances are local centimetres.
+type Wrist = readonly [reach: number, heightAboveHips: number, clearance: number];
+type Stance = {
+	hips: number;
+	stride: number;
+	lean: number;
+	twist: number;
+	load: readonly [hipHeight: number, lean: number, twist: number];
+	near: Wrist;
+	far: Wrist;
+	tempo: number;
+};
+
+const stances: Record<FighterId, Stance> = {
 	jamshid: {
-		hips: 103,
-		stride: 42,
-		lean: 0.06,
-		twist: 0.74,
-		near: [18, 44, 38],
-		far: [71, 58, 18],
-		tempo: 3.25
+		hips: 104,
+		stride: 34,
+		lean: 0,
+		twist: 0.92,
+		load: [103, 0.06, 0.74],
+		near: [18, 31, 34],
+		far: [42, -6, 33],
+		tempo: 1.84
 	},
 	akvan: {
 		hips: 96,
-		stride: 59,
-		lean: 0.33,
-		twist: 0.71,
-		near: [15, 28, 47],
-		far: [79, 49, 24],
-		tempo: 4.6
+		stride: 52,
+		lean: 0.282,
+		twist: 0.82,
+		load: [96, 0.33, 0.71],
+		near: [16, 7, 44],
+		far: [75, 28, 26],
+		tempo: 3.01
 	},
 	barbad: {
-		hips: 101,
-		stride: 46,
-		lean: 0.09,
-		twist: 0.87,
-		near: [24, 50, 30],
-		far: [61, 33, 23],
-		tempo: 5.2
+		hips: 103,
+		stride: 36,
+		lean: 0.085,
+		twist: 0.84,
+		load: [101, 0.09, 0.87],
+		near: [4, 6, 35],
+		far: [51, 40, 21],
+		tempo: 2.6
 	},
 	'fatemeh-khanum': {
-		hips: 99,
-		stride: 34,
-		lean: 0.02,
-		twist: 0.72,
-		near: [22, 40, 42],
-		far: [65, 45, 22],
-		tempo: 3.9
+		hips: 100,
+		stride: 31,
+		lean: 0.015,
+		twist: 0.98,
+		load: [99, 0.02, 0.72],
+		near: [27, 35, 42],
+		far: [40, 2, 35],
+		tempo: 2.38
 	},
 	ezhdeha: {
-		hips: 95,
-		stride: 57,
-		lean: 0.28,
-		twist: 0.69,
-		near: [8, 25, 42],
-		far: [76, 40, 28],
-		tempo: 3.8
+		hips: 97,
+		stride: 49,
+		lean: 0.2,
+		twist: 0.83,
+		load: [95, 0.28, 0.69],
+		near: [-11, -5, 40],
+		far: [52, 19, 28],
+		tempo: 2.52
 	},
 	rudabeh: {
-		hips: 100,
-		stride: 50,
-		lean: 0.14,
-		twist: 0.89,
-		near: [32, 52, 29],
-		far: [75, 48, 15],
-		tempo: 4.9
+		hips: 101,
+		stride: 38,
+		lean: 0.036,
+		twist: 0.72,
+		load: [100, 0.14, 0.89],
+		near: [-14, 10, 39],
+		far: [42, -4, 24],
+		tempo: 2.39
 	},
 	simurgh: {
-		hips: 102,
-		stride: 43,
-		lean: 0.08,
-		twist: 0.66,
-		near: [-13, 27, 44],
-		far: [74, 48, 25],
-		tempo: 3.3
+		hips: 104,
+		stride: 36,
+		lean: 0.046,
+		twist: 0.88,
+		load: [102, 0.08, 0.66],
+		near: [-25, 2, 49],
+		far: [52, 6, 43],
+		tempo: 1.95
 	},
 	manticore: {
-		hips: 92,
-		stride: 60,
-		lean: 0.39,
-		twist: 0.72,
-		near: [19, 21, 40],
-		far: [81, 38, 31],
-		tempo: 5.3
+		hips: 91,
+		stride: 51,
+		lean: 0.38,
+		twist: 0.97,
+		load: [92, 0.39, 0.72],
+		near: [13, 8, 48],
+		far: [76, 17, 35],
+		tempo: 3.2
 	},
 	rostam: {
-		hips: 93,
-		stride: 59,
-		lean: 0.27,
-		twist: 0.51,
-		near: [14, 32, 36],
-		far: [66, 54, 26],
-		tempo: 4.2
+		hips: 101,
+		stride: 42,
+		lean: 0.12,
+		twist: 0.71,
+		load: [93, 0.27, 0.51],
+		near: [6, 5, 40],
+		far: [58, 24, 25],
+		tempo: 2.58
 	},
 	zahak: {
-		hips: 99,
-		stride: 54,
-		lean: 0.3,
-		twist: 0.74,
-		near: [24, 44, 37],
-		far: [77, 52, 19],
-		tempo: 3.1
+		hips: 103,
+		stride: 37,
+		lean: 0.025,
+		twist: 0.65,
+		load: [99, 0.3, 0.74],
+		near: [-6, -5, 40],
+		far: [45, -5, 28],
+		tempo: 1.72
 	},
 	gordafarid: {
-		hips: 98,
-		stride: 51,
-		lean: 0.2,
-		twist: 0.81,
-		near: [29, 59, 31],
-		far: [69, 56, 17],
-		tempo: 6.4
+		hips: 100,
+		stride: 43,
+		lean: 0.1,
+		twist: 0.66,
+		load: [98, 0.2, 0.81],
+		near: [7, 8, 36],
+		far: [58, 31, 21],
+		tempo: 3.14
 	},
 	'ibn-sina': {
-		hips: 101,
-		stride: 44,
-		lean: 0.12,
-		twist: 0.69,
-		near: [20, 27, 29],
-		far: [63, 59, 12],
-		tempo: 3.4
+		hips: 104,
+		stride: 31,
+		lean: 0.025,
+		twist: 0.87,
+		load: [101, 0.12, 0.69],
+		near: [22, 40, 23],
+		far: [36, -4, 25],
+		tempo: 1.91
 	},
 	kaveh: {
-		hips: 95,
-		stride: 54,
-		lean: 0.24,
-		twist: 0.86,
-		near: [-1, 19, 43],
-		far: [63, 54, 12],
-		tempo: 4.1
+		hips: 98,
+		stride: 46,
+		lean: 0.16,
+		twist: 0.76,
+		load: [95, 0.24, 0.86],
+		near: [-5, 14, 44],
+		far: [49, 9, 28],
+		tempo: 2.74
 	},
 	anahita: {
-		hips: 102,
-		stride: 46,
-		lean: 0.04,
-		twist: 0.95,
-		near: [22, 24, 24],
-		far: [71, 48, 12],
-		tempo: 3.8
+		hips: 104,
+		stride: 33,
+		lean: 0.026,
+		twist: 0.81,
+		load: [102, 0.04, 0.95],
+		near: [-11, -4, 45],
+		far: [67, 26, 23],
+		tempo: 2.02
 	},
 	'div-e-sepid': {
-		hips: 92,
-		stride: 61,
-		lean: 0.39,
-		twist: 0.65,
-		near: [3, 20, 46],
-		far: [84, 31, 24],
-		tempo: 3.25
+		hips: 96,
+		stride: 52,
+		lean: 0.286,
+		twist: 0.97,
+		load: [92, 0.39, 0.65],
+		near: [-11, 2, 51],
+		far: [63, 15, 35],
+		tempo: 2.25
 	},
 	sudabeh: {
-		hips: 103,
-		stride: 40,
-		lean: -0.04,
-		twist: 0.7,
-		near: [16, 42, 28],
-		far: [55, 61, 11],
-		tempo: 3.2
+		hips: 104,
+		stride: 29,
+		lean: -0.033,
+		twist: 0.64,
+		load: [103, -0.04, 0.7],
+		near: [-4, -10, 36],
+		far: [43, 51, 14],
+		tempo: 1.88
 	}
-} as const;
+};
 
 export type Motion = Pose & { x?: number; y?: number };
 export type Costume = (root: Group) => {
@@ -422,8 +450,15 @@ export function createFighter(id: FighterId, costume?: Costume) {
 		head = joint(art.head, 'head'),
 		sash = joint(art.sash, 'sash');
 	head.userData.expression = expressionRig.features;
-	const gown = princess ? drapeSkirt(sash) : null;
-	const plumage = mythicRig(id, part, torso);
+	// A scan already has its clothes, hair and jewelry. Keep only the
+	// separately moving appendages and the props used by the choreography.
+	function accessory(shape: Sculpt, name: string) {
+		const mesh = part(shape, name);
+		mesh.userData.keepWithCostume = true;
+		return mesh;
+	}
+	const gown = princess && !costume ? drapeSkirt(sash) : null;
+	const plumage = costume && trickster ? null : mythicRig(id, accessory, torso);
 	const torsoWidth = warrior || king || hero || scholar ? 1.077 : 1;
 	torso.scale.set(build * torsoWidth, 1, build * torsoWidth);
 	head.scale.setScalar(
@@ -456,21 +491,28 @@ export function createFighter(id: FighterId, costume?: Costume) {
 			shin
 		};
 	});
-	const veil = warrior ? part(details.braid()) : scholar ? part(details.turban()) : null;
-	const cloak =
-		king && !costume
+	const veil = costume
+		? null
+		: warrior
+			? part(details.braid())
+			: scholar
+				? part(details.turban())
+				: null;
+	const cloak = costume
+		? null
+		: king
 			? part(details.cape('#b20e27', 115, 62))
 			: scholar
 				? part(details.cape('#027676', 52, 27))
 				: null;
 	const windCloth = cloak ? details.fabric(cloak, king ? 115 : 52) : null;
 
-	const gear = equipment(id);
+	const gear = !costume || cup || bard || smith ? equipment(id) : {};
 	// The lute has two contacts, one at the frets and one on the soundboard.
 	const stringPoint = new Vector3();
 	let playing = 0;
-	const back = gear.back ? part(gear.back, 'mantle') : null;
-	const prop = gear.hand ? part(gear.hand, 'cup') : null;
+	const back = gear.back && (!costume || smith || bard) ? accessory(gear.back, 'mantle') : null;
+	const prop = gear.hand ? accessory(gear.hand, 'cup') : null;
 	const grasp = prop ? grip(prop) : null;
 	const blade = weapon(id, material);
 	bakeOcclusion(blade.geometry);
@@ -544,8 +586,11 @@ export function createFighter(id: FighterId, costume?: Costume) {
 		const targetRise = Math.max(-30, Math.min(24, 138 * (targetScale / scale - 1)));
 		walkWeight = mix(walkWeight, action === 'walk' ? 1 : 0, blend);
 		if (moving) walkSign = moving;
-		brace = mix(brace, action === 'block' ? 1 : 0, blend);
-		crouch = mix(crouch, crouching || action === 'crouch' ? 1 : 0, blend);
+		// Keep the first two ticks of a block from snapping a resting fist
+		// all the way to the cheek. The visual weight is held in hitstop.
+		const settleStep = dt >= 0 ? dt * FPS : Infinity;
+		brace = clamp(brace + settleStep * (action === 'block' ? 0.18 : -0.15));
+		crouch = clamp(crouch + settleStep * (crouching || action === 'crouch' ? 0.24 : -0.2));
 		if (dt < 0) landingAt = -Infinity;
 		if (!airborne && jumping > 0 && dt > 0 && dt < 0.09) landingAt = t;
 		// Put the feet down on the landing tick; let the hips absorb it.
@@ -625,7 +670,7 @@ export function createFighter(id: FighterId, costume?: Costume) {
 				(move ||
 					action === 'thrown' ||
 					action === 'hit' ||
-					action === 'block' ||
+					(action === 'block' && previousAction !== 'idle') ||
 					action === 'victory' ||
 					action === 'ko');
 			transition =
@@ -756,9 +801,21 @@ export function createFighter(id: FighterId, costume?: Costume) {
 			gait = (gait + (dt * walkSign * speed) / halfStride + 4) % 4;
 		}
 		const step = walkWeight * (1 - Math.abs(((gait + 1) % 4) - 2));
+		// Relax out of the high guard when no one is in reach. Entering
+		// striking distance lowers the hips and draws both arms in before
+		// the first strike. This anticipation never grants a combat block.
+		const load = Math.max(drive, hurt, fall, dash, low, guard, win);
+		const ready = Math.max(inside, 0.5 * walkWeight, guard, crouch, wind, drive);
+		const rest = 1 - Math.max(ready, win, hurt, fall, entry, low, jumping, draw);
+		// Preserve the original line of each blow. Settle from the fighter's
+		// own idle stance into a lower, braced posture over the startup.
+		const [heightOnLoad, leanOnLoad, twistOnLoad] = stance.load;
+		const hipHeight = mix(stance.hips, heightOnLoad, load);
+		const pitch = mix(stance.lean, leanOnLoad, load);
+		const turn = mix(stance.twist, twistOnLoad, load);
 		const breathCycle = Math.sin(t * stance.tempo);
 		const bob = 1 - Math.max(strike, fall, win);
-		const bounce = (breathCycle * (warrior ? 2.7 : 1.8) + 4 * Math.abs(step)) * bob;
+		const bounce = (breathCycle * (0.59 + 0.45 * ready) + 3 * Math.abs(step)) * bob;
 		const airborneGuard =
 			action === 'jump' && !aerialRecovery ? envelope(p, -0.025, 0.28, 0.61, 1) : 0;
 		const flight = jumping * ease((state.y ?? 1) / 0.55);
@@ -767,7 +824,7 @@ export function createFighter(id: FighterId, costume?: Costume) {
 		const dive = jumping * Math.min(70, (state.y ?? 0.6) * 71) - Math.min(25, (rival?.y ?? 0) * 42);
 		const lead = Math.max(jab || hook ? drive : 0, cast, forge, riposte);
 		let hipX =
-			(3.6 * Math.sin(t * stance.tempo * 0.51) - 4 * step) * bob +
+			((1.68 + 1.92 * ready) * Math.sin(t * stance.tempo * 0.51) - 4 * step) * bob +
 			10 * lead +
 			15 * cut +
 			4 * punch +
@@ -794,9 +851,10 @@ export function createFighter(id: FighterId, costume?: Costume) {
 			12 * slash;
 		let hipY = Math.min(
 			airborne ? 120 : 106,
-			stance.hips +
+			hipHeight +
 				bounce -
-				(stance.hips - 53) * low -
+				3.8 * ready * (1 - load) * bob -
+				(hipHeight - 53) * low -
 				(hero || div ? 7 : 0) * smash -
 				11 * rush -
 				(hook || (smith && forward) || grappling ? 20 : 6) * wind -
@@ -813,7 +871,7 @@ export function createFighter(id: FighterId, costume?: Costume) {
 				6 * fall -
 				12 * dash +
 				8 * upper +
-				(107 - stance.hips) * kick +
+				(107 - hipHeight) * kick +
 				5 * toss +
 				4 * entry +
 				6 * bloom +
@@ -822,11 +880,11 @@ export function createFighter(id: FighterId, costume?: Costume) {
 				6 * raisedKnee
 		);
 		let lean = mix(
-			stance.lean +
-				(0.238 - stance.lean) * punch +
+			pitch +
+				(0.238 - pitch) * punch +
 				0.08 * (lead - punch) +
 				0.16 * cut +
-				(0.25 - stance.lean) * cross +
+				(0.25 - pitch) * cross +
 				0.64 * rush +
 				(div ? 0.48 : 0.72) * smash +
 				0.17 * low -
@@ -839,12 +897,12 @@ export function createFighter(id: FighterId, costume?: Costume) {
 				0.12 * settle -
 				0.14 * absorb -
 				0.43 * evade +
-				(0.24 - stance.lean) * seized -
+				(0.24 - pitch) * seized -
 				(jab ? 0.02 : 0.12) * wind -
-				(stance.lean - ceremony.lean) * win -
+				(pitch - ceremony.lean) * win -
 				0.27 * lift +
-				(0.35 - stance.lean) * grab +
-				(0.24 - stance.lean) * toss +
+				(0.35 - pitch) * grab +
+				(0.24 - pitch) * toss +
 				0.38 * sprint +
 				0.11 * landing +
 				0.12 * airborneGuard +
@@ -855,20 +913,20 @@ export function createFighter(id: FighterId, costume?: Costume) {
 				0.18 * undertow +
 				0.14 * alchemy +
 				0.27 * slash -
-				0.14 * entry +
-				0.045 * breathCycle * bob,
+				Math.max(0, pitch - 0.02) * entry +
+				(0.014 * breathCycle + 0.13 * ready * (1 - load)) * bob,
 			0.02 + 0.52 * tuck,
 			fall
 		);
 		let twist = mix(
-			stance.twist +
-				(1.53 - stance.twist) * (lead + cut) +
-				(0.49 - stance.twist) * cross +
+			turn +
+				(1.53 - turn) * (lead + cut) +
+				(0.49 - turn) * cross +
 				0.88 * rush +
 				0.14 * step +
-				0.097 * Math.sin(t * 2.3) * bob -
+				0.037 * Math.sin(t * stance.tempo * 0.64) * bob -
 				(jab ? 0.05 : 0.19) * wind -
-				(stance.twist - ceremony.turn) * win -
+				(turn - ceremony.turn) * win -
 				(round ? 0.77 - 1.36 * wheel : 0.36) * kick -
 				(veilMage || scholar ? -0.49 : 0.18) * lift +
 				0.19 * upper +
@@ -903,7 +961,9 @@ export function createFighter(id: FighterId, costume?: Costume) {
 			0
 		);
 		torso.position.set(hipX, hipY, 0);
-		torso.rotation.set(-0.14 * (upper + cross) + 0.08 * step, twist, -lean, 'ZXY');
+		// The relaxed shoulder follows the hand that hangs lower.
+		const slope = rest * (stance.near[1] - stance.far[1]) * 0.0016;
+		torso.rotation.set(-0.14 * (upper + cross) + 0.08 * step + slope, twist, -lean, 'ZXY');
 		if (carry) {
 			torso.position.lerp(previousHip, carry);
 			torso.quaternion.slerp(previousTorso, carry);
@@ -1067,7 +1127,7 @@ export function createFighter(id: FighterId, costume?: Costume) {
 					s * step * halfStride +
 					(near ? -12 : 8) * rush +
 					12 * s * dash -
-					(near ? 1 : 19) * inside,
+					(near ? 1 : Math.max(0, stance.stride - 35)) * inside,
 				9.9 + stepHeight + (near ? 28 : 39) * leap,
 				-s * (16 + 12 * low)
 			);
@@ -1140,14 +1200,14 @@ export function createFighter(id: FighterId, costume?: Costume) {
 			if (near && !legStrike) leg.target.x -= reachStep;
 			if (carry) leg.target.lerp(leg.previous, carry);
 			leg.pole.set(
-				near ? 0.38 + fall + 0.2 * chamber - 0.31 * heel : 1,
+				near ? 0.38 + 0.57 * rest + fall + 0.2 * chamber - 0.31 * heel : 1,
 				0.28 + heel + 0.46 * chamber,
 				-s * (near ? 1.28 - 0.8 * fall - 0.51 * heel : 0.24 + 0.62 * sweep - 0.5 * inside * facing)
 			);
 			leg.solve(dt);
 			boot.rotation.set(
 				0.04 - leap * 0.34,
-				near ? 0.16 + 1.38 * sweep + 0.31 * fall : 1.62 - (round ? 1.98 : 0.94) * legStrike,
+				near ? 0.67 + 0.87 * sweep - 0.2 * fall : 1.62 - (round ? 1.98 : 0.94) * legStrike,
 				(near ? -0.05 * sweep : 0) - 0.14 * ankleSwing - planted * body.rotation.z,
 				'ZXY'
 			);
@@ -1178,10 +1238,13 @@ export function createFighter(id: FighterId, costume?: Costume) {
 			arm.start.z -= s * space * 0.49;
 			const [reach, height, depth] = near ? stance.near : stance.far;
 			const outward = -s * depth * build;
+			const gather = (near && (smith || cup) ? 0.26 : 0.64) * ready;
+			const pulse = t * stance.tempo - (near ? 0.84 : 0.38);
+			const drift = Math.sin(pulse) * (1.52 + 0.94 * rest);
 			arm.target.set(
-				hipX + reach - (near ? 0 : 9) * inside + 3.5 * Math.sin(t * 4 + s) + s * step * 8,
-				hipY + height + (near ? 5 : 2) * inside + 2 * s * Math.sin(t * 3) + breathCycle * 1.8,
-				outward
+				hipX + mix(reach, near ? 23 : 55, gather) + drift + s * step * 8,
+				hipY + mix(height, near ? 42 : 44, gather) + drift + 0.71 * s * Math.sin(t * 2.13),
+				mix(outward, near ? 33 : -28, gather)
 			);
 
 			// Each entrance starts settled, then raises the fighter's signature
@@ -1498,7 +1561,9 @@ export function createFighter(id: FighterId, costume?: Costume) {
 			const elbowRoom = !near && smash ? 49 * ease(smash / 0.52) * ease(p / beat) : 0;
 			arm.solve(armStep, Math.max(sideClearance, elbowRoom));
 			const force = near ? Math.max(punch, upper, riposte, draw) : cross;
-			const roll = near ? 0.47 + force * 0.9 : Math.PI - 0.47 - force * 0.9;
+			// Let the palms roll inward when the wrists drop below the belt.
+			const turnHand = rest * (near ? 0.52 : 0.31);
+			const roll = near ? 0.47 + force * 0.9 - turnHand : Math.PI - 0.47 - force * 0.9 + turnHand;
 			hand.rotateY(roll - Math.PI);
 			if (hand.morphTargetInfluences) {
 				// Travel through a partially curled pose to keep finger length
