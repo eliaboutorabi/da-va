@@ -335,6 +335,18 @@ export function fittedCostume({ scene, face, hands }: Scan, profile: Profile) {
 				place(joint, axis, frame);
 			}
 		}
+		// The scanned belt follows the pelvis, not the upper-body twist.
+		// Translate every link together to keep the two joints closed.
+		const rootPart = body.children.find((p) => p.name === 'tail' || p.name === 'train');
+		const train = rootPart
+			? props.filter(
+					(part) =>
+						part === rootPart ||
+						part.name === 'tail arc' ||
+						part.name === 'tail blade' ||
+						part.name === 'sting'
+				)
+			: [];
 		const extra = profile.mount?.(instance, body, spine);
 		function sync(state: Motion) {
 			if (binding) {
@@ -351,6 +363,14 @@ export function fittedCostume({ scene, face, hands }: Scan, profile: Profile) {
 				.setFromAxisAngle(yAxis, Math.atan2(-stance.z, stance.x))
 				.slerp(torso.quaternion, 0.58);
 			place(pelvis, torso.position, hipTurn);
+			if (rootPart) {
+				axis
+					.set(0, rootPart.name === 'train' ? 1 : 3, rootPart.name === 'train' ? -14 : -12)
+					.applyQuaternion(hipTurn)
+					.add(torso.position)
+					.sub(rootPart.position);
+				for (const part of train) part.position.add(axis);
+			}
 			// The gold tabs hang between the knees rather than stretching
 			// all the way to both boots on a high kick.
 			axis

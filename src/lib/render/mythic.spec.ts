@@ -67,3 +67,31 @@ test('Simurgh raises both wings on release and folds them on recovery', () => {
 		actor.dispose();
 	}
 });
+
+test.each(['ezhdeha', 'manticore', 'simurgh'] as const)(
+	'%s lays the tail beside the body during a fall and rise',
+	(id) => {
+		const actor = createFighter(id);
+		const pieces = (
+			id === 'simurgh'
+				? ['train']
+				: ['tail', 'tail arc', id === 'manticore' ? 'sting' : 'tail blade']
+		).map((name) => actor.root.getObjectByName(name)!);
+		const box = new Box3();
+		try {
+			for (const action of ['ko', 'rise'] as const) {
+				for (let frame = 0; frame <= 30; frame++) {
+					actor.pose({ ...rest, action, time: frame / 60, progress: frame / 30 });
+					actor.root.updateMatrixWorld();
+					for (const piece of pieces) {
+						box.setFromObject(piece, true);
+						expect(box.min.y).toBeGreaterThan(-0.01);
+						expect(box.max.distanceTo(box.min)).toBeGreaterThan(0.13);
+					}
+				}
+			}
+		} finally {
+			actor.dispose();
+		}
+	}
+);

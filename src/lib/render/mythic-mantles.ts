@@ -1,19 +1,9 @@
+import { armor, flexJoint } from './caudal';
+import { royalTrain } from './train';
 import type { Action } from '../game/types';
-import { Mesh, Vector3 } from 'three';
+import { Mesh, Vector3, Quaternion } from 'three';
 import { alloys, highlights, Sculpt, sides, type V3 } from './sculpt';
-import {
-	abs,
-	bronze,
-	cos,
-	gilt,
-	giltLit,
-	knot,
-	mix,
-	quill,
-	range,
-	sin,
-	type Path
-} from './mythic-relief';
+import { bronze, cos, gilt, giltLit, knot, quill, range, sin, type Path } from './mythic-relief';
 
 type Part = (shape: Sculpt, name: string) => Mesh;
 type Motion = (
@@ -28,7 +18,7 @@ type Motion = (
 ) => void;
 
 const black = '#211726',
-	shell = '#403046';
+	shell = '#3b2626';
 const red = '#a93016',
 	scarlet = '#ed5d1e',
 	cream = '#f4d6a6',
@@ -85,51 +75,6 @@ function wing(side: number) {
 	return b;
 }
 
-function train() {
-	const b = new Sculpt();
-	for (let i = -2; i <= 2; i++) {
-		const u = i * 0.5;
-		const length = 1 - 0.13 * abs(u);
-		const place = (v: number, lift = 0): V3 => [
-			-(30 * v + 63 * v * v) * length - 2,
-			-208 * v * (1 - v) - 18 * v + 24 * u * v + lift,
-			-5 + u * 34 * v
-		];
-		b.sweep(
-			i % 2 ? red : turquoise,
-			range(13).map((v) => knot(place(v * 0.87), 5.6 - 3.82 * v)),
-			8,
-			0.18
-		);
-		b.sweep(
-			gilt,
-			range(13).map((v) => knot(place(v * 0.9, 4 - 2 * v), 1.1 - 0.64 * v)),
-			6
-		);
-		// Inlaid peacock eyes follow the curl, including its changing tangent.
-		const plume = (ink: string, a: number, d: number, w: number, z: number) => {
-			b.strip(ink, 11, 8, (j, r, p) => {
-				const h = j / 10,
-					v = mix(a, d, h);
-				const [x, y, k] = place(v);
-				const dx = -(30 + 126 * v) * length,
-					dy = 416 * v - 226 + 24 * u;
-				const n = Math.sqrt(dx * dx + dy * dy);
-				const width = w * (0.014 + sin(h * Math.PI) ** 0.77 * (1.13 - 0.35 * h));
-				const side = (width * sin(r)) / n;
-				p.set(x + dy * side, y - dx * side, k + z + cos(r) * 0.27 * width);
-				return 0.72 + 0.31 * cos(r) + 0.19 * h;
-			});
-		};
-		plume(turquoise, 0.5, 1.09, 9, 1);
-		plume(alloys.gold, 0.647, 1.04, 7, 3);
-		plume('#183467', 0.68, 1, 5.6, 4.41);
-		plume('#34a0ba', 0.692, 0.934, 4.58, 5.34);
-		plume('#13244f', 0.71, 0.854, 3, 6.42);
-	}
-	return b;
-}
-
 /** Beaded scarf end at the back of Akvan's belt. */
 function shawl() {
 	const b = new Sculpt();
@@ -165,7 +110,7 @@ function tail(dragon: boolean) {
 	const links = [new Sculpt(), new Sculpt(), new Sculpt()];
 	const spine: Path = dragon
 		? [
-				[0, 0, 0, 10],
+				[0, 0, 0, 10.5],
 				[-16, -5, -4, 10],
 				[-31, -13, -9, 9],
 				[-43, -26, -12, 8.4],
@@ -178,10 +123,10 @@ function tail(dragon: boolean) {
 				[-119, -31, 8, 3.23]
 			]
 		: [
-				[0, 0, 0, 7.4],
-				[-17, -3, -4, 7.3],
-				[-34, -4, -6, 6.6],
-				[-51, 2, -8, 6.4],
+				[0, 0, 0, 8.8],
+				[-17, -3, -4, 8.1],
+				[-34, -4, -6, 7.5],
+				[-51, 2, -8, 6.96],
 				[-65, 14, -9, 6],
 				[-74, 31, -10, 5.66],
 				[-78, 50, -11, 5.41],
@@ -202,53 +147,7 @@ function tail(dragon: boolean) {
 	links[0].sweep(black, spine.slice(0, first + 1), 12);
 	links[1].sweep(black, spine.slice(first, second + 1), 12);
 	links[2].sweep(black, spine.slice(second), 12);
-	for (let j = 1; j < spine.length; j++) {
-		const b = links[j <= first ? 0 : j <= second ? 1 : 2];
-		const p = spine[j - 1],
-			q = spine[j],
-			r = q[3];
-		const at = (u: number, w: number): Path[number] => [
-			mix(p[0], q[0], u),
-			mix(p[1], q[1], u),
-			mix(p[2], q[2], u),
-			mix(p[3], r, u) * w
-		];
-		b.sweep(
-			dragon ? '#4b3a4b' : shell,
-			[at(0.04, 0.96), at(0.14, 1.25), at(0.52, 1.37), at(0.9, 1.19), at(0.98, 0.93)],
-			12,
-			0.14
-		);
-		b.sweep(dragon ? scarlet : gilt, [at(0.09, 1.23), at(0.15, 1.31), at(0.22, 1.33)], 12);
-		const [x, y, z] = at(0.45, 0);
-		const dx = q[0] - p[0],
-			dy = q[1] - p[1];
-		if (dragon) {
-			quill(
-				b,
-				bronze,
-				[x, y, z],
-				[x + dy * 0.7 + dx * 0.86, y - dx * 0.7 + dy * 0.86, z],
-				0.66 * r,
-				[0, 0, 1],
-				scarlet,
-				0,
-				0.49
-			);
-		} else {
-			quill(
-				b,
-				gilt,
-				[x - 0.37 * dx, y - 0.37 * dy, z + r * 1.02],
-				[x + 0.42 * dx, y + 0.42 * dy, z + r * 1.03],
-				0.57 * r,
-				[0, 0, 1],
-				giltLit,
-				0.41 * r,
-				0.25
-			);
-		}
-	}
+	armor(links, spine, first, second, dragon);
 	const b = links[2];
 	if (dragon) {
 		// A recurved, fire-edged bronze spade over the final scute.
@@ -328,7 +227,7 @@ function tail(dragon: boolean) {
 			12
 		);
 		b.sweep(
-			highlights.venom,
+			'#5acd56',
 			[
 				[-32, 97, -7, 5],
 				[-31, 91, -7, 4.7],
@@ -363,7 +262,16 @@ function tail(dragon: boolean) {
 				8
 			);
 	}
-	return { links, sockets };
+	function connect(meshes: Mesh[]) {
+		const point = (i: number) => new Vector3(spine[i][0], spine[i][1], spine[i][2]);
+		const parts = [first, second].map((j, i) =>
+			flexJoint(meshes[i], meshes[i + 1], sockets[i], point(j - 1), point(j + 1))
+		);
+		return () => {
+			for (const bend of parts) bend();
+		};
+	}
+	return { links, sockets, connect };
 }
 
 /** The appendages originate in torso space and trail in the fighter's
@@ -374,14 +282,25 @@ export function mythicRig(id: string, part: Part, torso: Mesh): Motion | undefin
 		dragon = id === 'ezhdeha',
 		lion = id === 'manticore';
 	const chain = lion || dragon ? tail(dragon) : undefined;
+	const train = bird ? royalTrain() : null;
 	const back = part(
-		chain?.links[0] ?? (bird ? train() : shawl()),
+		chain?.links[0] ?? train?.shape ?? shawl(),
 		bird ? 'train' : lion || dragon ? 'tail' : 'scarf'
 	);
+	const flutter = train?.attach(back);
 	const mid = chain ? part(chain.links[1], 'tail arc') : undefined;
 	const tip = chain ? part(chain.links[2], dragon ? 'tail blade' : 'sting') : undefined;
+	const flex = mid && tip && chain?.connect([back, mid, tip]);
 	const wings = bird ? sides.map((s) => part(wing(s), 'wing' + s)) : [];
 	const hinge = new Vector3();
+	const earth = new Quaternion(),
+		xAxis = new Vector3(1, 0, 0),
+		yAxis = new Vector3(0, 1, 0),
+		zAxis = new Vector3(0, 0, 1),
+		unroll = new Quaternion();
+	function settle(mesh: Mesh) {
+		mesh.quaternion.premultiply(earth);
+	}
 	function anchor(mesh: Mesh, x: number, y: number, z: number) {
 		hinge.set(x, y, z).multiply(torso.scale).applyQuaternion(torso.quaternion);
 		mesh.position.copy(torso.position).add(hinge);
@@ -390,6 +309,7 @@ export function mythicRig(id: string, part: Part, torso: Mesh): Motion | undefin
 	function connect(parent: Mesh, child: Mesh, socket: Vector3, yaw: number, roll: number) {
 		child.scale.copy(parent.scale);
 		child.rotation.set(0, yaw, roll, 'YXZ');
+		settle(child);
 		hinge.copy(socket).multiply(parent.scale).applyQuaternion(parent.quaternion);
 		child.position.copy(parent.position).add(hinge);
 		hinge.copy(socket).multiply(child.scale).applyQuaternion(child.quaternion);
@@ -398,12 +318,13 @@ export function mythicRig(id: string, part: Part, torso: Mesh): Motion | undefin
 	return (t, fall, low, dash, flight, strike, wind, action) => {
 		const raised = 1 - fall,
 			roll = sin(3 * t);
-		anchor(back, 0, 7, -11);
+		anchor(back, 0, bird ? 2 : 7, -11);
 		const burst = action === 'super' || action === 'down' || action === 'special';
 		const open = Math.min(
 			1.18,
 			(burst ? 0.91 : 0.23) * strike + (action === 'super' ? 0.74 : 0.42) * wind + 0.74 * flight
 		);
+		flutter?.(t, open, flight + dash + strike, fall);
 		for (let i = 0; i < wings.length; i++) {
 			const wing = wings[i],
 				side = sides[i];
@@ -429,43 +350,66 @@ export function mythicRig(id: string, part: Part, torso: Mesh): Motion | undefin
 		const lash =
 			(dragon && action === 'forward') || (lion && action === 'down') ? strike * raised : 0;
 		const high = lion && (action === 'special' || action === 'super') ? strike * raised : 0;
-		const slack = lion ? 0.82 + 0.14 * lash : dragon ? 0.9 + 0.23 * lash : 0.76;
-		const sweep = lash * (dragon ? 2.84 : 1.19) - high * 1.35;
+		const slack = lion ? 0.82 + 0.14 * lash : dragon ? 0.9 + 0.29 * lash : bird ? 0.94 : 0.76;
+		const sweep = lash * (dragon ? 1.8 : -2.23) - high * 0.78;
 		// Settle the secondary motion as contact approaches. A low strike
 		// has to clear the floor regardless of the phase of the idle sway.
-		const sway = raised * (1 - lash);
-		const yaw = 0.1 * sin(2.7 * t) * sway + 0.17 * strike * raised + sweep;
-		const pitch = 0.048 * roll * sway + lift * raised + (dragon ? 0.44 : 1.23) * lash - 0.61 * high;
+		const sway = raised * (1 - Math.max(lash, high));
+		const yaw =
+			0.1 * sin(2.7 * t) * sway +
+			0.17 * strike * raised +
+			sweep +
+			(lion && action === 'roundhouse' ? -0.86 * strike : 0);
+		const pitch =
+			0.048 * roll * sway + lift * raised + (dragon ? 0.406 : 1.23) * lash - 0.61 * high;
 		back.position.x += 7.8 * fall;
-		back.rotation.set(0, yaw, pitch, 'YXZ');
+		back.rotation.set(0, yaw - (bird ? 0.17 : 0), pitch - (bird ? 0.08 : 0), 'YXZ');
+		// Follow the floor instead of shrinking the full train into the
+		// fighter's back. Let the two armored tails roll onto their sides.
+		const tilt = torso.parent?.rotation.z ?? 0;
+		earth
+			.setFromAxisAngle(zAxis, id === 'akvan' ? 0 : -tilt)
+			.multiply(unroll.setFromAxisAngle(yAxis, (lion || dragon ? -1 : bird ? -0.72 : 0) * fall))
+			.multiply(unroll.setFromAxisAngle(xAxis, (lion ? -1.36 : dragon ? 1.29 : 0) * fall));
+		settle(back);
 		const clearance = lion
 			? 1
-			: Math.min(1, Math.max(0.3, (back.position.y - 6) / (dragon ? 68 : 78)));
+			: Math.min(1, Math.max(0.3, (back.position.y - 6) / (dragon ? 68 : bird ? 108 : 78)));
 		back.scale.set(
-			slack * (1 - 0.84 * fall),
-			clearance * (1 - 0.58 * fall - 0.15 * low + (lion ? 0.17 * lash + 0.12 * high : 0)),
+			slack * (1 - (id === 'akvan' ? 0.84 : 0.21) * fall),
+			clearance *
+				(1 - (bird ? 0.84 : 0.52) * fall - 0.15 * low + (lion ? 0.17 * lash + 0.12 * high : 0)),
 			1 - 0.36 * fall
 		);
 		if (chain && mid && tip) {
 			// The dragon's body spins before the blade reaches the shins.
 			// The lion's sting unfolds beyond the elbow, point down.
-			const midRoll = 0.07 * sin(3 * t - 1.2) * sway;
+			const midRoll = 0.105 * sin((dragon ? 2.45 : 3.25) * t - 1.2) * sway;
 			const arc = dragon ? pitch - 0.03 * lash : pitch - 2.92 * lash - 0.21 * high;
 			connect(
 				back,
 				mid,
 				chain.sockets[0],
-				yaw + (dragon ? 0.14 : -1.42) * lash + 1.04 * high,
+				yaw +
+					0.12 * sin(t * 2.05 - 1.1) * sway +
+					(dragon ? 1.4 : 2.29) * lash +
+					(lion ? 3.25 : 0) * lash * (1 - lash) +
+					0.3 * high,
 				arc + midRoll
 			);
 			connect(
 				mid,
 				tip,
 				chain.sockets[1],
-				yaw + (dragon ? 0.13 : -1.45) * lash + 1.1 * high,
+				yaw +
+					0.19 * sin(t * 2.05 - 2.6) * sway +
+					(dragon ? 1.24 : 1.61) * lash +
+					(lion ? 3.1 : 0) * lash * (1 - lash) +
+					0.34 * high,
 				(dragon ? arc + 0.44 * lash : pitch - 1.59 * lash + 0.17 * high) +
-					0.11 * sin(3 * t - 2.3) * sway
+					0.18 * sin((dragon ? 2.45 : 3.25) * t - 2.3) * sway
 			);
+			flex?.();
 		}
 	};
 }
