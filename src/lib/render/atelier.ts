@@ -29,6 +29,18 @@ export type StudyPose = 'rest' | 'idle' | 'punch' | 'kick' | 'weapon' | 'special
 export type StudyView = 'front' | 'quarter' | 'back' | 'face' | 'hand' | 'viper';
 export type Atelier = Awaited<ReturnType<typeof createAtelier>>;
 
+// See under the hooked bill and past the projecting muzzles. Fatemeh
+// looks up at her taller opponent, so meet her gaze from slightly above.
+const faceAngles: Partial<Record<FighterId, readonly [yaw: number, pitch: number]>> = {
+	simurgh: [0.48, 0.02],
+	manticore: [0.92, 0.01],
+	ezhdeha: [0.98, -0.08],
+	'fatemeh-khanum': [1.12, 0.2],
+	kaveh: [1.19, 0.04],
+	zahak: [1.25, 0]
+};
+const faceAngle = [1.28, 0] as const;
+
 // Width includes the full reach of the sword or extended snake on a
 // narrow display. Measurements are metres and front is the yaw in radians.
 const framing = {
@@ -390,13 +402,13 @@ export async function createAtelier(
 		// Look past the hammer to see Kaveh's eyes during his counter.
 		if (pose === 'special' && id === 'kaveh') quarter = -Math.PI / 4;
 		yaw = shots[pose].front + (mode === 'quarter' ? -quarter : mode === 'back' ? Math.PI : 0);
-		if (lens === 'face' && pose === 'idle') yaw = king ? 1.25 : 1.28;
+		pitch = lens === 'face' ? 0 : 0.075;
+		if (lens === 'face' && pose === 'idle') [yaw, pitch] = faceAngles[id] ?? faceAngle;
 		if (lens === 'viper') yaw = pose === 'rest' ? 0.04 : 0.65;
 		if (lens === 'hand' && pose !== 'rest') {
 			const thrust = (pose === 'punch' && !carriesCup) || pose === 'weapon';
 			yaw = king ? (thrust ? 0.94 : 2.35) : thrust ? 0.43 : 1.75;
 		}
-		pitch = lens === 'face' ? 0 : 0.075;
 		zoom = 1;
 		panX = panY = 0;
 		schedule();
