@@ -1,3 +1,4 @@
+import { response } from './response';
 import { barbatRig } from './barbat-rig';
 import { signatures } from './signature';
 import { finales } from './finale';
@@ -265,6 +266,7 @@ export type Costume = (root: Group) => {
 export function createFighter(id: FighterId, costume?: Costume) {
 	const stance = stances[id];
 	const steps = footwork(id);
+	const respond = response(id);
 	const ceremony = salutations[id];
 	const stroke = striking(id);
 	const form = techniqueRig(id);
@@ -456,7 +458,8 @@ export function createFighter(id: FighterId, costume?: Costume) {
 		intro = 1,
 		rival?: Pose & { x: number; y: number; id?: FighterId },
 		superCharge = 1,
-		dodge = 0
+		dodge = 0,
+		freeze = 0
 	) {
 		motion = state;
 		const { action, progress: p, time: t, facing, moving, airborne, technique } = state;
@@ -464,6 +467,7 @@ export function createFighter(id: FighterId, costume?: Costume) {
 		// the crouch offset from low-guard collision handling.
 		const crouching = state.crouching && technique !== 'cut';
 		const dt = t - last;
+		const impact = respond(state, freeze);
 		const blend = dt > 0 ? 1 - Math.exp(-dt * 36) : dt === 0 ? 0 : 1;
 		last = t;
 		// Close guard. Leave space between lead knees when the two
@@ -574,7 +578,7 @@ export function createFighter(id: FighterId, costume?: Costume) {
 		const armStep =
 			dt === 0 && superMove && p === 0
 				? (Math.max(0, charging - previousCharge) * SUPER_FREEZE) / FPS
-				: dt;
+				: dt || impact.armStep;
 		previousCharge = charging;
 		const tableau = superMove ? finales[id] : undefined;
 		// The pelvis settles first. Bring the arms through a wider path on
@@ -636,7 +640,8 @@ export function createFighter(id: FighterId, costume?: Costume) {
 				: action === 'hit' || action === 'jump' || action === 'victory' || action === 'ko'
 					? 12
 					: 15;
-		const carry = 1 - ease((t - transition + 1 / FPS) * carryRate + (superMove ? charging * 2 : 0));
+		const carry =
+			1 - ease((t - transition + 1 / FPS) * carryRate + (superMove ? charging * 2 : impact.carry));
 		const recoil = beat ? envelope(p, 0.54, 0.72, 0.74, 1) : 0;
 		const guardMove = !!preparation?.counter;
 		const riposte = guardMove && state.perfect ? strike : 0;
@@ -718,22 +723,17 @@ export function createFighter(id: FighterId, costume?: Costume) {
 		const entry = 1 - ease((intro - 0.61) / 0.39);
 		const salute = envelope(intro, 0.04, 0.4, 0.59, 0.93);
 		const thrown = action === 'thrown' ? ease((p - 0.3) / 0.62) : 0;
-		const recovering = action === 'rise';
+		const recovering = action === 'rise' || action === 'downed';
 		const aerialRecovery = state.recovering && airborne;
-		const rise = recovering ? 1 - ease(p / 0.9) : aerialRecovery ? 0.7 * (1 - ease(p / 0.81)) : 0;
-		const planted = recovering ? ease(p / 0.34) : 0;
-		const tuck = recovering || aerialRecovery ? Math.sin(Math.PI * p) : 0;
-		const fall = action === 'downed' ? 1 : Math.max(thrown, rise, tumble(state));
-		// The combat tick latches the reaction so canceling the attack does
-		// not change the victim's motion. The shoulders turn first, followed
-		// by the head and a small overshoot on the way back to guard.
-		const hurt = action === 'hit' ? envelope(p, -0.07, 0.21, 0.31, 0.96) : 0;
+		const rise = aerialRecovery ? 0.7 * (1 - ease(p / 0.81)) : impact.rise;
+		const planted = impact.planted;
+		const tuck = aerialRecovery ? Math.sin(Math.PI * p) : impact.tuck;
+		const fall = Math.max(thrown, rise, tumble(state));
+		const { hurt, snap, settle } = impact;
 		const fold = state.reaction === 'body' ? hurt : 0;
 		const stagger = state.reaction === 'cross' ? hurt : 0;
 		const buckle = state.reaction === 'sweep' ? hurt : 0;
 		const launch = state.reaction === 'rising' ? hurt : 0;
-		const snap = action === 'hit' ? envelope(p, 0, 0.28, 0.36, 1) : 0;
-		const settle = action === 'hit' && !state.knocked ? envelope(p, 0.53, 0.81, 0.85, 1) : 0;
 		const absorb = action === 'block' && p > 0 ? envelope(p, 0, 0.22, 0.31, 1) : 0;
 		const seized = action === 'thrown' ? 1 - thrown : 0;
 		const low = Math.max(
@@ -975,14 +975,20 @@ export function createFighter(id: FighterId, costume?: Costume) {
 			twist = mix(twist, holdPose.twist, weight);
 		}
 		root.scale.set(facing * scale * 0.01, scale * 0.01, scale * 0.01);
-		body.rotation.set(0, -2 * Math.PI * spinAngle, 1.55 * fall, 'ZYX');
+		body.rotation.set(
+			0,
+			-2 * Math.PI * spinAngle,
+			(1.55 - 0.09 * impact.curl - 0.055 * impact.rebound) * fall,
+			'ZYX'
+		);
 		// Hide the crossing frame while a cloud of petals bridges the swap.
 		body.visible = !(mirage && p * duration >= 7 && p * duration < 9);
 		body.position.set(
 			(hipY - 14) * fall + reachStep,
 			(king ? 26 : scholar ? 23 : warrior ? 21 : div ? 32 : princess ? 31 : hero ? 28.6 : 24) *
 				fall +
-				(airborne || recovering ? 10 : 29) * Math.sin(fall * Math.PI),
+				(airborne || recovering || state.knocked ? 10 : 29) * Math.sin(fall * Math.PI) +
+				4.5 * impact.rebound,
 			0
 		);
 		torso.position.set(hipX, hipY, 0);
@@ -1262,11 +1268,14 @@ export function createFighter(id: FighterId, costume?: Costume) {
 					);
 			}
 			leg.aim(fall, near ? -10 : 5, near ? 2 : 34);
+			leg.target.x += fall * (near ? 17 : 28) * (impact.curl + impact.rebound);
+			leg.target.y += fall * (near ? 18 : 10) * impact.curl;
 			if (recovering) {
 				// Bring the boots under the hips in world space before standing.
 				// Undo the tilt to solve the knees in the local frame.
-				const x = mix(s * stance.stride, hipY - (near ? 16 : 48), fall) - body.position.x;
-				const y = 9.9 - body.position.y;
+				const step = impact.step;
+				const x = (near ? mix(hipY - 29, -stance.stride, step) : stance.stride) - body.position.x;
+				const y = 9.9 + (near ? 56 * step * (1 - step) : 0) - body.position.y;
 				const c = Math.cos(body.rotation.z),
 					u = Math.sin(body.rotation.z);
 				leg.aim(planted, c * x + u * y, c * y - u * x);
@@ -1593,11 +1602,11 @@ export function createFighter(id: FighterId, costume?: Costume) {
 			// Lower the wrist as well as the tip for leg cuts with longer blades.
 			if (near && technique === 'cut' && state.move?.height === 'low') arm.target.y -= 7 * swing;
 			if (technique) form.cover(arm, near, hipX, hipY, hero || mane || king || lion);
-			if (fold) arm.aim(fold, near ? 18 : 45, hipY + (near ? 29 : 35), -s * 29);
-			else if (stagger) arm.aim(stagger, near ? -28 : 49, hipY + (near ? 15 : 29), -s * 47);
-			else if (buckle) arm.aim(buckle, near ? 14 : 61, hipY + (near ? 73 : 68), -s * 44);
-			else if (launch) arm.aim(launch, near ? -36 : 39, hipY + 14, -s * 36);
-			else arm.aim(hurt, near ? -29 : 35, hipY + (near ? 14 : 38));
+			if (fold) arm.aim(impact.arms, near ? 18 : 45, hipY + (near ? 29 : 35), -s * 29);
+			else if (stagger) arm.aim(impact.arms, near ? -28 : 49, hipY + (near ? 15 : 29), -s * 47);
+			else if (buckle) arm.aim(impact.arms, near ? 14 : 61, hipY + (near ? 73 : 68), -s * 44);
+			else if (launch) arm.aim(impact.arms, near ? -36 : 39, hipY + 14, -s * 36);
+			else arm.aim(impact.arms, near ? -29 : 35, hipY + (near ? 14 : 38));
 			arm.aim(seized, near ? 41 : 66, hipY + (near ? 38 : 51), -s * 35);
 			const palm = near ? (tableau?.rear ?? cue?.rear) : (tableau?.lead ?? cue?.lead);
 			const release = near
@@ -1647,6 +1656,17 @@ export function createFighter(id: FighterId, costume?: Costume) {
 			}
 			arm.aim(fall, near ? (queen ? 14 : -6) : 0, hipY + (near ? 6 : queen ? 70 : 98), -s * 31);
 			arm.aim(tuck, near ? -4 : 45, hipY + (near ? 18 : 51), -s * 29);
+			if (near && smith && recovering) {
+				const swing = action === 'rise' ? ease((p - 0.42) / 0.43) : 0;
+				arm.aim(tuck, 30 - 65 * swing, hipY + 3 - 17 * Math.sin(Math.PI * swing), 56);
+			}
+			if (near && impact.push) {
+				const x = -48 - body.position.x,
+					y = 9 - body.position.y;
+				const c = Math.cos(body.rotation.z),
+					u = Math.sin(body.rotation.z);
+				arm.aim(impact.push, c * x + u * y, c * y - u * x, 46);
+			}
 			// Clear the breastplate and face with the wrist before solving
 			// the elbow. Respect the character's shoulder width and head size.
 			const wrist = arm.target;
@@ -1824,7 +1844,8 @@ export function createFighter(id: FighterId, costume?: Costume) {
 						0.08 * upper -
 						impactMotion.haft -
 						0.35 * win -
-						1.58 * fall,
+						1.58 * fall -
+						(smith && recovering ? 0.59 * tuck : 0),
 					previousHaft,
 					carry
 				);

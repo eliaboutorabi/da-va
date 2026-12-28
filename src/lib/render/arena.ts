@@ -203,7 +203,8 @@ export function createArena(
 				shot.intro < 1 ? clampUnit((shot.intro - (i === 0 ? 0 : 0.41)) / 0.55) : undefined,
 				m.fighters[1 - i],
 				shot.charging,
-				shot.dodge
+				shot.dodge,
+				m.freeze
 			);
 			actor.model.animateFace(m, shot, i, speech?.id === f.id ? speech : undefined);
 			actor.glow.draw(
