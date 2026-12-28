@@ -50,7 +50,7 @@ test.each(ids)(
 		try {
 			for (const side of [0, 1] as const) {
 				for (const backward of [false, true]) {
-					const m = createMatch(id, 'zahak');
+					const m = createMatch(id, id);
 					m.phase = 'fight';
 					const f = m.fighters[side],
 						other = m.fighters[1 - side];
@@ -87,3 +87,42 @@ test.each(ids)(
 		}
 	}
 );
+
+test.each(ids)('%s holds the airborne guard through landing before relaxing the wrists', (id) => {
+	const actor = createFighter(id, () => ({ sync() {}, dispose() {} }));
+	const match = createMatch(id, 'zahak');
+	match.phase = 'fight';
+	const [f, rival] = match.fighters;
+	const head = actor.root.getObjectByName('head')!;
+	const hands = ['rear fist', 'lead fist'].map((name) => {
+		const hand = actor.root.getObjectByName(name)!;
+		return { hand, previous: hand.position.clone() };
+	});
+	// At this distance the resting hands may be down near the waist.
+	f.x = -2.4;
+	rival.x = 2.4;
+	let airborne = false,
+		landing = 0,
+		travel = 0,
+		clearance = Infinity;
+	try {
+		for (let tick = -8; tick < 45; tick++) {
+			const c = neutral();
+			c.up = tick === 0;
+			step(match, [c, neutral()]);
+			actor.pose(f, 1, rival);
+			airborne ||= f.airborne;
+			if (airborne && !f.airborne) landing++;
+			for (const { hand, previous } of hands) {
+				if (landing > 0) travel = Math.max(travel, hand.position.distanceTo(previous));
+				if (f.airborne) clearance = Math.min(clearance, hand.position.distanceTo(head.position));
+				previous.copy(hand.position);
+			}
+		}
+		expect(landing).toBeGreaterThan(5);
+		expect(travel).toBeLessThan(15);
+		expect(clearance).toBeGreaterThan(32);
+	} finally {
+		actor.dispose();
+	}
+});

@@ -52,7 +52,7 @@ const styles: Record<FighterId, Style> = {
 			[78, 59, 18]
 		],
 		air: [
-			[-32, 63, 34],
+			[-46, 23, 42],
 			[78, 35, 22]
 		],
 		ankles: [-58, 58, 42, 58],
@@ -65,7 +65,7 @@ const styles: Record<FighterId, Style> = {
 			[71, 19, 27]
 		],
 		air: [
-			[25, 42, 33],
+			[52, 29, 43],
 			[64, 77, 34]
 		],
 		ankles: [-40, 47, 28, 35],
@@ -91,7 +91,7 @@ const styles: Record<FighterId, Style> = {
 			[69, 28, 23]
 		],
 		air: [
-			[-49, 77, 45],
+			[-55, 98, 44],
 			[67, 3, 43]
 		],
 		ankles: [-27, 17, 35, 64],
@@ -104,8 +104,8 @@ const styles: Record<FighterId, Style> = {
 			[74, 18, 51]
 		],
 		air: [
-			[28, 90, 71],
-			[66, 77, 59]
+			[-38, 13, 65],
+			[83, 51, 58]
 		],
 		ankles: [-60, 53, 35, 65],
 		drive: [0.09, 0.17, 0.18, 19, 3.1]
@@ -142,7 +142,7 @@ const styles: Record<FighterId, Style> = {
 			[77, 6, 42]
 		],
 		air: [
-			[-51, 72, 61],
+			[-54, 98, 64],
 			[88, 24, 50]
 		],
 		ankles: [-65, 41, 5, 86],
@@ -154,8 +154,8 @@ const styles: Record<FighterId, Style> = {
 			[58, 6, 37]
 		],
 		air: [
-			[3, 82, 42],
-			[66, 46, 18]
+			[-40, 16, 38],
+			[72, 70, 26]
 		],
 		ankles: [-38, 62, 32, 41],
 		drive: [-0.13, -0.1, 0.23, 17, 3.7]
@@ -175,10 +175,10 @@ const styles: Record<FighterId, Style> = {
 	ezhdeha: {
 		run: [
 			[-42, 14, 65],
-			[67, 53, 43]
+			[78, 13, 49]
 		],
 		air: [
-			[-41, 75, 62],
+			[-47, -3, 62],
 			[80, 50, 44]
 		],
 		ankles: [-65, 47, 26, 61],
@@ -190,8 +190,8 @@ const styles: Record<FighterId, Style> = {
 			[70, 40, 25]
 		],
 		air: [
-			[-16, 67, 45],
-			[61, 16, 24]
+			[-58, 12, 55],
+			[74, 34, 24]
 		],
 		ankles: [-65, 33, 21, 54],
 		drive: [-0.09, -0.11, 0.25, 16, 3.6]
@@ -203,7 +203,7 @@ const styles: Record<FighterId, Style> = {
 			[35, 14, 70]
 		],
 		air: [
-			[-63, 69, 72],
+			[-56, 103, 79],
 			[46, 79, 72]
 		],
 		ankles: [-58, 32, -10, 24],
@@ -215,8 +215,8 @@ const styles: Record<FighterId, Style> = {
 			[77, 2, 48]
 		],
 		air: [
-			[52, 26, 61],
-			[86, 32, 36]
+			[-19, 17, 67],
+			[88, 39, 48]
 		],
 		ankles: [-64, 44, 49, 40],
 		drive: [0.17, 0.24, 0.18, 22, 6]
@@ -282,7 +282,16 @@ export function footwork(id: FighterId) {
 			Math.min(0.17 * ticks, walkingSpeed - gait.walkWeight)
 		);
 		const blend = dt < 0 ? 1 : 1 - Math.exp(-dt * 9);
-		gait.walkGuard += ((walking ? (back ? 0.91 : 0.54) : 0) - gait.walkGuard) * blend;
+		// The airborne guard is still up when the boots touch down. Let
+		// the wrists ease back into their resting height over the next step.
+		const ready = walking
+			? back
+				? 0.91
+				: 0.54
+			: state.action === 'jump' && state.airborne
+				? 0.67
+				: 0;
+		gait.walkGuard += (ready - gait.walkGuard) * blend;
 		retreat += ((walking && back ? 1 : 0) - retreat) * blend;
 		if (walking && elapsed)
 			gait.gait = (gait.gait + Math.max(-3, Math.min(3, strideDelta / stride)) + 4) % 4;
@@ -383,7 +392,14 @@ export function footwork(id: FighterId) {
 		}
 		if (air) {
 			const [forward, high, width] = style.air[side];
-			limb.aim(air, x + forward + sign * 11 * launch, y + high - sign * 19 * launch, sign * width);
+			// Raise a sweeping arm before it passes the shoulder, then
+			// bring it forward before lowering the hand into the guard.
+			const sweep = near && high > 90 && forward < 0;
+			const vertical = sweep ? air * (2 - air) : air;
+			const reaching = sweep ? air * air : air;
+			limb.target.x += (x + forward + sign * 11 * launch - limb.target.x) * reaching;
+			limb.target.y += (y + high - sign * (sweep ? 7 : 19) * launch - limb.target.y) * vertical;
+			limb.target.z += (sign * width - limb.target.z) * air;
 		}
 	}
 	return { advance, pose, leg, arm };
