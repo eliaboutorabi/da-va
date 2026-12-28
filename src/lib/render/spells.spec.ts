@@ -127,3 +127,37 @@ test('counter silhouettes differ across the six guards and fold during recovery'
 		fx.dispose();
 	}
 });
+
+test('two simultaneous supers leave room in the shared trail buffer for contact effects', () => {
+	const fx = new Spells();
+	const root = new Group();
+	const director = new Director();
+	try {
+		const mesh = streams(fx);
+		for (const id of ids) {
+			const match = createMatch(id, id);
+			match.phase = 'fight';
+			const [left, right] = match.fighters;
+			const move = moves[id].super;
+			const length = move.startup + move.active + move.recovery;
+			const shot = director.frame(match, false);
+			for (let frame = 0; frame < length; frame += 2) {
+				fx.begin(frame / 60, false, true);
+				shot.charging = frame === 0 ? 0.82 : 1 + frame / 30;
+				for (const [side, f] of match.fighters.entries()) {
+					f.action = 'super';
+					f.progress = frame / length;
+					root.position.x = f.x;
+					fx.origin(f.x, f.facing);
+					fx.cast(f, side ? left : right, shot, root, side);
+				}
+				fx.end();
+				if (!mesh.visible) continue;
+				const capacity = mesh.geometry.getIndex()!.count;
+				expect(mesh.geometry.drawRange.count, id + ' frame ' + frame).toBeLessThan(capacity * 0.83);
+			}
+		}
+	} finally {
+		fx.dispose();
+	}
+});
