@@ -27,7 +27,8 @@ test('the announcer speaks settled selections, skips passing faces and respects 
 		/* eslint-enable @typescript-eslint/unbound-method */
 		Response.prototype.arrayBuffer = async function () {
 			const bytes = await read.call(this);
-			const id = this.url.match(/\/audio\/selection\/([\w-]+)\.mp3/)?.[1];
+			// An unversioned URL can serve the older victory-call excerpts.
+			const id = this.url.match(/\/audio\/selection\/([\w-]+)\.mp3\?v=\d+$/)?.[1];
 			if (id) names.set(bytes, id);
 			return bytes;
 		};

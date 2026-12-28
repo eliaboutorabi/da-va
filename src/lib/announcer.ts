@@ -5,6 +5,9 @@ import type { FighterId } from './game/types';
 type Call = 'fight' | FighterId;
 type Clip = { loading: Promise<AudioBuffer | undefined>; buffer?: AudioBuffer };
 
+// Bump when replacing the menu reads. Keep match and victory audio cached.
+const selectionRevision = 2;
+
 // The announcer never takes over a fighter's subtitle or facial rig.
 // Keep the match calls separate from the short, reusable menu recordings.
 export class Announcer {
@@ -57,7 +60,12 @@ export class Announcer {
 			this.pending = undefined;
 			let clip = this.names.get(id);
 			if (!clip) {
-				clip = decodeVoiceFile(this.ctx, './audio/selection/' + id + '.mp3', this.signal, 'high');
+				clip = decodeVoiceFile(
+					this.ctx,
+					`./audio/selection/${id}.mp3?v=${selectionRevision}`,
+					this.signal,
+					'high'
+				);
 				this.names.set(id, clip);
 			}
 			void clip.then((buffer) => {
