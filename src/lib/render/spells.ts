@@ -1,3 +1,5 @@
+import { breaker, ordeal, bindRose } from './silk-art';
+import { nowruz, rosette, khosravani } from './court-art';
 import { castThorns, kickWake, falcon, venom, overturn } from './sky-art';
 import { avalanche, lion, forge, shock, rift } from './earth-art';
 import { orrery, liftStone, tideCrown, roseBreath } from './invocation';
@@ -10,14 +12,15 @@ import type { FighterState } from '../game/types';
 import { ease, unit, type Shot } from './direction';
 import { Props } from './motifs';
 import { stature } from './stature';
-import { Trails, fire, haze, light, mist, rand, water } from './trails';
+import { Trails, fire, light, mist, rand, water } from './trails';
 const pi = Math.PI,
 	tau = pi * 2;
 const gold = '#ffba4f',
 	pearl = '#fff3d5';
 const lead = new Vector3(),
 	rear = new Vector3(),
-	head = new Vector3();
+	head = new Vector3(),
+	mouth = new Vector3();
 function anchor(root: Group, f: FighterState, key: string, out: Vector3) {
 	(root.getObjectByName(key) ?? root).getWorldPosition(out);
 	out.x = (out.x - f.x) * f.facing;
@@ -148,7 +151,7 @@ export class Spells extends Trails {
 				liftStone(this, f, head, tint, fade, t);
 				break;
 			case 'jamshid':
-				this.sun(tint, fade * 0.66, head, t, true);
+				rosette(this, head, fade * 0.84, t, true);
 				break;
 			case 'gordafarid':
 				falcon(this, tint, 0.11, fade * 0.32, t);
@@ -191,7 +194,7 @@ export class Spells extends Trails {
 				break;
 			case 'barbad':
 				for (let i = 0; i < 6; i++) {
-					const r = 0.044 * (i - 2.5);
+					const r = 0.018 * (i - 2.5);
 					this.arc(
 						i % 2 ? gold : tint,
 						fade,
@@ -202,8 +205,8 @@ export class Spells extends Trails {
 						rear.x,
 						rear.y + r,
 						rear.z,
-						0.07 * Math.cos(i + phase * 22),
-						0.11
+						0.021 * Math.cos(i + phase * 22),
+						0.019
 					);
 				}
 				break;
@@ -222,35 +225,30 @@ export class Spells extends Trails {
 				}
 				break;
 			}
-			case 'ezhdeha':
-				this.arc(
-					tint,
-					fade,
-					0.148,
-					head.x + 0.15,
-					head.y,
-					head.z,
-					head.x + 0.68,
-					head.y + 0.19,
-					head.z,
-					-0.16,
-					0.11,
-					fire
-				);
-				this.spray(
-					tint,
-					0.08 + 0.53 * phase,
-					26,
-					head.x + 0.12,
-					head.y,
-					0,
-					1.09,
-					0.83,
-					0.61,
-					1.7,
-					fade
-				);
+			case 'ezhdeha': {
+				const { x, y, z } = mouth;
+				const rise = ease(phase * 1.8);
+				const heat = fade * (0.47 + 0.33 * rise);
+				for (let i = -1; i <= 1; i++) {
+					const reach = 0.38 + rise * 0.18 + 0.067 * Math.cos(i + 8 * t);
+					this.arc(
+						tint,
+						heat,
+						i ? 0.041 : 0.062,
+						x,
+						y,
+						z,
+						x + reach,
+						y + reach * (0.67 + i * 0.17),
+						z + i * 0.09,
+						-0.028,
+						0.02 * i,
+						fire
+					);
+				}
+				this.spray(gold, 0.05 + 0.41 * phase, 24, x, y, z, 0.38, 1.64, 1.16, 1.31, heat);
 				break;
+			}
 			case 'zahak':
 				for (const side of [-1, 1]) {
 					this.arc(
@@ -307,7 +305,7 @@ export class Spells extends Trails {
 	cast(f: FighterState, foe: FighterState, shot: Shot, root: Group, side: number) {
 		const { id, action, progress: p, time: t } = f;
 		const tint = roster[id].color;
-		this.zone(f, tint);
+		this.zone(f, id === 'ibn-sina' ? '#b48cff' : tint);
 		if (action === 'weapon' || f.technique) return this.wakes[side].draw(this, f, root, tint);
 		this.wakes[side].clear();
 		if (!isSignature(action)) {
@@ -333,6 +331,15 @@ export class Spells extends Trails {
 		anchor(root, f, 'lead fist', lead);
 		anchor(root, f, 'rear fist', rear);
 		anchor(root, f, 'head', head);
+		if (id === 'ezhdeha') {
+			// The throat of mythic-ezhdeha is below the snout, on the
+			// head's own Z axis. The super tilts the jaw toward the sky.
+			const skull = root.getObjectByName('head');
+			if (skull) {
+				skull.localToWorld(mouth.set(0, -7.8, 21.5));
+				mouth.x = (mouth.x - f.x) * f.facing;
+			} else mouth.copy(head);
+		}
 		const hand = lead.x > rear.x ? lead : rear;
 		if (big && shot.charging > 0 && shot.charging < 1.31) this.charge(f, root, tint, shot.charging);
 		if (!life) return;
@@ -388,45 +395,103 @@ export class Spells extends Trails {
 				break;
 			case 'ibn-sina':
 				if (big) {
-					this.astrolabe(tint, end, age, t, life);
-				} else if (forward)
-					this.arc(tint, life, 0.16, hand.x, hand.y, hand.z, move.reach, 0.06, 0, 0.51, 0.06, mist);
-				else {
-					for (let i = 0; i < 4; i++)
-						this.circle(
-							tint,
-							cast,
-							end,
-							0.08,
-							0.67 - i * 0.09,
-							0.78,
-							1.57 * i + t * 9,
-							0.038,
-							1.36
+					const side = Math.sign((foe.x - f.x) * f.facing);
+					this.astrolabe(tint, side * end, age, t, life);
+				} else if (forward) {
+					const x = hand.x + (move.reach - hand.x) * ease((age + 12) / 12);
+					for (let i = -1; i <= 1; i++) {
+						this.arc(
+							i ? '#bd8cff' : pearl,
+							life * 0.8,
+							i ? 0.14 : 0.021,
+							hand.x,
+							hand.y,
+							hand.z,
+							x,
+							0.12,
+							i * 0.21,
+							0.27 + i * 0.14,
+							i * 0.18,
+							i ? mist : light
 						);
-					this.spray(tint, p, 37, end, 0.02, 0, 0.47, 2.4, 0, 1);
+					}
+					this.spray('#c893fa', (age + 5) / 23, 28, x, 0.02, 0, 0.64, 1.57, 0, 1.62);
+				} else {
+					// The light travels back to the open hand as strength is drained.
+					for (let i = 0; i < 3; i++) {
+						const a = bell((age + 8 - 2 * i) / 23);
+						const phase = (i * tau) / 3 + age * 0.22;
+						this.curve(i ? tint : gold, a, light, 40, (u, p) => {
+							const q = phase + u * 10.2;
+							const r = (1 - u) * 0.43;
+							p.set(
+								end + r * Math.cos(q) + (hand.x - end) * u,
+								0.42 + u * (hand.y - 0.42) + r * 0.38 * Math.sin(q),
+								r * Math.sin(q) + hand.z * u
+							);
+							return 0.041 * bell(u) ** 0.53;
+						});
+						const u = ease((age + 4 - 2 * i) / 14);
+						this.glow(
+							tint,
+							a,
+							end + u * (hand.x - end),
+							0.48 + u * (hand.y - 0.48),
+							hand.z * u,
+							0.25
+						);
+					}
+					this.spray(tint, p, 29, end, 0.02, 0, 0.47, 2.4, 0, 1);
 				}
 				break;
 			case 'anahita':
-				this.tide(tint, move, age, end, big, down, life, t);
+				if (big || down) this.tide(tint, move, age, end, down, life, t);
+				else breaker(this, tint, end, age, forward);
 				break;
 			case 'sudabeh':
-				if (big) {
-					for (let i = 0; i < 2; i++) {
-						const hit = age - i * 8;
-						const x = end + (i ? 1 : -1) * (1.21 - 1.34 * ease((hit + 9) / 12));
-						this.jet(tint, x, hit, 2.54, 0.29, mist, t);
-						const phase = t * 9 + i * pi;
-						this.circle(tint, bell((hit + 7) / 24), x, 0.05, 0.49, 2.26, phase, 0.056, 1.33);
+				if (big) ordeal(this, tint, end, age, move, t);
+				else if (down) {
+					this.petals(f, 0.06, 0.87, 31, life);
+					for (let i = 0; i < 3; i++) {
+						const k = i - 1;
+						this.arc(
+							i === 1 ? gold : tint,
+							life,
+							i === 1 ? 0.018 : 0.14,
+							-0.82,
+							0.72 + k * 0.29,
+							0.09,
+							hand.x,
+							hand.y + k * 0.08,
+							hand.z,
+							0.27 * k,
+							0.29,
+							i === 1 ? light : mist
+						);
 					}
-				} else if (down) this.trail(f, root, false, life, true);
-				else this.arc(tint, cast, 0.31, hand.x, hand.y, hand.z, 0.81, 0.04, 0, 0.27, 0.02, mist);
+				} else {
+					for (let i = 0; i < 2; i++) {
+						this.arc(
+							tint,
+							cast,
+							0.15,
+							hand.x,
+							hand.y,
+							hand.z,
+							0.81,
+							0.04,
+							0,
+							i ? 0.31 : -0.17,
+							i ? 0.12 : -0.17,
+							mist
+						);
+					}
+					this.petals(f, 0.81, 0.76, 15, cast);
+				}
 				break;
 			case 'jamshid':
 				if (big) {
-					this.sun(tint, life, head, t);
-					this.wave(tint, age, end, true, false);
-					this.wave(gold, age - 12, end, false, true);
+					nowruz(this, f, head, move, end, age, life);
 				} else if (down) {
 					for (let i = -2; i <= 2; i++)
 						this.arc(
@@ -474,11 +539,7 @@ export class Spells extends Trails {
 				}
 				break;
 			case 'barbad':
-				if (move.score) for (const [at] of move.score) this.wave(tint, age - at, end, false, false);
-				else {
-					this.wave(tint, age, end, forward, down);
-					if (down || f.perfect) this.wave(gold, age - (down ? 5 : 11), end, false, down);
-				}
+				khosravani(this, f, tint, move, hand, end, age);
 				break;
 			case 'fatemeh-khanum':
 				if (big) {
@@ -486,7 +547,8 @@ export class Spells extends Trails {
 					const x = Math.min(0.75, end * 0.42);
 					this.props.place('samovar', side, this.world(x), 0.02, 0.11, r, f.facing, 0);
 					for (let i = 0; i < 2; i++) {
-						const hit = bell((age + 9 - i * 15) / 24);
+						const pulse = age - move.score![i][0];
+						const hit = bell((pulse + 9) / 24);
 						const y = i ? 1.63 : 0.36;
 						for (let j = -1; j <= 1; j++) {
 							this.curve(j ? tint : pearl, 0.73 * hit, mist, 25, (u, v) => {
@@ -503,36 +565,48 @@ export class Spells extends Trails {
 								return 0.165 * bell(u);
 							});
 						}
-						this.glow(tint, hit, end, y, 0, 0.57);
+						this.glow(tint, hit, end, y, 0, 0.46);
+						this.spray(pearl, (pulse + 3) / 17, 16, end, y, 0, 0.71, 1.13, 0.19, 2.1);
 					}
 				} else if (forward) {
-					const reach = ease((age + 11) / 11),
-						x = 0.43 + (end - 0.43) * reach;
-					const y = hand.y + (f.perfect ? 0.21 - hand.y : 1.31 * height - hand.y) * reach;
+					const reach = ease((age + 11) / 11);
+					const x = hand.x + (end - hand.x) * reach;
+					const y = hand.y + (1.31 * height - hand.y) * reach + 0.34 * bell(reach);
+					// A well-timed release still hits high first. The slipper
+					// skips off the floor on its way to the second, low hit.
+					const echo = move.score?.[1]?.[0];
+					const skip = echo ? unit(age / echo) : 0;
+					const dx = x - 0.41 * bell(skip);
+					const dy =
+						skip <= 0.69
+							? y + (0.052 - y) * ease(skip / 0.69)
+							: 0.052 + 0.21 * ease((skip - 0.69) / 0.31);
 					const size = life * 1.58;
 					this.props.place(
 						'slipper',
 						side,
-						this.world(x),
-						y + 0.34 * bell(reach),
+						this.world(dx),
+						dy,
 						0.21,
 						size,
 						f.facing,
-						reach * 2 * tau
+						(reach * 2 + skip) * tau
 					);
-					this.arc(
-						tint,
-						life,
-						0.09,
-						0.23,
-						hand.y,
-						-0.04,
-						x,
-						y + 0.34 * bell(reach),
-						0.22,
-						0.34 * reach
-					);
-					this.glow(tint, life, x, y + 0.34 * bell(reach), 0.16, 0.34);
+					this.arc(tint, life, 0.053, hand.x, hand.y, -0.04, dx, dy, 0.22, 0.34 * reach);
+					this.glow(tint, life, dx, dy, 0.16, 0.31);
+					if (echo)
+						this.spray(
+							pearl,
+							(age - echo * 0.69) / 9,
+							15,
+							end - 0.41,
+							0.02,
+							0.21,
+							0.46,
+							0.79,
+							0.19,
+							1.23
+						);
 				} else shock(this, tint, age, move.reach);
 				break;
 			case 'ezhdeha':
@@ -560,41 +634,14 @@ export class Spells extends Trails {
 					this.spray(gold, (age + 5) / 18, 27, hand.x, hand.y, 0, 0.81, 1.13, -1.53, 1.82);
 				} else {
 					const ember = f.perfect ? bell((age + 1) / 16) : 0;
-					this.breath(tint, head, Math.min(end + 1.06 * ember, gap), cast, true);
+					this.breath(tint, mouth, Math.min(end + 1.06 * ember, gap), cast, true);
 				}
 				break;
 			case 'rudabeh': {
 				const y = down ? 0.18 : (forward ? 1.65 : 1.41) * height;
-				if (!big) {
-					for (let i = 0; i < 3; i++)
-						this.arc(
-							i === 1 ? gold : tint,
-							cast,
-							0.036,
-							head.x,
-							head.y,
-							-0.24,
-							end,
-							y,
-							0.18,
-							(forward ? 1 : 0) + 0.4 * i - 0.28,
-							0.29 * i
-						);
-				} else {
-					for (let i = 0; i < 3; i++)
-						this.circle(
-							i ? gold : tint,
-							cast,
-							end,
-							0.09,
-							0.39,
-							1.76,
-							2.1 * i + t * 10,
-							i ? 0.032 : 0.103,
-							1.98
-						);
-				}
-				this.petals(f, end, big ? 1 : y, big ? 52 : 18, life);
+				const x = big ? Math.sign((foe.x - f.x) * f.facing) * end : end;
+				bindRose(this, f, tint, head, x, y, age);
+				this.petals(f, x, big ? 0.86 : y, big ? 31 : 15, cast);
 				break;
 			}
 			case 'simurgh':
@@ -647,7 +694,7 @@ export class Spells extends Trails {
 				break;
 		}
 	}
-	// Water jets and rose-coloured smoke. The centre
+	// The centre of each water jet
 	// rises before outer filaments, which peel off at different heights.
 	private jet(
 		color: string,
@@ -655,7 +702,7 @@ export class Spells extends Trails {
 		age: number,
 		h: number,
 		r: number,
-		kind: number,
+
 		t: number
 	) {
 		const phase = unit((age + 6) / 25);
@@ -668,17 +715,17 @@ export class Spells extends Trails {
 				v = i ? 0.75 : 1;
 			const dx = r * Math.cos(angle),
 				z = r * Math.sin(angle);
-			this.curve(color, (i ? 0.57 : 0.85) * a, kind, 18, (u, p) => {
+			this.curve(color, (i ? 0.57 : 0.85) * a, water, 18, (u, p) => {
 				const bend = u * 0.21 * Math.sin(angle + u * 5);
 				p.set(
 					x + dx * v + bend,
 					0.01 + y * u * (1 - i * 0.09),
 					z - 0.21 * u * Math.cos(angle + u * 4)
 				);
-				return r * (i ? 0.52 : 1.09) * bell(u) ** 0.38 * (kind === water ? 0.87 : 1.56 - u);
+				return r * (i ? 0.52 : 1.09) * bell(u) ** 0.38 * 0.87;
 			});
 		}
-		this.spray(color, phase, 23, x, 0.018, 0, 0.89, h * 1.49, 0, 1.9);
+		this.spray(color, phase, 17, x, 0.018, 0, 0.89, h * 1.49, 0, 1.9);
 	}
 	private tail(f: FighterState, root: Group, tint: string, age: number, end: number) {
 		const dragon = f.id === 'ezhdeha';
@@ -722,22 +769,22 @@ export class Spells extends Trails {
 		this.spray(tint, (age + 3) / 18, 28, end, 0.04, 0, 0.76, 1.56, 0.32, 1.89);
 	}
 	private breath(color: string, point: Vector3, end: number, alpha: number, flame: boolean) {
-		const x = point.x + 0.17,
-			y = point.y + 0.03;
-		const q = x + (end - x) * unit(alpha * 1.37);
+		const x = point.x + (flame ? 0 : 0.17),
+			y = point.y + (flame ? 0 : 0.03);
+		const q = x + Math.max(0.23, end - x) * unit(alpha * 1.37);
 		for (let i = 0; i < 6; i++) {
 			const angle = i * 2.4;
 			this.arc(
 				color,
-				alpha * 0.74,
-				0.16,
+				alpha * (flame ? 0.61 : 0.74),
+				flame ? 0.106 : 0.16,
 				x,
 				y,
 				point.z,
 				q,
 				1.08 + 0.5 * Math.cos(angle),
 				0.32 * Math.sin(angle),
-				0.11 * Math.cos(angle),
+				(flame ? 0.051 : 0.11) * Math.cos(angle),
 				0.04,
 				flame ? fire : mist
 			);
@@ -745,7 +792,10 @@ export class Spells extends Trails {
 		this.glow(color, alpha, q, 1.12, 0, 0.55);
 	}
 	private astrolabe(color: string, end: number, age: number, t: number, life: number) {
-		const x = 0.41 + (end - 0.41) * ease((age + 12) / 15);
+		const palms = (lead.x + rear.x) * 0.5;
+		const x = palms + (end - palms) * ease((age + 14) / 14);
+		const originY = (lead.y + rear.y) * 0.5;
+		const center = originY + (0.97 - originY) * ease((age + 13) / 13);
 		const r = 0.29 + 0.71 * ease((age + 14) / 16);
 		for (let i = 0; i < 3; i++) {
 			const a = t * 3 + i * 2.1;
@@ -753,19 +803,45 @@ export class Spells extends Trails {
 				const angle = tau * u + a;
 				v.set(
 					x + 0.91 * r * Math.cos(angle),
-					1 + 0.89 * r * Math.sin(angle) * Math.cos(a),
+					center + 0.89 * r * Math.sin(angle) * Math.cos(a),
 					0.91 * r * Math.sin(angle) * Math.sin(a)
 				);
-				return 0.045;
+				return 0.022 + 0.012 * r;
 			});
 			const b = a + age * 0.17;
-			const y = 1 + 0.89 * r * Math.cos(a) * Math.sin(b),
+			const y = center + 0.89 * r * Math.cos(a) * Math.sin(b),
 				z = 0.91 * r * Math.sin(a) * Math.sin(b),
 				dx = 0.91 * r * Math.cos(b);
-			this.shards.add(gold, this.world(x + dx), y, z, 0.08, 0.12, 0.08, b, 0, t * 6);
+			this.shards.add(
+				gold,
+				this.world(x + dx),
+				y,
+				z,
+				0.061 * life,
+				0.087 * life,
+				0.061 * life,
+				b,
+				0,
+				t * 6
+			);
 			this.glow(color, life, x + dx, y, z, 0.27);
 		}
-		this.glow(color, life, x, 0.98, -0.04, 0.7);
+		const pulse = bell((age + 3) / 18);
+		this.glow(gold, life, x, center, 0, 0.43 * r);
+		this.glow(pearl, life * 1.6, x, center, 0, 0.18 * r);
+		this.circle(
+			color,
+			pulse,
+			x,
+			center,
+			0.72 + 1.46 * ease((age + 3) / 18),
+			0,
+			t * 3,
+			0.032,
+			0.98,
+			0.13
+		);
+
 		this.spray(color, (age + 2) / 24, 51, x, 0.94, 0, 1.73, 1.5, 0, 2.6);
 	}
 	private tide(
@@ -773,33 +849,31 @@ export class Spells extends Trails {
 		move: Move,
 		age: number,
 		end: number,
-		big: boolean,
+
 		down: boolean,
 		life: number,
 		t: number
 	) {
-		if (big || down) {
-			for (let i = 0; i < (move.pulses ?? 1); i++) {
-				const x = down ? end : 0.61 + ((end - 0.61) * i) / 3;
-				const hit = age - i * (move.interval ?? 0);
-				this.jet(color, x, hit, 2.16, 0.28, water, t);
-				for (let j = 0; j < 9; j++) {
-					const p = unit((hit + 5 - 3 * rand(j)) / 19);
-					const dx = (rand(j + 69) - 0.5) * 1.8;
-					this.arc(
-						color,
-						bell(p) * 0.74,
-						0.017,
-						x,
-						0.04,
-						0,
-						x + p * dx,
-						0.12 + 2.13 * bell(p),
-						p * Math.sin(j * 2.4),
-						0.14,
-						0.13
-					);
-				}
+		for (let i = 0; i < (move.pulses ?? 1); i++) {
+			const x = down ? end : end + 0.55 * Math.cos(i * 2.21);
+			const hit = age - i * (move.interval ?? 0);
+			this.jet(color, x, hit, down ? 2.11 : 1.71 + 0.29 * i, down ? 0.27 : 0.21, t);
+			for (let j = 0; j < 6; j++) {
+				const p = unit((hit + 5 - 3 * rand(j)) / 19);
+				const dx = (rand(j + 69) - 0.5) * 1.8;
+				this.arc(
+					color,
+					bell(p) * 0.74,
+					0.017,
+					x,
+					0.04,
+					0,
+					x + p * dx,
+					0.12 + (1.38 + 0.22 * i) * bell(p),
+					p * Math.sin(j * 2.4),
+					0.14,
+					0.13
+				);
 			}
 		}
 		const r = down ? 0.72 : move.reach * 0.51;
@@ -822,46 +896,6 @@ export class Spells extends Trails {
 			const q = end * ease((age + 10) / 11);
 			this.arc(color, life, 0.19, -0.36, 0.12, 0, q, 0.31, 0.08, 0.22, -0.13, water);
 			this.spray(color, (age + 9) / 25, 44, q, 0.09, 0, 0.94, 1.91, 0.37, 2);
-		}
-	}
-	private wave(color: string, age: number, end: number, low: boolean, high: boolean) {
-		const t = unit((age + 13) / 22);
-		if (t <= 0 || t >= 1) return;
-		const x = 0.32 + (end - 0.32) * t * 1.62;
-		const r = 0.21 + t * (low ? 0.42 : 0.96),
-			a = bell(t);
-		const y = low ? 0.31 : high ? 1.55 : 1;
-		for (let i = 0; i < 3; i++) {
-			const dx = x - i * 0.094;
-			this.curve(i === 1 ? gold : color, a * (1 - i * 0.17), i ? haze : light, 36, (u, v) => {
-				const angle = u * tau;
-				v.set(dx - 0.35 * Math.cos(angle), y + r * Math.sin(angle), r * Math.cos(angle));
-				return (i ? 0.11 : 0.073) * (0.87 + 0.13 * Math.sin(angle * 7 + t * 10));
-			});
-		}
-		this.spray(color, t, 17, x, y, 0, r * 1.6, 0.78, -0.53, 0.8);
-	}
-	private sun(color: string, life: number, h: Vector3, t: number, close = false) {
-		const x = h.x - (close ? 0.18 : 0),
-			y = h.y,
-			z = close ? -0.32 : -0.56;
-		this.glow(color, life * 1.2, x, y, z, 0.97);
-		for (let i = 0; i < 32; i++) {
-			const a = (i * tau) / 32 + t * 0.81;
-			const dx = Math.cos(a),
-				dy = Math.sin(a);
-			const r = (close ? 0.38 : 0.53) + (i % 2 ? 0.11 : 0.35) * life;
-			this.arc(
-				i % 2 ? color : gold,
-				life,
-				0.06,
-				x + 0.24 * dx,
-				y + 0.24 * dy,
-				z,
-				x + dx * r,
-				y + dy * r,
-				z - 0.51
-			);
 		}
 	}
 	private petals(f: FighterState, x: number, y: number, n: number, life: number, time = f.time) {

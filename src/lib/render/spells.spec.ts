@@ -161,3 +161,74 @@ test('two simultaneous supers leave room in the shared trail buffer for contact 
 		fx.dispose();
 	}
 });
+
+test('Ezhdeha’s ignition follows the jaw through a mirrored head tilt', () => {
+	const fx = new Spells();
+	const match = createMatch('ezhdeha', 'rostam');
+	const [f, foe] = match.fighters;
+	const pose = new Group();
+	const head = new Group();
+	head.name = 'head';
+	pose.add(head);
+	pose.position.x = f.x;
+	head.position.set(0, 165, 0);
+	f.action = 'super';
+	f.progress = 0;
+	const shot = new Director().frame(match, false);
+	shot.charging = 0.71;
+	try {
+		for (const facing of [1, -1] as const) {
+			f.facing = facing;
+			pose.scale.set(0.01 * facing, 0.01, 0.01);
+			for (const tilt of [0.05, 0.54]) {
+				head.rotation.set(0.015, 1.27, tilt, 'ZXY');
+				const target = head.localToWorld(new Vector3(0, -7.8, 21.5));
+				fx.begin(0.34, false, false);
+				fx.origin(f.x, f.facing);
+				fx.cast(f, foe, shot, pose, 0);
+				fx.end();
+				const first = new Vector3().fromBufferAttribute(
+					streams(fx).geometry.getAttribute('position'),
+					0
+				);
+				expect(first.distanceTo(target)).toBeLessThan(0.0001);
+			}
+		}
+	} finally {
+		fx.dispose();
+	}
+});
+
+test('Fatemeh’s timed slipper crosses high first, skips off the floor and returns low', () => {
+	const fx = new Spells();
+	const match = createMatch('fatemeh-khanum', 'rostam');
+	const [f, foe] = match.fighters;
+	const pose = new Group();
+	pose.position.x = f.x;
+	const shot = new Director().frame(match, false);
+	const base = moves['fatemeh-khanum'].forward;
+	f.action = 'forward';
+	f.perfect = true;
+	f.move = { ...base, score: [[0], [11, 'low']] };
+	const height = (age: number) => {
+		f.progress = (base.startup + age) / (base.startup + base.active + base.recovery);
+		fx.begin(age / 60, false, false);
+		fx.props.hide();
+		fx.origin(f.x, f.facing);
+		fx.cast(f, foe, shot, pose, 0);
+		fx.end();
+		const item = fx.root.children.find(
+			(child) => child.visible && child instanceof Mesh && child !== streams(fx)
+		);
+		if (!item) throw new Error('Slipper is missing');
+		return item.position.y;
+	};
+	try {
+		expect(height(0)).toBeGreaterThan(1.1);
+		expect(height(8)).toBeLessThan(0.11);
+		expect(height(11)).toBeGreaterThan(0.18);
+		expect(height(11)).toBeLessThan(0.33);
+	} finally {
+		fx.dispose();
+	}
+});

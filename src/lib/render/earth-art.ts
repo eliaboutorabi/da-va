@@ -230,7 +230,7 @@ export function rift(fx: Trails, move: Move, color: string, age: number) {
 	const front = Math.min(move.reach, Math.max(0, age * speed));
 	fx.glow(color, bell((age + 7) / 26), Math.max(0.37, front), 0.13, 0, 0.87, 0.24);
 	for (let i = 0; i < 10; i++) {
-		const x = 0.43 + (move.reach - 0.43) * (i / 9);
+		const x = 0.67 + (move.reach - 0.67) * (i / 9);
 		const elapsed = age - x / speed;
 		const a = bell((elapsed + 4) / 22);
 		if (a < 0.01) continue;
@@ -239,7 +239,7 @@ export function rift(fx: Trails, move: Move, color: string, age: number) {
 		const pulse = 0.76 + 0.24 * Math.cos((tau * elapsed) / move.interval!);
 		const h =
 			(1.47 + rand(i + 36) * 1.42) * unit((elapsed + 3) / 4) * unit((17 - elapsed) / 9) * pulse;
-		fx.arc(color, a, 0.24, x - 0.19, 0.012, z, x + 0.49, h, z * 1.68, 0.13 * h, z, fire);
+		fx.arc(color, a, 0.24, x - 0.09, 0.012, z, x + 0.49, h, z * 1.68, 0.13 * h, z, fire);
 		fx.arc(color, a * 0.85, 0.19, x, 0.02, -z, x - 0.22, h * 0.69, -z, 0.09 * h, -0.23, fire);
 		fx.spray(gold, (elapsed + 1) / 16, 10, x, 0.03, z, 1.13, 2.79, 0.4, 2.8);
 	}
