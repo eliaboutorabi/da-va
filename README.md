@@ -2,7 +2,7 @@
 
 # دعوا | اسطوره‌های ایران
 
-[بازی در مرورگر](https://eliaboutorabi.github.io/da-va/) · [نمای سه‌بعدی هر ۱۶ مبارز](https://eliaboutorabi.github.io/da-va/rostam/) · [صدای مبارزان](https://eliaboutorabi.github.io/da-va/?voices=1) · [طرح‌های اولیه](docs/concepts/README.md) · [میدان‌های نبرد](docs/arenas.md) · [مدل‌سازی](docs/modeling.md) · [منابع تصویری](docs/game-art-ii.md)
+[بازی در مرورگر](https://eliaboutorabi.github.io/da-va/) · [نمای سه‌بعدی هر ۱۶ مبارز](https://eliaboutorabi.github.io/da-va/rostam/) · [صدای مبارزان](https://eliaboutorabi.github.io/da-va/?voices=1) · [طرح‌های اولیه](docs/concepts/README.md) · [طراحی حرکت‌های نهایی](docs/concepts/motion/README.md) · [میدان‌های نبرد](docs/arenas.md) · [مدل‌سازی](docs/modeling.md) · [منابع تصویری](docs/game-art-ii.md)
 
 از میان شانزده مبارز، یکی را انتخاب کن و در دامنهٔ دماوند، تخت جمشید، باغِ اصفهان یا کورهٔ کاوه به میدان برو. برای بازی به مرورگری با WebGL 2 نیاز داری. نصب بازی لازم نیست.
 
