@@ -8,6 +8,7 @@ import {
 	type MeshPhongMaterial
 } from 'three';
 import type { FighterId } from '../game/types';
+import { fits, gripAngle, handleRadius } from './hand-fit';
 import { palettes } from './costume';
 import { bakeOcclusion } from './occlusion';
 import packed from './hand.bin?url&inline';
@@ -183,6 +184,42 @@ export function articulatedHand(id: FighterId, tint: string, trim: string) {
 	shape.morphAttributes.position = gestures.map((g) => select(g.position));
 	shape.morphAttributes.normal = gestures.map((g) => select(g.normal));
 	shape.morphAttributes.color = gestures.map(paint);
+	// A thrust lays the shaft diagonally across the hand. Bake the two
+	// opposed grips once in the character's dimensions. Rotate about
+	// the leather wrap, tapering to zero at the wrist seam.
+	const [sx, sy, sz] = fits[id].size;
+	const radius = handleRadius(id);
+	for (const sign of [0, 1, -1]) {
+		const a = sign * gripAngle;
+		const points = select(grip.position);
+		for (let i = 0; i < points.count; i++) {
+			const x = points.getX(i) * sx,
+				y = (points.getY(i) + 7) * sy,
+				z = (points.getZ(i) - 3) * sz;
+			const r = Math.max(0.01, Math.hypot(y, z));
+			const scale = Math.min(1, Math.max(0, (6 - r / sy) / 3.55));
+			const adjust =
+				1 +
+				(radius / Math.max(2.45 * Math.min(sy, sz), r) - 1) *
+					Math.min(1, Math.max(0, (3.25 - r / Math.max(sy, sz)) / 0.8));
+			const turn = a * Math.min(1, Math.max(0, (-points.getY(i) - 0.4) / 4.2));
+			const c = Math.cos(turn),
+				s = Math.sin(turn);
+			const tight = 1 + (adjust - 1) * scale;
+			points.setXYZ(
+				i,
+				(x * c - y * tight * s) / sx,
+				(x * s + y * tight * c) / sy - 7,
+				(z * tight) / sz + 3
+			);
+		}
+		const pose = new BufferGeometry().setIndex(shape.index).setAttribute('position', points);
+		pose.computeVertexNormals();
+		const index = sign === 0 ? 2 : sign > 0 ? 8 : 9;
+		shape.morphAttributes.position[index] = points;
+		shape.morphAttributes.normal[index] = pose.attributes.normal;
+		shape.morphAttributes.color[index] = shape.morphAttributes.color[2];
+	}
 	shape.computeBoundingSphere();
 	return shape;
 }

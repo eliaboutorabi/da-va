@@ -1,5 +1,6 @@
 import type { MeshPhongMaterial } from 'three';
 import type { FighterId } from '../game/types';
+import { handleRadius, fits } from './hand-fit';
 import { hand as forgeHammer } from './smith';
 import { Sculpt, alloys, highlights } from './sculpt';
 
@@ -46,10 +47,19 @@ export function weapon(id: FighterId, material: MeshPhongMaterial) {
 	const span = (h: number) => 1 + Math.min(1, Math.max(0, (h - 9) / 12)) * (breadth - 1);
 	const length = (h: number) => h + Math.max(0, h - 9) * (extension - 1);
 	const positions = mesh.geometry.attributes.position;
+	// Size the leather wrap independently of the blade and put the
+	// ferrules beyond the little finger on broad hands. The strike point
+	// stays unchanged, including on Kaveh's separately sculpted hammer.
+	const grip = handleRadius(id) / (id === 'kaveh' ? 3.15 : 2.48);
+	const widthOfPalm = fits[id].size[0];
+	const extra = Math.max(0, widthOfPalm - 1.11) * 4;
 	for (let i = 0; i < positions.count; i++) {
 		const h = positions.getY(i);
-		const width = span(h);
-		positions.setXYZ(i, positions.getX(i) * width, length(h), positions.getZ(i) * width);
+		const taper = Math.max(0, Math.min(1, (Math.abs(h) - 6.1) / 3));
+		const width = span(h) * (grip + (1 - grip) * taper);
+		const extend =
+			Math.max(-1, Math.min(1, h / 9)) * extra * Math.max(0, Math.min(1, (29 - h) / 20));
+		positions.setXYZ(i, positions.getX(i) * width, length(h) + extend, positions.getZ(i) * width);
 	}
 	mesh.geometry.computeVertexNormals();
 	mesh.geometry.computeBoundingSphere();

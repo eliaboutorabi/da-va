@@ -209,6 +209,7 @@ function grip(weapon: Mesh, palmDepth = 3) {
 		lastArm.copy(forearm);
 		lastTangent.copy(tangent);
 		const wristTilt = Math.max(-0.48, Math.min(0.48, tilt));
+		hand.userData.gripAngle = Math.asin(tilt) - Math.asin(wristTilt);
 		x.copy(tangent)
 			.multiplyScalar(-Math.sqrt(1 - wristTilt * wristTilt))
 			.addScaledVector(forearm, -wristTilt);
