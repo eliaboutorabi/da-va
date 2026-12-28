@@ -1,9 +1,10 @@
 import { armor, flexJoint } from './caudal';
+import { flightFeathers } from './flight-feathers';
 import { royalTrain } from './train';
 import type { Action } from '../game/types';
 import { Mesh, Vector3, Quaternion } from 'three';
 import { alloys, highlights, Sculpt, sides, type V3 } from './sculpt';
-import { bronze, cos, gilt, giltLit, knot, quill, range, sin, type Path } from './mythic-relief';
+import { bronze, cos, gilt, giltLit, knot, range, sin, type Path } from './mythic-relief';
 
 type Part = (shape: Sculpt, name: string) => Mesh;
 type Motion = (
@@ -19,61 +20,6 @@ type Motion = (
 
 const black = '#211726',
 	shell = '#3b2626';
-const red = '#a93016',
-	scarlet = '#ed5d1e',
-	cream = '#f4d6a6',
-	turquoise = '#177676';
-
-/** Independent coverts, secondary vanes and primary flight feathers.
- * The stacked rows are convex shells so a wing also reads from behind. */
-function wing(side: number) {
-	const b = new Sculpt();
-	for (const [row, count, w, ink, shaft] of [
-		[0, 12, 5.5, turquoise, giltLit],
-		[1, 10, 5.2, cream, '#a97434'],
-		[2, 9, 4.83, red, '#f78a29'],
-		[3, 8, 4.1, scarlet, giltLit]
-	] as const) {
-		for (let i = 0; i < count; i++) {
-			const t = i / (count - 1);
-			const length = 1 - 0.172 * row;
-			const root: V3 = [-3 - 19 * t, 1 + 15 * t - (6 * row) / 4, side * (2 + 16 * t + row * 1.45)];
-			const tip: V3 = [
-				-(28 + 44 * t + 6 * sin(t * 3)) * length,
-				(-36 + 70 * t) * length + 10 * t * t - 1.15 * row,
-				side * (6 + 42 * t + 13 * sin(3.14 * t) + 2 * row)
-			];
-			const color = row === 0 && i % 3 === 1 ? '#208f91' : row === 2 && i % 2 ? '#85201a' : ink;
-			quill(
-				b,
-				color,
-				root,
-				tip,
-				w,
-				[0, 0.21, side],
-				shaft,
-				2 + row * 0.28,
-				0.21,
-				side * (-7 + row * 1.28),
-				9
-			);
-		}
-	}
-	for (let i = 0; i < 3; i++) {
-		const path: Path = [
-			[0, 0, 0, 5],
-			[-12, 13 - i, 13 * side, 5.34 - i],
-			[-30, 24 - i, 28 * side, 3.4 - i * 0.45],
-			[-48, 32 - i * 2, 35 * side, 0.1]
-		];
-		b.sweep(
-			[red, bronze, giltLit][i],
-			path.map(([x, y, z, r]) => [x, y + i * 1.4, z + side * 1.55 * i, r / (1 + i * 0.7)]),
-			7
-		);
-	}
-	return b;
-}
 
 /** Beaded scarf end at the back of Akvan's belt. */
 function shawl() {
@@ -291,7 +237,16 @@ export function mythicRig(id: string, part: Part, torso: Mesh): Motion | undefin
 	const mid = chain ? part(chain.links[1], 'tail arc') : undefined;
 	const tip = chain ? part(chain.links[2], dragon ? 'tail blade' : 'sting') : undefined;
 	const flex = mid && tip && chain?.connect([back, mid, tip]);
-	const wings = bird ? sides.map((s) => part(wing(s), 'wing' + s)) : [];
+	const wings = bird ? sides.map((s) => flightFeathers(s, part)) : [];
+	let last = -Infinity,
+		fan = 0,
+		vane = 0,
+		rootResponse = 0,
+		middleResponse = 0,
+		tipResponse = 0,
+		previousWind = 0,
+		lastLash = 0,
+		lastHigh = 0;
 	const hinge = new Vector3();
 	const earth = new Quaternion(),
 		xAxis = new Vector3(1, 0, 0),
@@ -319,27 +274,43 @@ export function mythicRig(id: string, part: Part, torso: Mesh): Motion | undefin
 		const raised = 1 - fall,
 			roll = sin(3 * t);
 		anchor(back, 0, bird ? 2 : 7, -11);
-		const burst = action === 'super' || action === 'down' || action === 'special';
-		const open = Math.min(
-			1.18,
-			(burst ? 0.91 : 0.23) * strike + (action === 'super' ? 0.74 : 0.42) * wind + 0.74 * flight
-		);
-		flutter?.(t, open, flight + dash + strike, fall);
-		for (let i = 0; i < wings.length; i++) {
-			const wing = wings[i],
-				side = sides[i];
-			anchor(wing, side * 12, 48, -11);
-			wing.rotation.set(
-				side * (0.08 * roll - 0.12 * open) * raised,
-				-side * (0.05 + 0.24 * open),
-				0
+		const dt = t - last;
+		last = t;
+		// Hit stop repeats the same instant. Only the super close-up can
+		// advance an attack while the main game clock is suspended.
+		const reset = dt < 0 || dt > 0.15 || (dt === 0 && action === 'super' && wind !== previousWind);
+		previousWind = wind;
+		if (bird) {
+			const crown = action === 'super' ? wind : 0;
+			const cast = action === 'super' || action === 'down' || action === 'special';
+			const open = Math.min(
+				1,
+				(cast ? 1 : 0.23) * strike + (0.32 * wind + 0.68 * crown) + 0.75 * flight
 			);
-			wing.rotation.z = (0.83 + 0.076 * roll - open * (0.98 + side * 0.215)) * raised;
-			wing.scale.set(
-				(1 - 0.84 * fall) * (1 - 0.18 * low + 0.18 * open),
-				1 - 0.76 * fall,
-				(0.75 + 0.27 * open) * (1 - 0.41 * fall)
-			);
+			const follow = reset ? 1 : 1 - Math.exp(-dt * 26);
+			fan += (open - fan) * follow;
+			vane += (fan - vane) * follow;
+			flutter?.(t, vane, flight + dash + 0.6 * vane, fall);
+			for (let i = 0; i < wings.length; i++) {
+				const { mesh: wing, spread } = wings[i],
+					side = sides[i];
+				anchor(wing, -side * 12, 48, -11);
+				const breath = 0.068 * sin(1.94 * t - side * 0.43);
+				const lift = side === 1 ? 0.46 : 0.29;
+				const sweep = side === 1 ? 0.04 : 0.18;
+				wing.rotation.set(
+					-side * (0.08 + 0.18 * fan) * raised,
+					side * (sweep + (side === -1 ? 1.15 : 0.02) * crown - 0.08 * fan),
+					(lift + breath - fan * (lift + 0.12) - 0.046 * crown + 0.16 * dash + 0.16 * low) * raised,
+					'YXZ'
+				);
+				wing.scale.set(
+					(1 - 0.84 * fall) * (0.93 - 0.13 * low + 0.13 * fan + 0.28 * crown),
+					1 - 0.76 * fall + 0.22 * crown,
+					(0.8 + 0.25 * fan + 0.15 * crown) * (1 - 0.41 * fall)
+				);
+				spread(t, vane, 0.62 * (fan - vane));
+			}
 		}
 		const lift =
 			bird || dragon
@@ -347,21 +318,54 @@ export function mythicRig(id: string, part: Part, torso: Mesh): Motion | undefin
 				: lion
 					? 0.071 * wind - 0.1 * strike
 					: -0.29 * dash - 0.3 * flight;
+		const sweepAttack = (dragon && action === 'forward') || (lion && action === 'down');
+		// Limit the return speed if a hit or a combo cancels the low strike.
+		// Natural recovery is slightly slower than this bound.
+		const release = reset ? 1 : 5.9 * dt;
 		const lash =
-			(dragon && action === 'forward') || (lion && action === 'down') ? strike * raised : 0;
-		const high = lion && (action === 'special' || action === 'super') ? strike * raised : 0;
-		const slack = lion ? 0.82 + 0.14 * lash : dragon ? 0.9 + 0.29 * lash : bird ? 0.94 : 0.76;
-		const sweep = lash * (dragon ? 1.8 : -2.23) - high * 0.78;
+			raised *
+			Math.max(
+				lastLash - release,
+				sweepAttack ? strike + (lion ? 0.23 : 0.1) * wind * (1 - strike) : 0
+			);
+		const high =
+			raised *
+			Math.max(
+				lastHigh - release,
+				lion && (action === 'special' || action === 'super') ? strike : 0
+			);
+		lastLash = lash;
+		lastHigh = high;
+		// Acceleration travels from the haunch through the spine. The final
+		// scute keeps moving after the root has settled, even on a cancel.
+		const response = strike + 0.9 * dash + 0.53 * flight - 0.8 * wind;
+		const track = reset ? 1 : 1 - Math.exp(-dt * (dragon ? 13 : 17));
+		rootResponse += track * (response - rootResponse);
+		middleResponse += track * (rootResponse - middleResponse);
+		tipResponse += track * (middleResponse - tipResponse);
+		const slack = lion ? 0.91 + 0.08 * lash : dragon ? 1.01 + 0.28 * lash : bird ? 0.94 : 0.76;
+		const spin = dragon && sweepAttack ? -(torso.parent?.rotation.y ?? 0) / (2 * Math.PI) : 0;
+		const sweep = dragon
+			? 1.82 * (sweepAttack && spin < 1 ? spin : lash) + 0.62 * lash
+			: -2.51 * lash - high * 0.78;
 		// Settle the secondary motion as contact approaches. A low strike
 		// has to clear the floor regardless of the phase of the idle sway.
 		const sway = raised * (1 - Math.max(lash, high));
 		const yaw =
-			0.1 * sin(2.7 * t) * sway +
+			(0.1 * sin(2.7 * t) + (dragon || lion ? 0.13 * rootResponse : 0)) * sway +
 			0.17 * strike * raised +
 			sweep +
 			(lion && action === 'roundhouse' ? -0.86 * strike : 0);
+		// When the fighter is already crouched, transfer more of the
+		// sweep to the horizontal plane to clear the floor.
+		const shallow = lash * Math.max(0, (dragon ? 106 : 87) - back.position.y);
 		const pitch =
-			0.048 * roll * sway + lift * raised + (dragon ? 0.406 : 1.23) * lash - 0.61 * high;
+			0.048 * roll * sway +
+			lift * raised +
+			(dragon ? 0.329 : 0.94) * lash -
+			shallow * (dragon ? 0.0085 : 0.0069) -
+			0.61 * high +
+			(dragon ? 0.18 * (1 - low) - 0.095 * rootResponse : lion ? -0.12 * rootResponse : 0) * sway;
 		back.position.x += 7.8 * fall;
 		back.rotation.set(0, yaw - (bird ? 0.17 : 0), pitch - (bird ? 0.08 : 0), 'YXZ');
 		// Follow the floor instead of shrinking the full train into the
@@ -384,16 +388,20 @@ export function mythicRig(id: string, part: Part, torso: Mesh): Motion | undefin
 		if (chain && mid && tip) {
 			// The dragon's body spins before the blade reaches the shins.
 			// The lion's sting unfolds beyond the elbow, point down.
-			const midRoll = 0.105 * sin((dragon ? 2.45 : 3.25) * t - 1.2) * sway;
-			const arc = dragon ? pitch - 0.03 * lash : pitch - 2.92 * lash - 0.21 * high;
+			const wave = (dragon ? 2.13 : 2.84) * t;
+			const midRoll = (0.097 * sin(wave - 1.2) - 0.22 * middleResponse) * sway;
+			const arc = dragon
+				? pitch - 0.075 * lash
+				: pitch + 0.0139 * shallow - 2.742 * lash - 0.21 * high;
+			const raisedSting = lion ? 0.14 * cos(1.43 * t) + 0.05 * sin(5.27 * t) : 0;
 			connect(
 				back,
 				mid,
 				chain.sockets[0],
 				yaw +
-					0.12 * sin(t * 2.05 - 1.1) * sway +
-					(dragon ? 1.4 : 2.29) * lash +
-					(lion ? 3.25 : 0) * lash * (1 - lash) +
+					(0.15 * sin(2.05 * t - 1.1) + 0.21 * middleResponse) * sway +
+					(dragon ? 0.78 : 2.2) * lash +
+					(lion ? 2.26 : 0) * lash * (1 - lash) +
 					0.3 * high,
 				arc + midRoll
 			);
@@ -402,12 +410,12 @@ export function mythicRig(id: string, part: Part, torso: Mesh): Motion | undefin
 				tip,
 				chain.sockets[1],
 				yaw +
-					0.19 * sin(t * 2.05 - 2.6) * sway +
-					(dragon ? 1.24 : 1.61) * lash +
-					(lion ? 3.1 : 0) * lash * (1 - lash) +
+					(0.23 * sin(2.05 * t - 2.6) + 0.3 * tipResponse) * sway +
+					(dragon ? 0.5 : 2.06) * lash +
+					(lion ? 2.1 : 0) * lash * (1 - lash) +
 					0.34 * high,
-				(dragon ? arc + 0.44 * lash : pitch - 1.59 * lash + 0.17 * high) +
-					0.18 * sin((dragon ? 2.45 : 3.25) * t - 2.3) * sway
+				(dragon ? arc + 0.54 * lash : pitch + 0.0139 * shallow - 1.12 * lash + 0.17 * high) +
+					(0.23 * sin(wave - 2.3) + raisedSting - 0.31 * tipResponse) * sway
 			);
 			flex?.();
 		}
