@@ -231,10 +231,10 @@ export async function createAtelier(
 	let speaking = false;
 	let playback = 0;
 	function stop() {
+		audio.stopPreview();
 		if (!speaking) return;
 		speaking = false;
 		playback++;
-		audio.stopPreview();
 		schedule();
 	}
 	async function speak(line: Line) {
@@ -291,6 +291,7 @@ export async function createAtelier(
 				? Math.floor(actor.move.active / 2)
 				: (actor.move?.startup ?? 0);
 			atImpact = actor.action === pose && actor.age >= stop;
+			if (atImpact && (pose === 'weapon' || pose === 'special')) void audio.previewGesture();
 		}
 		const shot = director.frame(match, true);
 		const mouth = audio.previewMouth;
@@ -414,6 +415,8 @@ export async function createAtelier(
 		schedule();
 	}
 	function select(mode: StudyPose) {
+		if (mode === 'weapon' || mode === 'special') audio.prepareGesture(id);
+		else audio.stopPreview();
 		// Re-enter from neutral, including when replaying the same strike.
 		match = start();
 		match.phase = 'fight';

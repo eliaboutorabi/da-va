@@ -1,6 +1,8 @@
 import { afterEach, expect, test, vi } from 'vitest';
 import { GameAudio, hasRecording, jawTrack, variants } from './audio';
-import { step, createMatch, FIRST_INTRO_FRAMES, FPS, SUPER_FREEZE } from './game/combat';
+import { step, createMatch, FIRST_INTRO_FRAMES, FPS } from './game/combat';
+import { gestures } from './character-foley';
+import { moves } from './game/moves';
 import { dialogue } from './game/dialogue';
 import { ids, neutral } from './game/types';
 import { defaultVariant, lines, takeNumbers } from './game/voice-review';
@@ -39,6 +41,7 @@ function recordings(unavailable?: string, duration = 1) {
 	const efforts: Clip[] = [];
 	const calls: (Clip & { url: string })[] = [];
 	const foley: Clip[] = [];
+	const characters: (Clip & { url: string; rate: number })[] = [];
 	const pans: { value: number }[] = [];
 	const clock = { now: 0 };
 	const device = { state: 'running', blocked: false };
@@ -118,6 +121,16 @@ function recordings(unavailable?: string, duration = 1) {
 						const call = { url: this.buffer.url, start: when };
 						this.effect = call;
 						calls.push(call);
+					} else if (this.buffer.url.includes('characters.mp3')) {
+						const clip = {
+							url: this.buffer.url,
+							start: when,
+							offset,
+							length,
+							rate: this.playbackRate.value
+						};
+						this.effect = clip;
+						characters.push(clip);
 					} else if (this.buffer.url.includes('foley.mp3')) {
 						this.effect = { start: when, offset, length };
 						foley.push(this.effect);
@@ -145,6 +158,7 @@ function recordings(unavailable?: string, duration = 1) {
 		effects,
 		efforts,
 		calls,
+		characters,
 		foley,
 		pans,
 		clock,
@@ -204,19 +218,168 @@ test('pausing a super and skipping a rematch cancel even the delayed impacts', a
 	audio.dispose();
 });
 
-test('Barbad plucks seven notes with a rest after the fourth and stops every string on pause', async () => {
-	const { audio, effects } = recordings();
+test('Barbad plays all seven notes on the live super frames, including the rest and hit stop', async () => {
+	const { audio, effects, characters, clock } = recordings();
 	await audio.prepare('barbad', 'fatemeh-khanum');
 	audio.setScene('fight');
-	audio.play('super', 0, 'barbad');
-	const notes = effects.filter((e) => e.plucked);
-	expect(notes.map(({ start }) => Math.round(start * FPS) - SUPER_FREEZE)).toEqual([
-		16, 21, 26, 31, 43, 46, 49
-	]);
-	audio.setScene('pause');
-	for (const note of notes) expect(note.stop).toBeLessThan(0.06);
+	const match = createMatch('barbad', 'fatemeh-khanum');
+	match.phase = 'fight';
+	const [actor, opponent] = match.fighters;
+	actor.meter = 100;
+	actor.x = -0.9;
+	opponent.x = 0.9;
+	const ticks: number[] = [];
+	for (let frame = 0; frame < 180; frame++) {
+		clock.now += 1 / FPS;
+		step(match, [{ ...neutral(), super: frame === 0 }, neutral()]);
+		const before = characters.length;
+		audio.motion(match);
+		for (const e of match.events) audio.play(e.type, 0, match.fighters[e.side].id, e.action);
+		if (characters.length > before) {
+			expect(characters.at(-1)?.start).toBe(clock.now);
+			ticks.push(actor.age);
+		}
+	}
+	expect(ticks).toEqual([16, 21, 26, 31, 43, 46, 49]);
+	expect(characters.map((note) => note.rate)).toEqual([1, 1.09, 1.19, 1.33, 1.5, 1.33, 2]);
+	expect(characters.every((c) => c.offset === gestures.barbad[0])).toBe(true);
+	expect(effects.filter((c) => c.plucked)).toHaveLength(0);
 	audio.dispose();
 });
+
+test('pause silences a pluck, a muted beat stays consumed, and an interruption cancels the rest', async () => {
+	const { audio, characters, clock } = recordings();
+	await audio.prepare('barbad', 'zahak');
+	audio.setScene('fight');
+	const match = createMatch('barbad', 'zahak');
+	match.phase = 'fight';
+	const [actor] = match.fighters;
+	actor.meter = 100;
+	for (let frame = 0; frame < 95; frame++) {
+		clock.now += 1 / FPS;
+		step(match, [{ ...neutral(), super: frame === 0 }, neutral()]);
+		audio.motion(match);
+		if (characters.length === 1) break;
+	}
+	expect(characters).toHaveLength(1);
+	audio.setScene('pause');
+	expect(characters[0].stop).toBeCloseTo(clock.now + 0.026);
+	clock.now += 2;
+	audio.setScene('fight');
+	audio.motion(match);
+	audio.setMuted(true);
+	while (actor.age < 21 && match.frame < 140) {
+		step(match, [neutral(), neutral()]);
+		audio.motion(match);
+	}
+	expect(actor.age).toBe(21);
+	audio.setMuted(false);
+	audio.motion(match);
+	expect(characters).toHaveLength(1);
+	actor.action = 'hit';
+	actor.move = undefined;
+	for (let i = 0; i < 75; i++) {
+		clock.now += 1 / FPS;
+		step(match, [neutral(), neutral()]);
+		audio.motion(match);
+	}
+	expect(characters).toHaveLength(1);
+	audio.dispose();
+});
+
+test('two Barbad players crossing the same beat pluck their own strings', async () => {
+	const { audio, characters, pans } = recordings();
+	await audio.prepare('barbad', 'barbad');
+	audio.setScene('fight');
+	const game = createMatch('barbad', 'barbad');
+	game.phase = 'fight';
+	for (const actor of game.fighters) {
+		const { startup, active, recovery } = moves.barbad.forward;
+		actor.action = 'forward';
+		actor.progress = startup / (startup + active + recovery);
+	}
+	audio.motion(game);
+	audio.motion(game);
+	expect(characters.map((c) => c.rate)).toEqual([0.78, 0.78]);
+	expect(pans[0].value).toBeLessThan(0);
+	expect(pans[1].value).toBeGreaterThan(0);
+	audio.dispose();
+});
+
+test('a cold lute uses one synthetic pluck for each live down-special stroke', async () => {
+	const { audio, effects, characters } = recordings();
+	audio.unlock();
+	audio.setScene('fight');
+	const game = createMatch('barbad', 'rostam');
+	game.phase = 'fight';
+	for (let i = 0; i < 32; i++) {
+		step(game, [{ ...neutral(), special: i === 0, down: i === 0 }, neutral()]);
+		audio.motion(game);
+	}
+	expect(effects.filter((c) => c.plucked)).toHaveLength(2);
+	await Promise.resolve();
+	expect(characters).toHaveLength(0);
+	audio.dispose();
+});
+
+test.each(ids)('%s sounds on release, a missed signature, and the victory gesture', async (id) => {
+	const { audio, characters, clock } = recordings();
+	await audio.prepare(id, 'rostam');
+	audio.setScene('fight');
+	const game = createMatch(id, 'rostam');
+	game.phase = 'fight';
+	game.fighters[0].x = -3;
+	game.fighters[1].x = 3;
+	const [offset, length] = gestures[id];
+	audio.play('weaponSwing', 0, id, 'weapon');
+	expect(characters).toMatchObject([{ offset, length }]);
+	for (let i = 0; i <= moves[id].special.startup; i++) {
+		step(game, [{ ...neutral(), special: i === 0 }, neutral()]);
+		clock.now += 1 / FPS;
+		audio.motion(game);
+		audio.motion(game);
+	}
+	expect(characters).toHaveLength(2);
+	expect(characters[1]).toMatchObject({ offset, length, start: clock.now });
+	expect(game.fighters[1].health).toBe(100);
+	game.phase = 'ko';
+	game.winner = 0;
+	game.fighters[0].action = 'victory';
+	const played: number[] = [];
+	for (let i = 0; i < 100; i++) {
+		game.phaseFrame = i;
+		const before = characters.length;
+		audio.motion(game);
+		audio.motion(game);
+		if (characters.length !== before) played.push(i);
+	}
+	expect(played).toEqual(id === 'barbad' ? [27, 45, 56, 73, 88] : [24]);
+	expect(characters.slice(2).every((c) => c.offset === offset)).toBe(true);
+	audio.dispose();
+});
+
+test('studio gestures resolve from the game root and never leak across pose changes', async () => {
+	const { characters } = recordings();
+	vi.stubGlobal(
+		'document',
+		Object.assign(new EventTarget(), { baseURI: 'https://example.org/da-va/barbad/' })
+	);
+	const studio = new GameAudio('studio');
+	studio.prepareGesture('barbad');
+	const first = studio.previewGesture();
+	studio.stopPreview();
+	studio.prepareGesture('zahak');
+	await first;
+	expect(characters).toHaveLength(0);
+	await Promise.all([studio.previewGesture(), studio.previewGesture()]);
+	expect(characters).toHaveLength(1);
+	expect(characters[0].url).toMatch(/^https:\/\/example\.org\/da-va\/audio\/characters\.mp3/);
+	expect(characters[0].offset).toBe(gestures.zahak[0]);
+	studio.stopPreview();
+	expect(characters[0].stop).toBeLessThan(0.03);
+	studio.dispose();
+});
+
 test('voice reflections follow the arena, extend on supers, and can be bypassed', async () => {
 	const { audio, impulses, played } = recordings();
 	audio.setEcho(true, 'damavand');
@@ -671,7 +834,8 @@ test.each(ids)(
 		expect(pans.at(-1)?.value).toBeGreaterThan(0);
 		audio.play('heavy', 0.2, id, 'weapon');
 		expect(effects).toHaveLength(4);
-		expect(Boolean(effects[3].plucked)).toBe(id === 'barbad');
+		// Striking with the wooden body of the lute makes a thud.
+		expect(effects[3].plucked).toBeUndefined();
 		expect(efforts).toHaveLength(2);
 		// Repeated hit-stop ticks cannot restart the wound.
 		audio.motion(game);

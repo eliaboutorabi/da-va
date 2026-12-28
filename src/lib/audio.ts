@@ -3,9 +3,11 @@ import { Announcer } from './announcer';
 import { decodeVoiceFile, readVoiceFile } from './voice-file';
 import { sampleVoice, voiceTrack, type VoiceTrack } from './articulation';
 import { barbat } from './barbat';
+import { barbatScore } from './barbat-score';
+import { gestures } from './character-foley';
 import { weaponRing } from './weapon-ring';
-import { moves, weapons } from './game/moves';
-import { FIRST_INTRO_FRAMES, FPS, SUPER_FREEZE } from './game/combat';
+import { isSignature, moves, weapons } from './game/moves';
+import { FIRST_INTRO_FRAMES, FPS } from './game/combat';
 import { ArenaEcho, type Venue } from './echo';
 import { MenuAudio, type MenuSound } from './menu-audio';
 import { dialogue, openingLine } from './game/dialogue';
@@ -62,7 +64,8 @@ export function jawTrack(buffer: Parameters<typeof voiceTrack>[0]) {
 }
 
 type Scene = 'menu' | 'fight' | 'pause';
-type Bank = 'effects' | 'efforts' | 'foley' | 'battle' | 'menu';
+type Sprite = 'efforts' | 'foley' | 'characters';
+type Bank = 'effects' | Sprite | 'battle' | 'menu';
 type Sound = EventKind | MenuSound;
 
 // Start and length in seconds in the gapless effects bank. Leave the silence
@@ -185,7 +188,6 @@ const efforts = {
 } as const satisfies Record<string, Record<Effort, readonly Region[]>>;
 
 // Air rush on the swing, material response only on contact.
-type WeaponCue = Cue | 'barbat';
 const weaponSounds = {
 	rostam: ['arc', 'smite'],
 	zahak: ['swipe', 'steel'],
@@ -197,13 +199,13 @@ const weaponSounds = {
 	sudabeh: ['swipe', 'steel'],
 	jamshid: ['chain', 'gong'],
 	akvan: ['arc', 'brace'],
-	barbad: ['sleeve', 'barbat'],
+	barbad: ['sleeve', 'blunt'],
 	'fatemeh-khanum': ['sleeve', 'whip'],
 	ezhdeha: ['ember', 'clash'],
 	rudabeh: ['whip', 'chain'],
 	simurgh: ['swipe', 'gale'],
 	manticore: ['rattle', 'hiss']
-} as const satisfies Record<FighterId, readonly [Cue, WeaponCue]>;
+} as const satisfies Record<FighterId, readonly [Cue, Cue]>;
 
 const profile = {
 	jamshid: {
@@ -385,6 +387,8 @@ export class GameAudio {
 	private decoded = new Map<string, Recording>();
 	private missing = false;
 	private sample?: VoiceSource;
+	private studioBank?: Promise<void>;
+	private studyHit?: { id: FighterId; ready?: Promise<void> };
 	private match?: Match;
 	private phase?: Match['phase'];
 	private entrant?: number;
@@ -413,6 +417,7 @@ export class GameAudio {
 		takes: { attack: 0, hurt: 0, fall: 0 },
 		active: undefined as { source: AudioBufferSourceNode; gain: GainNode } | undefined
 	}));
+	private beats = [0, 1].map(() => ({ action: 'idle', frame: -1 }));
 	private steps = [0, 1].map(() => ({ air: false, action: 'idle', next: 0, slammed: false }));
 	private track?: { bank: Bank; source: AudioBufferSourceNode; volume: GainNode };
 	private banks = new Map<Bank, AudioBuffer>();
@@ -464,10 +469,17 @@ export class GameAudio {
 			this.bed = ctx.createGain();
 			this.score.connect(this.bed);
 			this.bed.connect(this.master);
-			// A studio audition needs the selected voice only.
+			// The studio requests only the selected voice or gesture bank on demand.
 			if (!this.studio) {
 				this.announcer = new Announcer(ctx, this.abort.signal);
-				for (const bank of ['effects', 'menu', 'battle', 'efforts', 'foley'] as const) {
+				for (const bank of [
+					'effects',
+					'menu',
+					'battle',
+					'efforts',
+					'foley',
+					'characters'
+				] as const) {
 					void this.load(bank, ctx);
 				}
 			}
@@ -603,7 +615,34 @@ export class GameAudio {
 		return clip;
 	}
 
+	// A study can reach contact synchronously under reduced motion. Start
+	// the download on the click, then wait for both the pose and the sprite.
+	prepareGesture(id: FighterId) {
+		if (!this.studio) return;
+		this.stopPreview();
+		this.unlock();
+		if (!this.context || this.muted || document.hidden) return;
+		if (!this.banks.has('characters') && !this.studioBank) {
+			this.studioBank = this.load('characters', this.context).finally(() => {
+				this.studioBank = undefined;
+			});
+		}
+		this.studyHit = { id, ready: this.studioBank };
+	}
+
+	async previewGesture() {
+		const hit = this.studyHit;
+		if (!hit) return;
+		await hit.ready;
+		if (this.studyHit !== hit) return;
+		this.studyHit = undefined;
+		if (this.muted || document.hidden || this.needsGesture || this.abort.signal.aborted) return;
+		this.gesture(hit.id, 0, 0.87);
+	}
+
 	stopPreview() {
+		this.studyHit = undefined;
+		if (this.studio && this.combat) this.stopCombat();
 		// A naturally ended recording can still have a short echo.
 		if (this.scene === 'menu') this.echo?.stopVoice();
 		if (!this.sample) return;
@@ -675,6 +714,7 @@ export class GameAudio {
 	private resetFootsteps() {
 		this.resetEfforts();
 		this.lastHeavy = -1;
+		for (const beat of this.beats) beat.frame = -1;
 		for (const step of this.steps) {
 			step.next = 0;
 			step.air = false;
@@ -892,10 +932,10 @@ export class GameAudio {
 
 	private async load(bank: Bank, ctx: AudioContext) {
 		try {
-			const response = await fetch(
-				'./audio/' + bank + '.mp3?v=' + (bank === 'effects' ? '3' : '2'),
-				{ signal: this.abort.signal }
-			);
+			const path = 'audio/' + bank + '.mp3?v=' + (bank === 'effects' ? '3' : '2');
+			const response = await fetch(this.studio ? fighterAsset(path) : './' + path, {
+				signal: this.abort.signal
+			});
 			if (!response.ok) throw new Error(response.statusText);
 			const buffer = await ctx.decodeAudioData(await response.arrayBuffer());
 			if (this.abort.signal.aborted) return;
@@ -996,6 +1036,54 @@ export class GameAudio {
 		gain.setTargetAtTime(1, this.duckUntil, 0.16);
 	}
 
+	private gesture(id: FighterId, pan: number, volume: number, rate = 1) {
+		if (id === 'barbad' && !this.banks.has('characters')) {
+			this.clip('barbat', pan, Math.min(volume * 0.64, 0.59), rate);
+			return;
+		}
+		this.clip(
+			gestures[id],
+			pan,
+			volume,
+			rate,
+			0,
+			undefined,
+			id === 'barbad' ? 0.6 : 0.32,
+			'characters'
+		);
+	}
+
+	// Follow the same contact clock as the rig. Hit stop repeats animation
+	// frames, and an interrupted move never reaches its remaining notes.
+	private gestureFrames(match: Match & { phaseFrame?: number }) {
+		for (let i = 0; i < match.fighters.length; i++) {
+			const { action, id, move, progress, x } = match.fighters[i];
+			const victory = action === 'victory' && match.phase === 'ko';
+			let frame = -1;
+			if (victory) frame = match.phaseFrame ?? match.frame;
+			else if (match.phase === 'fight' && isSignature(action)) {
+				const { startup, active, recovery } = move ?? moves[id][action];
+				frame = Math.round(progress * (startup + active + recovery)) - startup;
+			}
+			const previous = this.beats[i];
+			if (previous.action === action && previous.frame === frame) continue;
+			previous.action = action;
+			previous.frame = frame;
+			// Consume muted frames too. Unmuting in hit stop cannot replay a beat.
+			if (frame < 0 || !this.context || this.muted || document.hidden || this.scene !== 'fight')
+				continue;
+			if (id === 'barbad') {
+				const note = barbatScore[action]?.find(([tick]) => tick === frame);
+				// The oud is a quiet, sustained tone. Make room for its attack
+				// underneath the spoken line, which ducks the whole effects bus.
+				if (note)
+					this.gesture(id, x * 0.21, victory ? 1.48 : action === 'super' ? 1.74 : 1.28, note[1]);
+			} else if (frame === (victory ? 24 : 0)) {
+				this.gesture(id, x * 0.21, victory ? 0.28 : action === 'super' ? 0.69 : 0.57);
+			}
+		}
+	}
+
 	/** Advance captions on simulation ticks, including while muted. */
 	motion(match: Match & { phaseFrame?: number }) {
 		if (this.abort.signal.aborted || this.scene === 'pause' || this.needsGesture) return;
@@ -1029,6 +1117,7 @@ export class GameAudio {
 		}
 		this.match = match;
 		this.phase = phase;
+		this.gestureFrames(match);
 		if (!this.context || this.muted || document.hidden) return;
 		if (knockout) {
 			for (let i = 0; i < 2; i++) {
@@ -1252,6 +1341,8 @@ export class GameAudio {
 				this.duck(delay + 2.55, 0.29);
 			}
 		}
+		if (name === 'weaponSwing' && fighter && this.scene === 'fight')
+			this.gesture(fighter, pan, fighter === 'barbad' ? 0.73 : 0.54);
 		const bank = this.banks.get('effects');
 		if (!bank) {
 			if (
@@ -1355,7 +1446,12 @@ export class GameAudio {
 							? 'blunt'
 							: choose('impact', 'solid', 'impact');
 				const chain = Math.min(4, actor?.combo ?? 0);
-				this.clip(cue, pan, 0.82 + 0.035 * chain, weight * (1.07 - 0.041 * chain));
+				this.clip(
+					cue,
+					pan,
+					id === 'barbad' && action === 'super' ? 0.37 : 0.82 + 0.035 * chain,
+					weight * (1.07 - 0.041 * chain)
+				);
 				if (action === 'cross' || chain > 1) this.detail('body', pan, 0.24 + 0.034 * chain, weight);
 				this.duck(0.089, 0.52);
 				break;
@@ -1373,7 +1469,13 @@ export class GameAudio {
 								: repeat
 									? 'solid'
 									: choose('slam', 'hook', 'slam');
-				this.clip(cue, pan, repeat ? 0.65 : 0.97, weight * (repeat ? 1.14 : 0.92));
+				const pluck = id === 'barbad' && action === 'super';
+				this.clip(
+					cue,
+					pan,
+					pluck ? (repeat ? 0.25 : 0.48) : repeat ? 0.65 : 0.97,
+					weight * (repeat ? 1.14 : 0.92)
+				);
 				if (!repeat && (action === 'uppercut' || action === 'roundhouse' || action === 'throw'))
 					this.detail('body', pan, 0.46, 0.85 * weight);
 				if (action === 'weapon')
@@ -1384,12 +1486,12 @@ export class GameAudio {
 					this.clip(
 						style.contact,
 						pan,
-						repeat ? 0.17 : action === 'super' ? 0.6 : 0.34,
+						pluck ? 0.09 : repeat ? 0.17 : action === 'super' ? 0.6 : 0.34,
 						weight,
 						0.009,
 						repeat ? 0.33 : undefined
 					);
-				if (!repeat && action === 'super') this.clip('gate', 0, 0.72, 0.95, 0.02);
+				if (!repeat && action === 'super') this.clip('gate', 0, pluck ? 0.24 : 0.72, 0.95, 0.02);
 				if (!repeat && action === 'weapon' && actor?.weaponPerfect) {
 					this.clip('drum', pan, 0.52, 0.81, 0.014, 0.83);
 					this.clip(style.contact, pan, 0.35, weight * 0.92, 0.038, 0.68);
@@ -1433,20 +1535,6 @@ export class GameAudio {
 					if (id === 'zahak') this.clip('rattle', -pan, 0.52, 0.72, 0.36);
 					if (id === 'jamshid') this.clip('surge', -pan, 0.34, 1.15, 0.28);
 					if (id === 'akvan' || id === 'ezhdeha') this.clip('rumble', -pan, 0.36, 0.81, 0.31);
-					if (id === 'barbad') {
-						const phrase = moves.barbad.super;
-						const pitches = [1, 1.09, 1.19, 1.33, 1.5, 1.33, 2];
-						// The short rest after the fourth beat is part of the move.
-						phrase.score?.forEach(([tick], i) =>
-							this.clip(
-								'barbat',
-								i % 2 ? pan : -pan,
-								0.52,
-								pitches[i],
-								(SUPER_FREEZE + phrase.startup + tick) / FPS
-							)
-						);
-					}
 					if (id === 'fatemeh-khanum') this.clip('hiss', -pan, 0.32, 1.2, 0.28);
 					if (id === 'rudabeh') {
 						this.clip('whip', -pan, 0.36, 0.77, 0.26);
@@ -1463,12 +1551,6 @@ export class GameAudio {
 					this.clip(style[signature], pan, 0.36, weight, 0, 0.82, 1.1);
 					if (signature === 'forward') this.clip('rush', pan, 0.17, weight);
 					if (signature === 'down') this.clip('grit', pan, 0.25, weight);
-					if (id === 'barbad') {
-						const move = moves.barbad[signature];
-						this.clip('barbat', pan, 0.48, signature === 'forward' ? 0.75 : 1, move.startup / FPS);
-						if (move.interval)
-							this.clip('barbat', -pan, 0.44, 1.5, (move.startup + move.interval) / FPS);
-					}
 					if (id === 'kaveh' && actor?.heat) this.clip('ember', pan, 0.26, 1.17);
 				}
 				break;
@@ -1497,7 +1579,7 @@ export class GameAudio {
 		this.clip(foley[cue], pan, volume, rate, delay, undefined, 0, 'foley');
 	}
 	private clip(
-		cue: WeaponCue | 'ring' | Region,
+		cue: Cue | 'barbat' | 'ring' | Region,
 		pan: number,
 		volume: number,
 		rate: number,
@@ -1508,7 +1590,7 @@ export class GameAudio {
 			: cue === 'barbat'
 				? 0.6
 				: reflections[cue],
-		sprite: 'efforts' | 'foley' = 'efforts'
+		sprite: Sprite = 'efforts'
 	) {
 		const ctx = this.context;
 		const buffer =
