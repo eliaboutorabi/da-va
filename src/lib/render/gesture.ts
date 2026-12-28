@@ -533,7 +533,8 @@ export function makeHands(id: FighterId, instance: Object3D, map?: Texture) {
 				18
 			);
 			if (impact && !palmStrike && p > 0.12 && dt !== 0) amount = 0;
-			const free = 1 - held;
+			const strings = Number(wrist.userData.strings ?? 0);
+			const free = (1 - held) * (1 - strings);
 			const extended = smoothstep(amount, 0.44, 1);
 			const flexed = smoothstep(amount, 0.21, 0.45);
 			const coil = smoothstep(amount, 0, 0.21);
@@ -548,6 +549,11 @@ export function makeHands(id: FighterId, instance: Object3D, map?: Texture) {
 				weights[i] = extension[i] * free * extended;
 			}
 			weights[2] = held;
+			if (strings) {
+				weights[0] += strings * (rear ? 0.16 : 0.41);
+				weights[2] += strings * (rear ? 0 : 0.59);
+				if (rear) weights[7] += strings * 0.84;
+			}
 			orientation.copy(wrist.quaternion);
 			orientation.multiply(bend.setFromAxisAngle(axisY, -s * turn * amount * free));
 			orientation.multiply(bend.setFromAxisAngle(axisZ, s * angle * amount * free));

@@ -1,3 +1,4 @@
+import { barbatRig } from './barbat-rig';
 import { signatures } from './signature';
 import { finales } from './finale';
 import { stances } from './stance';
@@ -394,9 +395,10 @@ export function createFighter(id: FighterId, costume?: Costume) {
 
 	const gear = !costume || cup || bard || smith ? equipment(id) : {};
 	// The lute has two contacts, one at the frets and one on the soundboard.
-	const stringPoint = new Vector3();
+
 	let playing = 0;
 	const back = gear.back && (!costume || smith || bard) ? accessory(gear.back, 'mantle') : null;
+	const strings = bard && back ? barbatRig(back) : null;
 	const prop = gear.hand ? accessory(gear.hand, 'cup') : null;
 	const grasp = prop ? grip(prop) : null;
 	const blade = weapon(id, material);
@@ -1066,13 +1068,18 @@ export function createFighter(id: FighterId, costume?: Costume) {
 					: special || downSpecial || forward
 						? envelope(p, -0.01, 0.94 * beat, lastImpact, 0.995)
 						: win;
-				const step = armStep > 0 && armStep < 0.09 ? armStep * 11 : 1;
+				const step = armStep >= 0 && armStep < 0.09 ? armStep * 11 : 1;
 				playing += Math.max(-step, Math.min(step, target - playing));
 				const orbit = Math.sin(Math.PI * playing);
-				back.position.x += 11 * playing + 22 * orbit + 22 * sweep;
-				back.position.y += 5 * playing - 18 * orbit - 14 * sweep;
+				back.position.x += 11 * playing + 22 * orbit + 7 * sweep;
+				back.position.y += 5 * playing - 18 * orbit - 6 * sweep;
 				back.rotateY(-Math.PI * playing);
-				back.rotateZ(0.57 * sweep);
+				back.rotateZ(0.19 * sweep + 0.19 * playing);
+				strings?.update(
+					action,
+					win ? (t - wonAt) * FPS : p * duration - (move?.startup ?? 0),
+					playing
+				);
 			}
 			if (sovereign) back.scale.z *= 1 - 0.41 * fall;
 			if (queen) {
@@ -1503,18 +1510,6 @@ export function createFighter(id: FighterId, costume?: Costume) {
 			if (trickster && downSpecial)
 				arm.aim(strike, near ? 22 : 67, hipY + (near ? 99 : 74), -s * 36);
 			if (trickster && superMove) arm.aim(smash, near ? 47 : 62, hipY + 10 + 95 * arcUp, -s * 29);
-			if (bard && back && playing) {
-				const score = move?.score;
-				const elapsed = p * duration - (move?.startup ?? 0);
-				let stroke = 0;
-				if (score) {
-					for (const [tick] of score) stroke += envelope(elapsed - tick, -1.5, 0, 0.25, 1.5);
-				} else stroke = 0.5 + 0.5 * Math.cos(win ? (t - wonAt) * 15 : elapsed * Math.PI * 0.4);
-				if (near) stringPoint.set(11 - 8 * stroke, 30 - 11 * stroke, -45);
-				else stringPoint.set(-26, 53, -33);
-				stringPoint.multiply(back.scale).applyQuaternion(back.quaternion).add(back.position);
-				arm.aim(ease((playing - 0.6) / 0.4), stringPoint.x, stringPoint.y, stringPoint.z);
-			}
 			if (princess && (downSpecial || superMove))
 				arm.aim(strike, near ? 28 : 68, hipY + (near ? 51 : 85), -s * 37);
 			if (braid && (special || downSpecial)) {
@@ -1718,6 +1713,10 @@ export function createFighter(id: FighterId, costume?: Costume) {
 				)
 			);
 			wrist.z = outside * Math.max(outside * wrist.z, ribs, face + outside * head.position.z, 8);
+			// The neck can cross the stage centre plane when the shoulders
+			// face the lens. Solve both hands in the instrument frame last.
+			const contact = near ? strings?.pick : strings?.fret;
+			if (contact) wrist.lerp(contact.wrist, contact.weight);
 			const extension = near ? Math.max(handStrike, cast, riposte, forge, cut) : handStrike;
 			arm.pole.y = overhead + (smith && near ? 0.86 * forge * (1 - arcUp) : 0);
 			arm.pole.z = 0.38 + 0.24 * guard + 0.23 * extension + (queen ? 0.6 : 0.38) * fall;
@@ -1749,7 +1748,8 @@ export function createFighter(id: FighterId, costume?: Costume) {
 				if (!p) turnStep *= 0.34;
 				else if (!trickster || p > beat) turnStep *= 0.62;
 			}
-			arm.solve(turnStep, Math.max(sideClearance, elbowRoom));
+			if (contact) arm.pole.z = mix(arm.pole.z, near ? 0.46 : 0.14, contact.weight);
+			arm.solve(turnStep, Math.max(sideClearance, elbowRoom) * (1 - 0.68 * (contact?.weight ?? 0)));
 			const force = near ? Math.max(handStrike, riposte, draw) : handStrike;
 			// Let the palms roll inward when the wrists drop below the belt.
 			const turnHand = rest * (near ? 0.52 : 0.31);
@@ -1805,6 +1805,10 @@ export function createFighter(id: FighterId, costume?: Costume) {
 					hand.userData.castStep = armStep;
 					hand.userData.poseWeight = Math.max(palm ? windHand : 0, release ? hitHand : 0);
 				}
+			}
+			if (contact) {
+				hand.userData.strings = contact.weight;
+				hand.quaternion.slerp(contact.turn, contact.weight);
 			}
 			if ((smith || grasp) && near) {
 				haft = mix(
