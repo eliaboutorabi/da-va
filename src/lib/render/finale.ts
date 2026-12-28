@@ -29,7 +29,7 @@ export const finales: Record<FighterId, Tableau> = {
 		feet: [-44, 44],
 		rear: [-89, 33, 49, 0.82],
 		lead: [34, 60, 19, 0.58],
-		finish: [15, 81, 0.39, 1.28, 0.21],
+		finish: [4, 81, 0.11, 1.28, 0.17],
 		right: [95, 53, 20, 0.84],
 		left: [70, 22, 34, 0.76]
 	},
