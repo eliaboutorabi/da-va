@@ -303,7 +303,11 @@ export function striking(id: FighterId) {
 		}
 		// Swing the head of the hammer out ahead of the face as the
 		// wrist comes up from below the belt.
-		body.haft = hammer && upper ? 1.13 * load + 0.37 * extend : 0;
+		body.haft = 0;
+		if (hammer && upper) {
+			const arc = physical ? 1.8 * load + 0.84 * returnArc : 1.13 * load;
+			body.haft = arc + 0.37 * extend;
+		}
 		// The free shoulder opens on a cup strike, keeping the occupied
 		// wrist and the vessel clear of the open hand's path.
 		if (cup && (jab || upper)) body.twist -= (upper ? 1.12 : 0.98) * strike;
@@ -373,6 +377,9 @@ export function striking(id: FighterId) {
 			// than letting it fold straight back over the eyes.
 			arm.target.x += 16 * extend * returnArc;
 			arm.target.y -= 9 * returnArc;
+			// Pass below the chin on both arcs. The hammer head extends
+			// another 39 cm above the grip even with the forearm down.
+			if (hammer && physical) arm.target.y -= 20 * load + 43 * returnArc;
 		} else {
 			// A crossing punch cuts underneath a high opener, or comes
 			// over the top of a rising one. Continue across the target

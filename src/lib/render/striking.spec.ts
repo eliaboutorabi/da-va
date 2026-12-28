@@ -57,6 +57,9 @@ test('Kaveh carries the hammer around his head on the way up and on the return',
 	const [fighter, opponent] = createMatch('kaveh', 'rostam').fighters;
 	const head = actor.root.getObjectByName('head')!;
 	const hammer = actor.root.getObjectByName('weapon')!;
+	const knee = actor.root.getObjectByName('lead shin')!.position;
+	let profile = Infinity,
+		leg = Infinity;
 	const center = new Vector3();
 	fighter.x = 0;
 	opponent.x = 1.2;
@@ -72,9 +75,20 @@ test('Kaveh carries the hammer around his head on the way up and on the return',
 				actor.pose(fighter, 1, opponent);
 				center.set(0, 39, 0).applyQuaternion(hammer.quaternion).add(hammer.position);
 				closest = Math.min(closest, center.distanceTo(head.position));
+				if (action === 'uppercut') {
+					// A physically clear hammer can still hide the face
+					// in the camera's side view during the rising blow.
+					profile = Math.min(
+						profile,
+						Math.hypot(center.x - head.position.x, center.y - head.position.y)
+					);
+					leg = Math.min(leg, center.distanceTo(knee));
+				}
 			}
 		}
 		expect(closest).toBeGreaterThan(26);
+		expect(profile).toBeGreaterThan(27);
+		expect(leg).toBeGreaterThan(38);
 	} finally {
 		actor.dispose();
 	}
