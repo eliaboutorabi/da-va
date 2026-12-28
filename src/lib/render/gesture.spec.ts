@@ -1,6 +1,6 @@
 import { Group, Mesh, Vector3 } from 'three';
 import { expect, test } from 'vitest';
-import { createMatch, FPS } from '../game/combat';
+import { createMatch, FPS, SUPER_FREEZE } from '../game/combat';
 import { basics } from '../game/moves';
 import { ids } from '../game/types';
 import { createFighter } from './fighter';
@@ -105,5 +105,40 @@ test.each(ids)('%s faces both relaxed palms inward in the standing gallery pose'
 		}
 	} finally {
 		rig.dispose();
+	}
+});
+
+test('Rostam chambers a closed rear fist and spreads his balancing hand on the frozen super clock', () => {
+	const id = 'rostam';
+	const actor = createFighter(id, () => ({ sync() {}, dispose() {} }));
+	const hands = new Group();
+	const rig = makeHands(id, hands);
+	const [hero, rival] = createMatch(id, 'zahak').fighters;
+	const sides = ([-1, 1] as const).map((s) => {
+		const name = s < 0 ? 'rear ' : 'lead ';
+		const wrist = actor.root.getObjectByName(name + 'fist')!;
+		const fingers = rig.attach(s, actor.root.getObjectByName(name + 'forearm')!, wrist);
+		const mesh = hands.getObjectByName(name + 'fingers') as Mesh;
+		return { wrist, fingers, weights: mesh.morphTargetInfluences! };
+	});
+	try {
+		hero.time = 1 / FPS;
+		hero.action = 'super';
+		for (let i = 0; i <= SUPER_FREEZE; i++) {
+			actor.pose(hero, 1, rival, i / SUPER_FREEZE);
+			for (const { fingers } of sides) fingers.pose(hero, 0);
+		}
+		const [rear, lead] = sides;
+		expect(rear.wrist.position.y - lead.wrist.position.y).toBeGreaterThan(50);
+		expect(lead.wrist.position.x - rear.wrist.position.x).toBeGreaterThan(80);
+		expect(Math.max(...rear.weights)).toBeLessThan(0.05);
+		expect(lead.weights[1]).toBeGreaterThan(0.75);
+		const paused = lead.weights.slice();
+		actor.pose(hero, 1, rival, 1);
+		lead.fingers.pose(hero, 0);
+		expect(lead.weights).toEqual(paused);
+	} finally {
+		rig.dispose();
+		actor.dispose();
 	}
 });

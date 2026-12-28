@@ -35,8 +35,8 @@ export const lenses: Record<FighterId, Lens> = {
 		to: 0.59,
 		elevation: -0.14,
 		rise: 0.23,
-		center: 1.31,
-		field: 1.49,
+		center: 1.37,
+		field: 1.61,
 		lead: 0.22
 	},
 	'ibn-sina': {
@@ -53,17 +53,17 @@ export const lenses: Record<FighterId, Lens> = {
 		to: 0.34,
 		elevation: -0.33,
 		rise: 0.18,
-		center: 1.62,
-		field: 1.78,
-		lead: 0.13
+		center: 1.43,
+		field: 1.66,
+		lead: 0.08
 	},
 	anahita: {
 		from: 0.38,
 		to: 0.78,
 		elevation: -0.19,
 		rise: 0.21,
-		center: 1.54,
-		field: 1.48,
+		center: 1.56,
+		field: 1.65,
 		lead: 0.16
 	},
 	'div-e-sepid': {
@@ -85,8 +85,8 @@ export const lenses: Record<FighterId, Lens> = {
 		lead: 0.19
 	},
 	jamshid: {
-		from: 0.34,
-		to: 0.72,
+		from: 0.55,
+		to: 0.24,
 		elevation: -0.37,
 		rise: 0.2,
 		center: 1.64,
@@ -98,8 +98,8 @@ export const lenses: Record<FighterId, Lens> = {
 		to: 0.83,
 		elevation: -0.21,
 		rise: -0.38,
-		center: 1.14,
-		field: 1.6,
+		center: 0.88,
+		field: 1.66,
 		lead: 0.27
 	},
 	barbad: {
@@ -125,8 +125,8 @@ export const lenses: Record<FighterId, Lens> = {
 		to: 0.33,
 		elevation: -0.28,
 		rise: 0.16,
-		center: 1.59,
-		field: 1.58,
+		center: 1.44,
+		field: 1.68,
 		lead: 0.06
 	},
 	rudabeh: {
@@ -152,8 +152,8 @@ export const lenses: Record<FighterId, Lens> = {
 		to: 0.31,
 		elevation: -0.16,
 		rise: -0.23,
-		center: 1.27,
-		field: 1.67,
+		center: 0.97,
+		field: 1.62,
 		lead: 0.05
 	}
 };

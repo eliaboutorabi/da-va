@@ -451,7 +451,10 @@ export function makeHands(id: FighterId, instance: Object3D, map?: Texture) {
 			angle = 0;
 		function pose(state: Motion, held: number) {
 			const { action, time, progress: p } = state;
-			const dt = time - prevTime;
+			// The combat clock stops for a super close-up. Advance just the
+			// finger rig by the same camera delta as the driving forearm.
+			const dt =
+				action === 'super' && p === 0 ? Number(wrist.userData.castStep ?? 0) : time - prevTime;
 			prevTime = time;
 			const close = Number(wrist.userData.guard ?? 0);
 			const pulse = Number(wrist.userData.gesture ?? 0.5);
@@ -508,6 +511,12 @@ export function makeHands(id: FighterId, instance: Object3D, map?: Texture) {
 				goal = lerp(goal, Math.max(openness, isClaw ? 0.98 : rest > 0.56 ? 0.99 : 0.07), cast);
 				twistGoal += cast * 0.35;
 				bendGoal += cast * 0.09;
+				const poseWeight = Number(wrist.userData.poseWeight ?? 0);
+				if (poseWeight) {
+					goal = lerp(goal, openness, poseWeight);
+					if (openness > 0.65 && !isClaw) shape = 'open';
+					bendGoal *= 1 - poseWeight * 0.77;
+				}
 			} else if (action === 'jump' || action === 'dash') {
 				goal = lerp(goal, 0.67, 0.54);
 			}

@@ -1,3 +1,4 @@
+import { finales } from './finale';
 import { stances } from './stance';
 import { footwork } from './footwork';
 import { royalBraid } from './royalBraid';
@@ -572,6 +573,20 @@ export function createFighter(id: FighterId, costume?: Costume) {
 				? (Math.max(0, charging - previousCharge) * SUPER_FREEZE) / FPS
 				: dt;
 		previousCharge = charging;
+		const tableau = superMove ? finales[id] : undefined;
+		// The pelvis settles first. Bring the arms through a wider path on
+		// the way up. Unwind during live startup, in time with the hit.
+		const gather = tableau ? ease(charging / 0.73) * (1 - ease((p / beat - 0.11) / 0.84)) : 0;
+		const unfurl = tableau
+			? ease((charging - 0.055) / 0.81) * (1 - ease((p / beat - 0.26) / 0.72))
+			: 0;
+		const follow = tableau
+			? ease((p / beat - 0.32) / 0.68) * (1 - ease((p - lastImpact) / (0.95 - lastImpact)))
+			: 0;
+		const cadence =
+			tableau && move?.interval
+				? Math.cos(((p * duration - move.startup) * Math.PI) / move.interval) * follow
+				: 0;
 		const wind = superMove
 			? ease(charging / 0.67) * (1 - ease((p - beat * 0.49) / (beat * 0.43)))
 			: beat
@@ -910,6 +925,20 @@ export function createFighter(id: FighterId, costume?: Costume) {
 			hipX -= 17 * tight * cut;
 			lean -= 0.17 * tight * cut;
 		}
+		if (tableau) {
+			const { body, finish } = tableau;
+			hipX = mix(hipX, body[0], gather);
+			hipY = mix(hipY, body[1], gather);
+			lean = mix(lean, body[2], gather);
+			twist = mix(twist, body[3], gather);
+			if (finish) {
+				hipX = mix(hipX, finish[0], follow);
+				hipY = mix(hipY, finish[1], follow);
+				lean = mix(lean, finish[2], follow);
+				twist =
+					mix(twist, finish[3], follow) + (king ? 0.22 : water || veilMage ? 0.09 : 0) * cadence;
+			}
+		}
 		if (holdPose) {
 			const { weight } = holdPose;
 			hipX = mix(hipX, holdPose.hipX, weight);
@@ -986,6 +1015,11 @@ export function createFighter(id: FighterId, costume?: Costume) {
 			track - 0.155 * lean + (bird ? -0.12 : 0.1) * fall + 0.18 * stagger,
 			'ZXY'
 		);
+		if (tableau) {
+			head.rotation.x = mix(head.rotation.x, 0.015, gather);
+			head.rotation.z = mix(head.rotation.z, tableau.body[4], gather);
+			if (tableau.finish) head.rotation.z = mix(head.rotation.z, tableau.finish[4], follow);
+		}
 		if (holdPose) {
 			const { attack, weight, pull, heave } = holdPose;
 			head.rotateX(weight * (attack ? 0.18 * pull - 0.24 * heave : 0.21 * pull - 0.61 * heave));
@@ -1000,11 +1034,12 @@ export function createFighter(id: FighterId, costume?: Costume) {
 			if (bard) {
 				// Swing the strapped instrument around the lead side. During a cancel
 				// follow from its current angle so it never jumps through the body.
-				const target =
-					special || downSpecial || superMove || forward
+				const target = superMove
+					? ease(charging / 0.68) * (1 - ease((p - lastImpact) / (0.99 - lastImpact)))
+					: special || downSpecial || forward
 						? envelope(p, -0.01, 0.94 * beat, lastImpact, 0.995)
 						: win;
-				const step = dt > 0 && dt < 0.09 ? dt * 11 : 1;
+				const step = armStep > 0 && armStep < 0.09 ? armStep * 11 : 1;
 				playing += Math.max(-step, Math.min(step, target - playing));
 				const orbit = Math.sin(Math.PI * playing);
 				back.position.x += 11 * playing + 22 * orbit + 22 * sweep;
@@ -1096,10 +1131,10 @@ export function createFighter(id: FighterId, costume?: Costume) {
 		locks?.(t, dt, drag + 0.21 * lift, free);
 		plait?.sync(
 			state,
-			dt,
+			armStep,
 			drag,
 			fall,
-			(special || superMove || forward ? strike : 0) + 0.24 * flight
+			(special || superMove || forward ? Math.max(strike, 0.52 * unfurl) : 0) + 0.24 * flight
 		);
 		plumage?.(t, fall, low, dash, flight, strike, wind, action);
 		windCloth?.(t, free * (0.6 + dash + 0.5 * lead + 0.6 * lift + 0.31 * drag));
@@ -1170,6 +1205,15 @@ export function createFighter(id: FighterId, costume?: Costume) {
 				leg.aim(raisedKnee, 18, 82, -22);
 				leg.aim(stomp, 82, 9.9, -18);
 				leg.aim(overhead, 72, 9.9, -14);
+			}
+			if (tableau) {
+				const [rearX, leadX, raised = 0] = tableau.feet;
+				leg.aim(
+					gather,
+					near ? rearX : leadX,
+					9.9 + (near ? 0 : raised),
+					-s * (div || lion ? 26 : 17)
+				);
 			}
 			if (holdPose) {
 				const { weight, attack, pull, heave } = holdPose;
@@ -1258,12 +1302,12 @@ export function createFighter(id: FighterId, costume?: Costume) {
 						: trickster || lion
 							? ease(rhythm) * (0.45 + 0.55 * accentHand)
 							: rhythm * (0.28 + 0.72 * accentHand));
-			const follow = flow * Math.cos(phase) * (0.58 + 1.15 * rest);
+			const swayOffset = flow * Math.cos(phase) * (0.58 + 1.15 * rest);
 			const [blockX, blockY, blockZ] = stance.block[side];
 			arm.target.set(
-				hipX + mix(reach, close[0], ready) + travel[0] * gesture + follow + s * step * 6,
+				hipX + mix(reach, close[0], ready) + travel[0] * gesture + swayOffset + s * step * 6,
 				hipY + mix(height, close[1], ready) + travel[1] * gesture + 1.25 * Math.sin(phase),
-				-s * (mix(depth, close[2], ready) + travel[2] * gesture - follow)
+				-s * (mix(depth, close[2], ready) + travel[2] * gesture - swayOffset)
 			);
 
 			// Each entrance starts settled, then raises the fighter's signature
@@ -1532,6 +1576,19 @@ export function createFighter(id: FighterId, costume?: Costume) {
 			else if (launch) arm.aim(launch, near ? -36 : 39, hipY + 14, -s * 36);
 			else arm.aim(hurt, near ? -29 : 35, hipY + (near ? 14 : 38));
 			arm.aim(seized, near ? 41 : 66, hipY + (near ? 38 : 51), -s * 35);
+			const palm = near ? tableau?.rear : tableau?.lead;
+			const release = near ? tableau?.right : tableau?.left;
+			if (palm && !bard) {
+				const arc = Math.sin(Math.PI * unfurl);
+				arm.aim(unfurl, palm[0], hipY + palm[1], -s * palm[2]);
+				arm.target.z -= s * arc * (near ? 23 : 15);
+				if (release) {
+					const alternate = near ? 1 : -1;
+					const reach = king || veilMage || water ? alternate * 18 * cadence : 0;
+					const wave = water ? 22 * alternate * cadence : veilMage ? 12 * cadence : 0;
+					arm.aim(follow, release[0] + reach, hipY + release[1] + wave, -s * release[2]);
+				}
+			}
 			if (holdPose) {
 				const { weight, attack, heave, pull } = holdPose;
 				if (attack) {
@@ -1584,7 +1641,8 @@ export function createFighter(id: FighterId, costume?: Costume) {
 				wrist.z += 4 * carryHammer;
 			}
 			const dy = wrist.y - arm.start.y;
-			const inFront = 1 - Math.max(near ? counterSwing : 0, fall, entry * salute, hurt, win);
+			const inFront =
+				1 - Math.max(near ? counterSwing : 0, fall, entry * salute, hurt, win, unfurl, follow);
 			const minForward = 27 * inFront * (1 - ease((Math.abs(dy) - 10) / 18));
 			wrist.x = mix(
 				wrist.x,
@@ -1669,6 +1727,8 @@ export function createFighter(id: FighterId, costume?: Costume) {
 				);
 				let goal = Math.max(relaxed, grab) * (1 - ease(squeeze));
 				if (!near && freeSwing) goal = mix(goal, thrust ? 0.75 : 0.56, weaponLift);
+				if (palm) goal = mix(goal, palm[3], unfurl);
+				if (release) goal = mix(goal, release[3], follow);
 				if (win) goal = mix(goal, mix(windup[3], end[3], finish), win);
 				if (holdPose) {
 					const grasp = holdPose.attack
@@ -1693,6 +1753,8 @@ export function createFighter(id: FighterId, costume?: Costume) {
 					hand.userData.gesture = gesture;
 					hand.userData.guard = ready;
 					hand.userData.openness = open;
+					hand.userData.castStep = armStep;
+					hand.userData.poseWeight = Math.max(unfurl, follow);
 				}
 			}
 			if ((smith || grasp) && near) {

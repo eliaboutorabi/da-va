@@ -306,17 +306,19 @@ export function createArena(
 		const portrait = shot.opening;
 		// Mirror the key and rim for the reverse angle. Reuse the combat
 		// point light as a soft catchlight until the fighters face off.
-		const side = shot.speaker === 0 ? 1 : -1;
+		const side = shot.zoom ? Math.sign(shot.yaw) : shot.speaker === 0 ? 1 : -1;
+		const quarter = portrait + shot.zoom * 0.63;
 		key.position.set(
-			MathUtils.lerp(2.5, side * 6.75, portrait),
-			5 - portrait * 2,
+			MathUtils.lerp(2.5, side * 6.75, quarter),
+			5 - quarter * 2,
 			4 - portrait * 5.65
 		);
-		key.intensity = (place.id === 'isfahan' ? 2.23 : 2.06) - 0.98 * gain + 2.15 * portrait;
+		key.intensity =
+			(place.id === 'isfahan' ? 2.23 : 2.06) - 0.98 * gain + 2.15 * portrait + 0.92 * shot.zoom;
 		ambient.intensity = (place.id === 'isfahan' ? 1.21 : 0.91) - 0.4 * gain - 0.32 * portrait;
-		fill.position.x = MathUtils.lerp(-4, -side * 5, portrait);
-		rim.position.x = MathUtils.lerp(-1.5, -side * 5, portrait);
-		rim.intensity = 4 + gain * 2.5 + portrait * 3.75;
+		fill.position.x = MathUtils.lerp(-4, -side * 5, quarter);
+		rim.position.x = MathUtils.lerp(-1.5, -side * 5, quarter);
+		rim.intensity = 4 + gain * 2.5 + quarter * 3.75;
 		flare.color.set(portrait ? place.sun : shot.color);
 		rim.color.copy(sunset).lerp(flare.color, gain * 0.85);
 		flare.position.set(
