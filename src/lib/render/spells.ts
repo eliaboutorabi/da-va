@@ -148,6 +148,30 @@ export class Spells extends Trails {
 			case 'kaveh':
 			case 'div-e-sepid':
 			case 'akvan':
+				if (f.id === 'rostam' || f.id === 'kaveh') {
+					// The seven paths converge on the fist. On the smith's
+					// hammer the hot scale falls from its striking edge.
+					const anvil = f.id === 'kaveh';
+					const origin = propPoint(root, f, rear);
+					const heat = fade * ease((phase - 0.19) / 0.69);
+					const x = origin.x;
+					const y = origin.y + (anvil ? 0 : 0.058);
+					const z = origin.z + (anvil ? 0.13 : 0.075);
+					this.glow(anvil ? '#ff6118' : gold, heat * 1.48, x, y, z, anvil ? 0.44 : 0.27);
+					if (anvil) {
+						this.spray(gold, 0.16 + t * 0.49, 21, x, y, z, 0.49, 0.5, -0.41, 1.8, heat);
+					} else {
+						for (let i = 0; i < 7; i++) {
+							const a = (i / 7) * tau + 1.7 * t;
+							const r = 0.104 + Math.cos(2.7 * i + 3 * t) * 0.017;
+							this.curve(i % 2 ? gold : pearl, heat * 0.79, light, 12, (u, v) => {
+								const angle = a + u * 1.6;
+								v.set(x + r * Math.sin(angle), y - 0.28 + u * 0.38, z - 0.06 + r * Math.cos(angle));
+								return bell(u) * 0.012;
+							});
+						}
+					}
+				}
 				liftStone(this, f, head, tint, fade, t);
 				break;
 			case 'jamshid':
