@@ -1,3 +1,4 @@
+import { signatures } from './signature';
 import { finales } from './finale';
 import { stances } from './stance';
 import { footwork } from './footwork';
@@ -637,6 +638,19 @@ export function createFighter(id: FighterId, costume?: Costume) {
 		const recoil = beat ? envelope(p, 0.54, 0.72, 0.74, 1) : 0;
 		const guardMove = !!preparation?.counter;
 		const riposte = guardMove && state.perfect ? strike : 0;
+		const cue = special || forward || downSpecial ? signatures[id][action] : undefined;
+		// A successful counter restarts the clock at the end of the guard.
+		// Hold that pose through the changeover and lead with the hips.
+		const chamberWeight = cue
+			? guardMove
+				? state.perfect
+					? 1 - ease(p / beat)
+					: envelope(p, -0.02, 0.17, lastImpact, 0.95)
+				: envelope(p, 0, beat * 0.44, beat * 0.5, beat * 0.99)
+			: 0;
+		const castWeight = cue ? strike : 0;
+		const windHand = unfurl + chamberWeight;
+		const hitHand = follow + castWeight;
 		const guard = guardMove ? 1 - ease((p - 0.49) / 0.4) : brace;
 		// Each down-special has its own anticipation and follow-through.
 		const stamping = (downSpecial && (hero || princess)) || (princess && superMove);
@@ -721,7 +735,7 @@ export function createFighter(id: FighterId, costume?: Costume) {
 		const absorb = action === 'block' && p > 0 ? envelope(p, 0, 0.22, 0.31, 1) : 0;
 		const seized = action === 'thrown' ? 1 - thrown : 0;
 		const low = Math.max(
-			downSpecial && king ? envelope(p, 0, 0.13, 0.15, 0.34) : crouch,
+			downSpecial && king ? envelope(p, 0, 0.17, 0.18, 0.37) : crouch,
 			sweep,
 			smash,
 			snare,
@@ -930,6 +944,13 @@ export function createFighter(id: FighterId, costume?: Costume) {
 			hipX -= 17 * tight * cut;
 			lean -= 0.17 * tight * cut;
 		}
+		if (cue) {
+			const { load, hit } = cue;
+			hipX += load[0] * chamberWeight + hit[0] * castWeight;
+			hipY -= load[1] * chamberWeight + hit[1] * castWeight;
+			lean += load[2] * chamberWeight + hit[2] * castWeight;
+			twist += load[3] * chamberWeight + hit[3] * castWeight;
+		}
 		if (tableau) {
 			const { body, finish } = tableau;
 			hipX = mix(hipX, body[0], gather);
@@ -1020,6 +1041,7 @@ export function createFighter(id: FighterId, costume?: Costume) {
 			track - 0.155 * lean + (bird ? -0.12 : 0.1) * fall + 0.18 * stagger,
 			'ZXY'
 		);
+		if (cue) head.rotation.z += (cue.load[4] ?? 0) * chamberWeight + (cue.hit[4] ?? 0) * castWeight;
 		if (tableau) {
 			head.rotation.x = mix(head.rotation.x, 0.015, gather);
 			head.rotation.z = mix(head.rotation.z, tableau.body[4], gather);
@@ -1582,20 +1604,22 @@ export function createFighter(id: FighterId, costume?: Costume) {
 			else if (launch) arm.aim(launch, near ? -36 : 39, hipY + 14, -s * 36);
 			else arm.aim(hurt, near ? -29 : 35, hipY + (near ? 14 : 38));
 			arm.aim(seized, near ? 41 : 66, hipY + (near ? 38 : 51), -s * 35);
-			const palm = near ? tableau?.rear : tableau?.lead;
-			const release = near ? tableau?.right : tableau?.left;
+			const palm = near ? (tableau?.rear ?? cue?.rear) : (tableau?.lead ?? cue?.lead);
+			const release = near
+				? (tableau?.right ?? cue?.releaseRear)
+				: (tableau?.left ?? cue?.releaseLead);
 			if (palm && !bard) {
-				const arc = Math.sin(Math.PI * unfurl);
-				arm.aim(unfurl, palm[0], hipY + palm[1], -s * palm[2]);
-				arm.target.z -= s * arc * (near ? 23 : 15);
+				const arc = Math.sin(Math.PI * windHand);
+				arm.aim(windHand, palm[0], hipY + palm[1], -s * palm[2]);
+				arm.target.z -= s * arc * (cue ? 10 : near ? 23 : 15);
 				// Simurgh sweeps a wing behind the shoulder. Rostam folds
 				// his front arm down as the other fist comes through.
-				if (near && bird && p > 0) arm.target.x -= 38 * arc;
+				if (tableau && near && bird && p > 0) arm.target.x -= 38 * arc;
 				if (release) {
 					const alternate = near ? 1 : -1;
 					const reach = king || veilMage || water ? alternate * 18 * cadence : 0;
 					const wave = water ? 22 * alternate * cadence : veilMage ? 12 * cadence : 0;
-					arm.aim(follow, release[0] + reach, hipY + release[1] + wave, -s * release[2]);
+					arm.aim(hitHand, release[0] + reach, hipY + release[1] + wave, -s * release[2]);
 					if (hero && !near) arm.target.y -= 35 * Math.sin(Math.PI * follow);
 				}
 			}
@@ -1652,7 +1676,11 @@ export function createFighter(id: FighterId, costume?: Costume) {
 			}
 			// Maintain clearance through the handoff. Taking only the
 			// larger weight would pull the wrist back in front mid-swing.
-			const freeArc = trickster ? Math.max(unfurl, follow) : clamp(unfurl + follow);
+			const freeArc = cue
+				? clamp(chamberWeight + castWeight)
+				: trickster
+					? Math.max(unfurl, follow)
+					: clamp(unfurl + follow);
 			const dy = wrist.y - arm.start.y;
 			const inFront =
 				1 - Math.max(near ? counterSwing : 0, fall, entry * salute, hurt, win, freeArc);
@@ -1715,7 +1743,8 @@ export function createFighter(id: FighterId, costume?: Costume) {
 			const elbowRoom = !near && smash ? 49 * ease(smash / 0.52) * ease(p / beat) : 0;
 			// Slow the elbow's turn through the close-up. Retain the full
 			// speed of Akvan's lift so both hands reach the impact point.
-			let turnStep = armStep;
+			let turnStep =
+				cue && armStep > 0 && armStep < 0.065 ? armStep * (legStrike ? 0.38 : 0.46) : armStep;
 			if (superMove && armStep > 0 && armStep < 0.065) {
 				if (!p) turnStep *= 0.34;
 				else if (!trickster || p > beat) turnStep *= 0.62;
@@ -1747,8 +1776,8 @@ export function createFighter(id: FighterId, costume?: Costume) {
 				);
 				let goal = Math.max(relaxed, grab) * (1 - ease(squeeze));
 				if (!near && freeSwing) goal = mix(goal, thrust ? 0.75 : 0.56, weaponLift);
-				if (palm) goal = mix(goal, palm[3], unfurl);
-				if (release) goal = mix(goal, release[3], follow);
+				if (palm) goal = mix(goal, palm[3], windHand);
+				if (release) goal = mix(goal, release[3], hitHand);
 				if (win) goal = mix(goal, mix(windup[3], end[3], finish), win);
 				if (holdPose) {
 					const grasp = holdPose.attack
@@ -1774,7 +1803,7 @@ export function createFighter(id: FighterId, costume?: Costume) {
 					hand.userData.guard = ready;
 					hand.userData.openness = open;
 					hand.userData.castStep = armStep;
-					hand.userData.poseWeight = Math.max(unfurl, follow);
+					hand.userData.poseWeight = Math.max(palm ? windHand : 0, release ? hitHand : 0);
 				}
 			}
 			if ((smith || grasp) && near) {
