@@ -61,6 +61,13 @@ class DuelCamera {
 	private clearance = 0;
 	private lift = 0;
 	private yaw = 0;
+	private pressure = 0;
+	private swing = 0;
+	private arc = 0;
+	private rise = 0;
+	private kickAt = -Infinity;
+	private kick = 0;
+	private kickSide = 1;
 	private elevation = 0.68;
 	private lastHit = -Infinity;
 	private launch = -Infinity;
@@ -68,8 +75,25 @@ class DuelCamera {
 	private direction = 1;
 
 	event(e: GameEvent, m: Match) {
-		if (e.type !== 'hit' && e.type !== 'heavy' && e.type !== 'parry') return;
 		const striker = m.fighters[e.side];
+		// A strike moves the lens once along the line of force. Sample the
+		// return in simulation time so a pause or repeated draw is still.
+		if (e.type === 'parry' && e.action === 'dash') return;
+		const magnitude =
+			e.type === 'ko'
+				? 0.039
+				: e.type === 'heavy'
+					? 0.025
+					: e.type === 'hit'
+						? 0.011
+						: e.type === 'parry'
+							? 0.015
+							: 0;
+		if (!magnitude) return;
+		this.kickAt = m.frame;
+		this.kickSide = striker.facing;
+		this.kick = magnitude;
+		if (e.type === 'ko') return;
 		const target = m.fighters[1 - e.side];
 		const combo = unit((striker.combo - 1) / 3);
 		if (target.reaction === 'rising') this.launch = m.frame;
@@ -97,20 +121,28 @@ class DuelCamera {
 		// one frame never advance a camera move; a catch-up draw does.
 		const track = reset ? 1 : 1 - Math.exp(-elapsed / 5.1);
 		const widen = reset ? 1 : 1 - Math.exp(-elapsed / 2.4);
-		const orbit = reset ? 1 : 1 - Math.exp(-elapsed / 8.2);
+		const orbit = reset ? 1 : 1 - Math.exp(-elapsed / 9.1);
 		const close = 1 - ease((span - 1.35) / 3.6);
 		const live =
-			!reduced && (m.phase === 'fight' || (m.phase === 'ko' && m.frame - this.lastHit < 30));
-		const swing = live ? this.drive * (1 - ease((m.frame - this.lastHit - 6) / 43)) : 0;
-		const rising = live ? 1 - ease((m.frame - this.launch - 6) / 31) : 0;
+			!reduced && (m.phase === 'fight' || (m.phase === 'ko' && m.frame - this.kickAt < 30));
+		// Ease into an impact before taking the arc. A second hit can
+		// deepen the same move without starting it over from rest.
+		const drive = this.drive * (1 - ease((m.frame - this.lastHit - 6) / 43));
+		const launch = 1 - ease((m.frame - this.launch - 6) / 31);
+		this.swing = live ? mix(this.swing, drive, widen) : 0;
+		this.arc = live ? mix(this.arc, this.direction * drive, widen) : 0;
+		this.rise = live ? mix(this.rise, launch, widen) : 0;
 		const pressure = Math.max(-1, Math.min(1, press(a) + press(b)));
-		const flank = (m.round % 2 ? 0.15 : -0.15) - middle * 0.055 + pressure * 0.24;
-		const turn = mix(flank, this.direction * 0.57, swing);
-		const angle = live ? Math.max(-0.56, Math.min(0.56, (0.4 + 0.6 * close) * turn)) : 0;
+		// The operator follows a committed step. Short changes of guard
+		// and single-frame inputs should not swing the horizon.
+		this.pressure = mix(this.pressure, live ? pressure : 0, orbit);
+		const flank = (m.round % 2 ? 0.19 : -0.19) - middle * 0.053 + this.pressure * 0.24;
+		const turn = flank * (1 - this.swing) + 0.65 * this.arc;
+		const angle = live ? Math.max(-0.61, Math.min(0.61, (0.4 + 0.6 * close) * turn)) : 0;
 		this.yaw = reduced ? 0 : mix(this.yaw, angle, orbit);
 		this.elevation = reduced
 			? 0.68
-			: mix(this.elevation, 0.68 - 0.64 * swing - 0.36 * rising, track);
+			: mix(this.elevation, 0.68 - 0.65 * this.swing - 0.37 * this.rise, orbit);
 		const lift = Math.max(jump * 0.51, wind * 0.35);
 		this.lift = mix(this.lift, lift, lift > this.lift ? widen : track);
 		// A nearer fighter projects slightly wider. Track toward that side
@@ -123,22 +155,24 @@ class DuelCamera {
 			Math.sin(this.yaw) * Math.min(span * 0.105, 0.32) -
 			0.34 * narrow * (a.facing * fallA + b.facing * fallB);
 		this.center = mix(this.center, aim, fallA || fallB ? widen : track);
-		const height = 3.26 + 0.27 * (1 - close) + Math.max(jump * 0.98, 0.8 * wind) - 0.32 * swing;
+		const height = 3.19 + 0.33 * (1 - close) + Math.max(jump * 0.98, 0.8 * wind);
 		// Reserve the lower corners for the virtual stick and buttons.
 		// Limit the pullback at long range to keep silhouettes readable.
 		const controls =
 			touch && aspect > 1 ? Math.min(4.45, (span + 1.26) / Math.max(0.86, aspect - 0.84)) : 0;
 		const target = Math.max(
-			height,
+			height - 0.32 * this.swing,
 			controls,
 			(span + 1.82 + 1.11 * wind + 0.64 * (fallA + fallB)) / aspect
 		);
 		this.field = mix(this.field, target, target > this.field ? widen : orbit);
-		const x = this.center;
-		const y = 1.12 + this.lift + Math.max(0, this.field - height) * 0.16;
+		const hitAge = m.frame - this.kickAt;
+		const impulse = live ? this.kick * ease((hitAge + 1) / 2) * (1 - ease((hitAge - 1) / 10)) : 0;
+		const x = this.center + this.kickSide * impulse;
+		const y = 1.12 + this.lift + Math.max(0, this.field - height) * 0.16 + impulse * 0.42;
 		const yaw = this.yaw;
 		const elevation = this.elevation;
-		const push = reduced ? 0 : Math.min(0.06, impact * 0.05);
+		const push = live ? Math.min(0.025, impact * 0.019) : 0;
 		let minimum = 0;
 
 		// Protect both ends of the shot during rapid separation and side
@@ -230,7 +264,7 @@ export class Director {
 		const opening = reduced ? 0 : 1 - ease((intro - 0.8) / 0.1375);
 		const crane = reduced ? 0 : (1 - opening) * (1 - ease((intro - 0.91) / 0.09));
 		const charging = frames / SUPER_FREEZE;
-		const zoom = ease((frames + 1) / 6) * (1 - ease((frames - SUPER_FREEZE + 4) / 13));
+		const zoom = ease((frames + 1) / 10) * (1 - ease((frames - SUPER_FREEZE + 4) / 13));
 		const impact = unit(1 - (m.frame - this.impactAt) / 17) ** 2 * this.heavy;
 		const burst = unit(1 - (m.frame - this.impactAt) / 9) ** 2 * this.heavy;
 		const power = unit((frames + 1) / 5) * (1 - ease((frames - SUPER_FREEZE - 17) / 39));
@@ -290,13 +324,15 @@ export class Director {
 		// thrower's shoulder. An escaped throw never moves the camera.
 		const age = m.frame - this.throwAt;
 		const close =
-			m.phase === 'fight' && !reduced && age < 19
-				? (0.43 + 0.3 * wide) * ease((age + 1) / 6) * (1 - ease((age - 6) / 13))
+			m.phase === 'fight' && !reduced && age < 23
+				? (0.39 + 0.27 * wide) * ease((age + 1) / 8) * (1 - ease((age - 8) / 15))
 				: 0;
 		const pair = m.fighters;
 		const thrower = pair[this.thrower];
+		const push = impact * ease((m.frame - this.impactAt + 1) / 3);
+		const duel = this.duel.frame(m, reduced, aspect, push, touch);
 		return {
-			duel: this.duel.frame(m, reduced, aspect, impact, touch),
+			duel,
 			intro,
 			speaker,
 			caster: this.actor,
@@ -315,7 +351,7 @@ export class Director {
 			color,
 			weight: reduced ? 0 : Math.max(zoom, opening, victory * 0.8, close),
 			aimX: close
-				? (pair[0].x + pair[1].x) * 0.5
+				? mix(duel.x, (pair[0].x + pair[1].x) * 0.5, 0.25)
 				: focus.x + dx * (opening ? lead : zoom ? lens.lead : 0.29 + finalRound * 0.62),
 			aimY: close
 				? 1.19
@@ -326,7 +362,7 @@ export class Director {
 							? scale * (lens.center - lens.rise * (1 - travel))
 							: scale * (1.31 + elevated * 0.7 + lift)),
 			yaw: close
-				? thrower.facing * (-0.57 + 0.61 * unit(age / 18))
+				? mix(duel.yaw, thrower.facing * 0.68, ease(age / 17))
 				: dx *
 					(opening
 						? speaker === 0

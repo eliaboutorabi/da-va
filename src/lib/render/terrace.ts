@@ -180,10 +180,17 @@ export function terrace(venue: Arena) {
     `
 						: 'outgoingLight+=vec3(.087,.035,.014)*sun;'
 		}
+			outgoingLight *= mix(.09,1.,smoothstep(-.74,.12,z));
 			#include <opaque_fragment>`
 		);
 	};
-	const stage = place(new PlaneGeometry(25, 10), slab, 0, 0, 0.22);
+	// A portrait camera can retreat more than 40 metres when players
+	// separate. Continue the foreground under that lens without moving
+	// the rear edge or stretching the original 25 × 10 metre tile layout.
+	const floor = new PlaneGeometry(50, 50);
+	const uv = floor.getAttribute('uv');
+	for (let i = 0; i < uv.count; i++) uv.setXY(i, 2 * uv.getX(i) - 0.5, 5 * uv.getY(i) - 4);
+	const stage = place(floor, slab, 0, 0, 20.22);
 	stage.rotation.x = -Math.PI / 2;
 	stage.receiveShadow = true;
 	const black = new MeshPhongMaterial({

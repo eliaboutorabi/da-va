@@ -125,3 +125,80 @@ test('reduced motion keeps the combat angle fixed and suppresses the impact push
 	}
 	expect(contact).toBe(true);
 });
+
+test('an impact has one small recoil and settles even when a frame is redrawn', () => {
+	const game = practicePair('rostam', 'zahak');
+	const director = new Director();
+	const start = director.frame(game, false).duel;
+	game.frame++;
+	director.event({ type: 'heavy', side: 0, x: 0, y: 1 }, game);
+	const height: number[] = [];
+	for (let tick = 0; tick < 16; tick++, game.frame++) {
+		const shot = director.frame(game, false).duel;
+		expect(director.frame(game, false).duel).toEqual(shot);
+		height.push(shot.y);
+	}
+	const peak = Math.max(...height);
+	expect(peak).toBeGreaterThan(start.y);
+	expect(peak - start.y).toBeLessThan(0.02);
+	expect(height.at(-1)).toBeCloseTo(start.y, 5);
+	for (let i = height.indexOf(peak) + 1; i < height.length; i++)
+		expect(height[i]).toBeLessThanOrEqual(height[i - 1]);
+});
+
+test('the lens follows a sustained advance but ignores rapid changes of guard', () => {
+	const game = practicePair('kaveh', 'barbad');
+	const director = new Director();
+	const start = director.frame(game, false).duel.yaw;
+	const fighter = game.fighters[0];
+	for (let tick = 0; tick < 60; tick++) {
+		game.frame++;
+		fighter.moving = tick % 8 < 4 ? 1 : -1;
+		expect(Math.abs(director.frame(game, false).duel.yaw - start)).toBeLessThan(0.03);
+	}
+	fighter.moving = 1;
+	for (let tick = 0; tick < 36; tick++) {
+		game.frame++;
+		director.frame(game, false);
+	}
+	expect(director.frame(game, false).duel.yaw - start).toBeGreaterThan(0.12);
+});
+
+test('a counterattack eases the orbit back across the duel', () => {
+	const game = practicePair('kaveh', 'gordafarid');
+	const director = new Director();
+	let yaw = director.frame(game, false).duel.yaw;
+	for (let tick = 0; tick < 37; tick++) {
+		game.frame++;
+		if (tick === 0 || tick === 15) {
+			const side = tick === 0 ? 0 : 1;
+			director.event({ type: 'heavy', side, x: 0, y: 1 }, game);
+		}
+		const next = director.frame(game, false).duel.yaw;
+		expect(Math.abs(next - yaw)).toBeLessThan(0.06);
+		yaw = next;
+		if (tick === 14) expect(yaw).toBeGreaterThan(0.4);
+	}
+	expect(yaw).toBeLessThan(-0.15);
+});
+
+test.each([0, 1] as const)(
+	'the throw cut arcs toward player %s without a reverse swing',
+	(side) => {
+		const game = practicePair('rostam', 'zahak');
+		const director = new Director();
+		const player = game.fighters[side];
+		let previous = director.frame(game, false).duel.yaw * player.facing;
+		const start = previous;
+		game.frame++;
+		director.event({ type: 'heavy', side, action: 'throw', x: 0, y: 1 }, game);
+		for (let tick = 0; tick < 12; tick++, game.frame++) {
+			const shot = director.frame(game, false);
+			const yaw = (shot.duel.yaw + (shot.yaw - shot.duel.yaw) * shot.weight) * player.facing;
+			expect(yaw).toBeGreaterThanOrEqual(previous);
+			expect(yaw - previous).toBeLessThan(0.08);
+			previous = yaw;
+		}
+		expect(previous - start).toBeGreaterThan(0.25);
+	}
+);

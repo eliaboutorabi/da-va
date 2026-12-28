@@ -8,7 +8,6 @@ import {
 	HemisphereLight,
 	MathUtils,
 	Mesh,
-	MeshBasicMaterial,
 	PCFShadowMap,
 	PointLight,
 	Color,
@@ -90,10 +89,6 @@ export function createArena(
 	scene.add(ambient, key, rim, fill, flare);
 	const stage = terrace(place);
 	const plane = new PlaneGeometry(1, 1);
-	// The front lip becomes visible on a tall screen when players separate.
-	const plinth = new Mesh(plane, new MeshBasicMaterial({ color: 0x10172d }));
-	plinth.position.set(0, -10, 4);
-	plinth.scale.set(24, 20, 1);
 	const shadow = new Mesh(
 		plane,
 		new ShadowMaterial({ color: 0x06050a, opacity: 0.38, depthWrite: false })
@@ -102,7 +97,7 @@ export function createArena(
 	shadow.scale.set(16, 7, 1);
 	shadow.position.y = 0.001;
 	shadow.receiveShadow = true;
-	scene.add(stage.root, plinth, shadow);
+	scene.add(stage.root, shadow);
 	const fighter = (id: FighterId) => createFighter(id, costumes[id]);
 	const actors = match.fighters.map((f) => {
 		const model = fighter(f.id);
@@ -170,10 +165,7 @@ export function createArena(
 	}
 	const distanceFactor = lensDistance;
 	const reduceMotion = window.matchMedia('(prefers-reduced-motion: reduce)');
-	let shake = 0,
-		strikeDirection = 1,
-		phase = 0,
-		bgX = NaN,
+	let bgX = NaN,
 		bgY = NaN;
 	function draw(m: Battle, dt: number, speech?: Articulation & { id: FighterId }, pause = false) {
 		paused = pause;
@@ -219,15 +211,8 @@ export function createArena(
 		const jump = Math.max(a.y, b.y, 0);
 		const span = Math.abs(b.x - a.x);
 		const target = (a.x + b.x) * 0.5;
-		if (reduceMotion.matches) shake = 0;
-		phase += ms * 0.105;
-		let x =
-			MathUtils.lerp(duel.x, shot.aimX, shot.weight) + strikeDirection * Math.sin(phase) * shake;
-		let y =
-			MathUtils.lerp(duel.y, shot.aimY, shot.weight) +
-			0.09 * shot.crane +
-			Math.cos(phase * 1.36) * shake * 0.52;
-		shake *= Math.exp(-ms * 0.021);
+		let x = MathUtils.lerp(duel.x, shot.aimX, shot.weight);
+		let y = MathUtils.lerp(duel.y, shot.aimY, shot.weight) + 0.09 * shot.crane;
 		let distance =
 			MathUtils.lerp(
 				duel.size,
@@ -318,7 +303,7 @@ export function createArena(
 		renderer.render(scene, camera);
 		// Distant scenery moves with the projected rear of the terrace.
 		// Preserve the reverse angle used in the entrance close-ups.
-		const parallaxX = Math.round(-x * 95 + yaw * MathUtils.lerp(2150, -1520, shot.weight));
+		const parallaxX = Math.round(-x * 95 + yaw * MathUtils.lerp(1670, -1520, portrait));
 		const parallaxY = Math.round(
 			duel.lift * 220 +
 				(0.68 - duel.elevation) * 390 * (1 - shot.weight) -
@@ -354,25 +339,8 @@ export function createArena(
 	function event(e: GameEvent, m: Match) {
 		director.event(e, m);
 		effects.event(e, m);
-		if (reduceMotion.matches || (e.type === 'parry' && e.action === 'dash')) return;
-		const power =
-			e.type === 'ko'
-				? 0.086
-				: e.type === 'heavy'
-					? 0.054
-					: e.type === 'parry'
-						? 0.036
-						: e.type === 'hit'
-							? 0.023
-							: 0;
-		if (power) {
-			shake = Math.max(power, shake);
-			strikeDirection = m.fighters[e.side].facing;
-			phase = 1;
-		}
 	}
 	function reset() {
-		shake = 0;
 		director = new Director(tallScenery);
 		effects.reset();
 		for (const actor of actors) actor.glow.reset();
@@ -388,7 +356,6 @@ export function createArena(
 		effects.dispose();
 		key.shadow.dispose();
 		shadow.material.dispose();
-		plinth.material.dispose();
 		plane.dispose();
 		renderer.dispose();
 		bg.style.transform = '';
