@@ -4,6 +4,19 @@ import type { Action } from '../game/types';
 
 const { smoothstep, lerp } = MathUtils;
 
+// Inhale before the accent, then let the shoulder settle after the hand.
+// Overlapping strokes form one gesture during the fast final run.
+export function barbatAccent(action: Action, tick: number) {
+	const score = barbatScore[action];
+	let accent = 0;
+	if (score)
+		for (const [beat] of score) {
+			const d = tick - beat;
+			accent = Math.max(accent, smoothstep(d, -5, 2) * (1 - smoothstep(d, 2, 13)));
+		}
+	return accent;
+}
+
 // The backpiece is built facing backwards. Read the axes of the actual
 // strings after turning it round, including the anisotropic torso scale.
 export function barbatRig(lute: Mesh) {

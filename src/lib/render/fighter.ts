@@ -1,6 +1,6 @@
 import { response } from './response';
 import { staffGuide } from './staff';
-import { barbatRig } from './barbat-rig';
+import { barbatRig, barbatAccent } from './barbat-rig';
 import { signatures } from './signature';
 import { finales } from './finale';
 import { stances } from './stance';
@@ -723,6 +723,8 @@ export function createFighter(id: FighterId, costume?: Costume) {
 		if (action !== 'victory') wonAt = -Infinity;
 		else if (!Number.isFinite(wonAt) || dt < 0) wonAt = t - (p * 38) / FPS;
 		const finish = ease((t - wonAt - 0.21) / 0.57);
+		const noteTick = action === 'victory' ? (t - wonAt) * FPS : p * duration - (move?.startup ?? 0);
+		const phrase = bard ? barbatAccent(action, noteTick) : 0;
 		const entry = 1 - ease((intro - 0.61) / 0.39);
 		const salute = envelope(intro, 0.04, 0.4, 0.59, 0.93);
 		const thrown = action === 'thrown' ? ease((p - 0.3) / 0.62) : 0;
@@ -970,6 +972,11 @@ export function createFighter(id: FighterId, costume?: Costume) {
 					mix(twist, finish[3], follow) + (king ? 0.22 : water || veilMage ? 0.09 : 0) * cadence;
 			}
 		}
+		if (phrase) {
+			lean += 0.034 * phrase;
+			twist -= 0.047 * phrase;
+			hipY -= 0.9 * phrase;
+		}
 		if (holdPose) {
 			const { weight } = holdPose;
 			hipX = mix(hipX, holdPose.hipX, weight);
@@ -1062,6 +1069,11 @@ export function createFighter(id: FighterId, costume?: Costume) {
 			const { attack, weight, pull, heave } = holdPose;
 			head.rotateX(weight * (attack ? 0.18 * pull - 0.24 * heave : 0.21 * pull - 0.61 * heave));
 		}
+		if (bard) {
+			// Look down the neck on the first accent, then return to the rival.
+			head.rotation.x += 0.1 * phrase;
+			head.rotation.y += 0.09 * phrase;
+		}
 		if (carry) head.quaternion.slerp(previousHead, carry);
 		if (back) {
 			back.position.copy(torso.position);
@@ -1076,19 +1088,17 @@ export function createFighter(id: FighterId, costume?: Costume) {
 					? ease(charging / 0.68) * (1 - ease((p - lastImpact) / (0.99 - lastImpact)))
 					: special || downSpecial || forward
 						? envelope(p, -0.01, 0.94 * beat, lastImpact, 0.995)
-						: win;
+						: action === 'victory'
+							? Math.max(win, playing)
+							: 0;
 				const step = armStep >= 0 && armStep < 0.09 ? armStep * 11 : 1;
 				playing += Math.max(-step, Math.min(step, target - playing));
 				const orbit = Math.sin(Math.PI * playing);
 				back.position.x += 11 * playing + 22 * orbit + 7 * sweep;
 				back.position.y += 5 * playing - 18 * orbit - 6 * sweep;
 				back.rotateY(-Math.PI * playing);
-				back.rotateZ(0.19 * sweep + 0.19 * playing);
-				strings?.update(
-					action,
-					win ? (t - wonAt) * FPS : p * duration - (move?.startup ?? 0),
-					playing
-				);
+				back.rotateZ(0.19 * sweep + 0.19 * playing + 0.043 * phrase);
+				strings?.update(action, noteTick, playing);
 			}
 			if (sovereign) back.scale.z *= 1 - 0.41 * fall;
 			if (queen) {

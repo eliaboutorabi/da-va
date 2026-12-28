@@ -1582,16 +1582,30 @@ function lute(b: Sculpt) {
 			4
 		);
 	}
-	for (const s of sides)
+	// Tuck the sling under the coat rather than ending above the collar.
+	// Gold piping follows the strap from the shoulder to the bowl.
+	const strap = curve([
+		[-16, 46, -10, 2.14],
+		[-19, 56, -2, 2.14],
+		[-21, 56, 9, 2.12],
+		[-22, 47, 18, 2.03],
+		[-20, 34, 21, 1.94],
+		[-13, 24, 22, 1.74],
+		[-10, 20, 24, 1.6]
+	]);
+	b.strip(boot, strap.length, 10, (i, a, p) => {
+		const [x, y, z, w] = strap[i];
+		p.set(x + w * sin(a), y + 0.41 * cos(a), z + 0.67 * cos(a));
+		return 0.84 + 0.13 * cos(4 * a);
+	});
+	for (const side of sides) {
 		b.sweep(
-			boot,
-			curve([
-				[s * 18, 57, 4, 2],
-				[s * 20, 50, 12, 1.8],
-				[s * 12, 34, 20, 1.78],
-				[0, 14, 23, 1.78]
-			])
+			bronze,
+			strap.map(([x, y, z, w]) => [x + side * w * 0.81, y, z + 0.42, 0.18]),
+			5
 		);
+	}
+	b.oval(gold, [-20.9, 40, 20.76], 1.22, 1.22, 0.6);
 }
 
 export function back(id: 'jamshid' | 'barbad'): Sculpt {
