@@ -1,0 +1,89 @@
+import { expect, test } from 'vitest';
+import { createMatch, FPS, step } from '../game/combat';
+import { ids, neutral } from '../game/types';
+import { createFighter } from './fighter';
+import { speeds } from '../game/moves';
+
+test.each(ids)('%s walks at actual ground speed and comes to rest against the wall', (id) => {
+	const actor = createFighter(id, () => ({ sync() {}, dispose() {} }));
+	const [f, rival] = createMatch(id, 'zahak').fighters;
+	const boots = ['rear', 'lead'].map((side) => {
+		const foot = actor.root.getObjectByName(side + ' boot')!;
+		return { foot, prev: foot.position.clone() };
+	});
+	f.x = -3.3;
+	rival.x = 2;
+	let residual = 0,
+		rest = 0,
+		plants = 0;
+	try {
+		for (let i = -9; i < 115; i++) {
+			const displacement = i < 0 || i >= 72 ? 0 : speeds[id] * 0.52;
+			f.x += displacement;
+			f.time += 1 / FPS;
+			f.action = i < 0 ? 'idle' : 'walk';
+			f.moving = i < 0 ? 0 : 1;
+			actor.pose(f, 1, rival);
+			for (const { foot, prev } of boots) {
+				if (i >= 12 && i < 72 && foot.position.y <= 9.900001 && prev.y <= 9.900001) {
+					residual = Math.max(
+						residual,
+						Math.abs((foot.position.x - prev.x) * actor.root.scale.x + displacement)
+					);
+					plants++;
+				}
+				if (i >= 94) rest = Math.max(rest, prev.distanceTo(foot.position));
+				prev.copy(foot.position);
+			}
+		}
+		expect(plants).toBeGreaterThan(48);
+		expect(residual).toBeLessThan(0.001);
+		expect(rest).toBeLessThan(0.001);
+	} finally {
+		actor.dispose();
+	}
+});
+test.each(ids)(
+	'%s springs off the rear foot, settles on the lead foot and mirrors a retreat',
+	(id) => {
+		const actor = createFighter(id, () => ({ sync() {}, dispose() {} }));
+		try {
+			for (const side of [0, 1] as const) {
+				for (const backward of [false, true]) {
+					const m = createMatch(id, 'zahak');
+					m.phase = 'fight';
+					const f = m.fighters[side],
+						other = m.fighters[1 - side];
+					f.x = side ? 1.65 : -1.65;
+					const first = actor.root.getObjectByName((backward ? 'rear' : 'lead') + ' boot')!;
+					const second = actor.root.getObjectByName((backward ? 'lead' : 'rear') + ' boot')!;
+					const direction = +backward === side ? 'right' : 'left';
+					let apex = 0,
+						landing = 0,
+						slip = 0,
+						count = 0;
+					for (let i = -7; i < 13; i++) {
+						const c = neutral();
+						c[direction] = i === -2 || i >= 0;
+						step(m, side ? [neutral(), c] : [c, neutral()]);
+						actor.pose(f, 1, other);
+						if (i < 0) continue;
+						expect(f.action).toBe('dash');
+						apex = Math.max(apex, Math.min(first.position.y, second.position.y));
+						const x = first.position.x * actor.root.scale.x + f.x;
+						if (i === 10) landing = x;
+						if (i > 10) {
+							slip = Math.max(slip, Math.abs(landing - x));
+							count++;
+						}
+					}
+					expect(apex).toBeGreaterThan(16);
+					expect(count).toBe(2);
+					expect(slip).toBeLessThan(0.013);
+				}
+			}
+		} finally {
+			actor.dispose();
+		}
+	}
+);

@@ -1,4 +1,5 @@
 import { stances } from './stance';
+import { footwork } from './footwork';
 import { royalBraid } from './royalBraid';
 import { clinch } from './clinch';
 import { striking } from './striking';
@@ -13,7 +14,7 @@ import { bakeOcclusion } from './occlusion';
 import { Group, Matrix4, Mesh, Quaternion, Vector3 } from 'three';
 import type { FighterId, Pose } from '../game/types';
 import { FPS, SUPER_FREEZE, juggleHeight, tumble } from '../game/combat';
-import { basics, moves, weapons, speeds, riposte as counterStrike } from '../game/moves';
+import { basics, moves, weapons, riposte as counterStrike } from '../game/moves';
 import { fighterMaterial } from './material';
 import * as details from './regalia';
 import * as art from './models';
@@ -260,6 +261,7 @@ export type Costume = (root: Group) => {
 
 export function createFighter(id: FighterId, costume?: Costume) {
 	const stance = stances[id];
+	const steps = footwork(id);
 	const ceremony = salutations[id];
 	const stroke = striking(id);
 	const form = techniqueRig(id);
@@ -439,10 +441,6 @@ export function createFighter(id: FighterId, costume?: Costume) {
 		distanceBlend = 0,
 		transition = -Infinity,
 		last = -Infinity,
-		gait = 0,
-		footSpan = stance.stride,
-		walkGuard = 0,
-		walkWeight = 0,
 		brace = 0,
 		crouch = 0,
 		jumping = 0,
@@ -473,7 +471,6 @@ export function createFighter(id: FighterId, costume?: Costume) {
 		const lowTarget = rival?.crouching ? 1 : 0;
 		const targetScale = rival?.id ? stature(rival.id) : scale;
 		const targetRise = Math.max(-30, Math.min(24, 138 * (targetScale / scale - 1)));
-		const walking = action === 'walk';
 		if (moving) walkSign = moving;
 		// Keep the first two ticks of a block from snapping a resting fist
 		// all the way to the cheek. The visual weight is held in hitstop.
@@ -712,34 +709,12 @@ export function createFighter(id: FighterId, costume?: Costume) {
 			stomp * 0.6,
 			overhead * 0.42
 		);
-		// Account for the body scale when converting travel to foot motion.
-		// On the planted half of the cycle the ankle travels at exactly the
-		// opposite speed to the fighter. Lift only the returning foot.
-		const [halfStride, footLift, rock] = stance.feet;
-		// Leave space between the boots as they pass, with the ankle
-		// no further than 63 cm out at full extension.
-		const width = Math.min(63 - halfStride, halfStride + 10);
-		if (walking && !walkWeight) {
-			// Match the planted ankle before taking a step. A retreat
-			// begins with the rear foot, an advance with the lead.
-			const offset = (footSpan - width) / halfStride;
-			gait = walkSign < 0 ? 2 - offset : offset;
-		}
-		walkWeight = clamp(walkWeight + settleStep * (walking ? 0.17 : -0.105));
-		walkGuard = mix(
-			walkGuard,
-			walking ? (walkSign < 0 ? 0.82 : 0.57) : 0,
-			dt < 0 ? 1 : 1 - Math.exp(-dt * 7.5)
+		const [, footLift, rock] = stance.feet;
+		const { step, gait, footSpan, walkGuard, walkWeight } = steps.advance(
+			state,
+			dt,
+			rival ? state.x : undefined
 		);
-		if (walking && dt > 0 && dt < 0.25) {
-			const speed = (speeds[id] * FPS * 100 * (walkSign < 0 ? 0.78 : 1)) / scale;
-			gait = (gait + (dt * walkSign * speed) / halfStride + 4) % 4;
-		}
-		const phaseStep = 1 - Math.abs(((gait + 1) % 4) - 2);
-		const step = walkWeight * phaseStep;
-		const maxTravel = 7 * settleStep;
-		const span = walking ? width + halfStride * phaseStep : stance.stride;
-		footSpan += Math.min(maxTravel, Math.max(-maxTravel, span - footSpan));
 		// Relax out of the high guard when no one is in reach. Entering
 		// striking distance lowers the hips and draws both arms in before
 		// the first strike. This anticipation never grants a combat block.
@@ -899,6 +874,11 @@ export function createFighter(id: FighterId, costume?: Costume) {
 			1.49,
 			fall
 		);
+		const motionWeight = steps.pose(state, dash, airborneGuard, evade, entry);
+		hipX += motionWeight.shift;
+		hipY += motionWeight.rise;
+		lean += motionWeight.lean;
+		twist += motionWeight.turn;
 		const impactMotion = stroke.prepare(state, beat, lastImpact, strike, wind, absorb);
 		const weight = technique && form.prepare(state, technique, beat, lastImpact, wind, strike);
 		if (weight) {
@@ -1147,7 +1127,7 @@ export function createFighter(id: FighterId, costume?: Costume) {
 			}
 			leg.aim(entry, s * 32, 9.9);
 			leg.aim(win, near ? -25 : 27, 9.9);
-			leg.aim(airborneGuard, near ? -49 : 17, near ? 42 : 65, -s * 21);
+			steps.leg(leg, near);
 			leg.aim(smash, near ? -58 : 36, 9.9, -s * 28);
 			if (!near) leg.aim(buckle, 42, 35, -27);
 			if (near) {
@@ -1301,18 +1281,7 @@ export function createFighter(id: FighterId, costume?: Costume) {
 			if (water) arm.aim(salute, near ? 17 : 58, hipY + (near ? 30 : 85), -s * (near ? 32 : 23));
 			if (div) arm.aim(salute, near ? -38 : 57, hipY + (near ? 18 : 22), -s * (near ? 64 : 54));
 			if (veilMage) arm.aim(salute, near ? 31 : 52, hipY + (near ? 51 : 39));
-			arm.aim(
-				airborneGuard,
-				near ? 16 : 64,
-				hipY + (near ? 55 : 67),
-				-s * (hero || mane || princess || dragon ? 51 : 34)
-			);
-			arm.aim(
-				dash,
-				near ? 8 : hero || beast ? 83 : 65,
-				hipY + (near ? 29 : 53),
-				-s * (mane ? 62 : hero || beast ? 52 : king || near ? 44 : 33)
-			);
+			steps.arm(arm, near, hipX, hipY);
 			arm.aim(evade, near ? -10 : 13, hipY + (near ? 69 : 28), -s * (mane ? 60 : 32));
 			// Keep the lead arm between the face and the attacker. A low
 			// block turns the rear forearm down to intercept a shin.
