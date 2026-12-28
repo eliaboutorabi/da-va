@@ -23,6 +23,7 @@ import { terrace } from './terrace';
 import { Effects } from './effects';
 import { createFighter, type Costume } from './fighter';
 import { chargeRadiance } from './radiance';
+import { portraitFade, portraitVisibility } from './portrait-fade';
 
 type Costumes = Partial<Record<FighterId, Costume>>;
 
@@ -103,7 +104,8 @@ export function createArena(
 		const model = fighter(f.id);
 		const contact = new GroundShadow(plane);
 		scene.add(model.root, contact);
-		return { model, contact, id: f.id, glow: chargeRadiance(f.id, model.root) };
+		const glow = chargeRadiance(f.id, model.root);
+		return { model, contact, id: f.id, glow, fade: portraitFade(model.root, contact) };
 	});
 	const effects = new Effects(fx, place.id);
 	scene.add(effects.root);
@@ -184,11 +186,10 @@ export function createArena(
 				actor.id = f.id;
 				actor.model = fighter(f.id);
 				actor.glow = chargeRadiance(f.id, actor.model.root);
+				actor.fade = portraitFade(actor.model.root, actor.contact);
 				scene.add(actor.model.root);
 			}
-			actor.model.root.visible = actor.contact.visible =
-				paused ||
-				((shot.opening < 0.93 || i === shot.speaker) && (shot.zoom < 0.86 || i === shot.caster));
+			const visible = portraitVisibility(shot, i, paused);
 			actor.model.root.position.set(f.x, f.y, 0);
 			actor.model.pose(
 				f,
@@ -204,7 +205,8 @@ export function createArena(
 				paused ? 0 : ms,
 				reduceMotion.matches
 			);
-			if (actor.contact.visible) actor.contact.track(actor.model.root, f.x, f.y);
+			if (visible) actor.contact.track(actor.model.root, f.x, f.y);
+			actor.fade(visible);
 		}
 
 		const { duel } = shot;
