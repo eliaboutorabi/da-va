@@ -85,3 +85,45 @@ test('every signature has finite stage geometry on the contact frame, including 
 		fx.dispose();
 	}
 });
+
+test('counter silhouettes differ across the six guards and fold during recovery', () => {
+	const fx = new Spells();
+	const root = new Group();
+	const director = new Director();
+	const silhouettes = new Set<string>();
+	const counters = ids.filter((id) => moves[id].special.counter);
+	try {
+		const mesh = streams(fx);
+		for (const id of counters) {
+			const match = createMatch(id, 'zahak');
+			match.phase = 'fight';
+			const [f, foe] = match.fighters;
+			f.action = 'special';
+			root.position.x = f.x;
+			const shot = director.frame(match, false);
+			const draw = (progress: number) => {
+				f.progress = progress;
+				fx.begin(0.09, false, false);
+				fx.origin(f.x, f.facing);
+				fx.cast(f, foe, shot, root, 0);
+				fx.end();
+			};
+			draw(0.25);
+			expect(mesh.visible, id).toBe(true);
+			const attribute = mesh.geometry.getAttribute('position');
+			const profile = new Vector3();
+			const points = [];
+			const count = 1 + mesh.geometry.getIndex()!.getX(mesh.geometry.drawRange.count - 1);
+			for (let i = 0; i < count; i += 8) {
+				profile.fromBufferAttribute(attribute, i);
+				points.push(profile.toArray().map((v) => v.toFixed(2)));
+			}
+			silhouettes.add(JSON.stringify(points));
+			draw(0.93);
+			expect(mesh.visible, id).toBe(false);
+		}
+		expect(silhouettes.size).toBe(counters.length);
+	} finally {
+		fx.dispose();
+	}
+});

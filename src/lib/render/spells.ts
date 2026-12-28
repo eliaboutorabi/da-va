@@ -1,3 +1,4 @@
+import { counterArt } from './counter-art';
 import { WeaponWake } from './weapon-wake';
 import { type Group, Vector3 } from 'three';
 import { isSignature, moves, riposte, type Move } from '../game/moves';
@@ -438,20 +439,16 @@ export class Spells extends Trails {
 		if (big && shot.charging > 0 && shot.charging < 1.31) this.charge(f, tint, shot.charging);
 		if (!life) return;
 		if (base.counter) {
-			if (f.perfect) return this.trail(f, root, false, life, true);
-			for (let i = 0; i < 3; i++) {
-				const a = i * 2.1 + t * 7;
-				this.curve(tint, life * 0.9, light, 21, (u, v) => {
-					const angle = a + u * 3.8;
-					v.set(
-						hand.x + 0.13 * Math.sin(angle * 2),
-						hand.y + 0.41 * Math.cos(angle),
-						hand.z + 0.38 * Math.sin(angle)
-					);
-					return 0.053 * bell(u);
-				});
-			}
-			this.glow(tint, life * 0.89, hand.x, hand.y, hand.z, 0.35);
+			counterArt(
+				this,
+				f,
+				root,
+				hand,
+				rear,
+				tint,
+				tick / (f.perfect ? move.startup + move.active : move.active)
+			);
+			if (f.perfect) this.trail(f, root, false, life);
 			return;
 		}
 		if (age < 0) this.glow(tint, life * 0.9, hand.x, hand.y, hand.z, 0.27);
