@@ -34,7 +34,7 @@ import { holdFrame, RELEASE_TICKS, releaseWeapon, windTicks } from './weapon-cha
 
 export const FPS = 60;
 export const FIRST_INTRO_FRAMES = 320;
-export const SUPER_FREEZE = 24;
+export const SUPER_FREEZE = 30;
 export const READY_FRAMES = 75;
 export const KO_FRAMES = 110;
 // Hold the final close-up through the spoken victory line and the return to silence.

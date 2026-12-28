@@ -1,5 +1,7 @@
+import { ids } from '../game/types';
+import { moves } from '../game/moves';
 import { expect, test } from 'vitest';
-import { createMatch, FIRST_INTRO_FRAMES } from '../game/combat';
+import { createMatch, FIRST_INTRO_FRAMES, SUPER_FREEZE } from '../game/combat';
 import { Director } from './direction';
 
 test('the camera follows the dialogue cut, pulls back and settles before play', () => {
@@ -76,4 +78,26 @@ test('the lens opens for raised weapons, holds still during a pause and settles 
 		director.frame(match, false);
 	}
 	expect(director.frame(match, false).duel.size).toBeCloseTo(first.size);
+});
+
+test.each(ids)('%s super follows the caster on either side and clears before contact', (id) => {
+	const match = createMatch(id, id);
+	match.phase = 'fight';
+	for (const side of [0, 1] as const) {
+		const director = new Director();
+		const actor = match.fighters[side];
+		const start = match.frame;
+		director.event({ type: 'super', side, x: actor.x, y: 0 }, match);
+		match.frame = start + 10;
+		const early = director.frame(match, false);
+		match.frame = start + SUPER_FREEZE - 5;
+		const pose = director.frame(match, false);
+		expect(pose.zoom).toBe(1);
+		expect(pose.yaw * actor.facing).toBeGreaterThan(0);
+		expect(Math.abs(early.yaw - pose.yaw)).toBeGreaterThan(0.1);
+		expect(director.frame(match, false, 0.6).size * 0.6).toBeGreaterThanOrEqual(1.17);
+		expect(director.frame(match, true).weight).toBe(0);
+		match.frame = start + SUPER_FREEZE + moves[id].super.startup;
+		expect(director.frame(match, false).weight).toBe(0);
+	}
 });

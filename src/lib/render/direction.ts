@@ -1,3 +1,4 @@
+import { lenses } from './super-lens';
 import { stature } from './stature';
 import type { FighterId, FighterState, Match, GameEvent, Side } from '../game/types';
 import { FIRST_INTRO_FRAMES, SUPER_FREEZE, tumble } from '../game/combat';
@@ -229,10 +230,10 @@ export class Director {
 		const opening = reduced ? 0 : 1 - ease((intro - 0.8) / 0.1375);
 		const crane = reduced ? 0 : (1 - opening) * (1 - ease((intro - 0.91) / 0.09));
 		const charging = frames / SUPER_FREEZE;
-		const zoom = unit((frames + 1) / 4) * (1 - ease((charging - 0.79) / 0.47));
+		const zoom = ease((frames + 1) / 6) * (1 - ease((frames - SUPER_FREEZE + 4) / 13));
 		const impact = unit(1 - (m.frame - this.impactAt) / 17) ** 2 * this.heavy;
 		const burst = unit(1 - (m.frame - this.impactAt) / 9) ** 2 * this.heavy;
-		const power = unit((frames + 1) / 5) * (1 - ease((frames - 41) / 39));
+		const power = unit((frames + 1) / 5) * (1 - ease((frames - SUPER_FREEZE - 17) / 39));
 		const casting = m.fighters.find(
 			(f) => f.action === 'forward' || f.action === 'special' || f.action === 'down'
 		);
@@ -254,8 +255,9 @@ export class Director {
 				: focus.id === 'div-e-sepid'
 					? 0.17
 					: 0;
-		const chargeHigh = !opening && ['rostam', 'kaveh', 'div-e-sepid'].includes(focus.id);
-		const lift = chargeHigh ? 0.183 : 0;
+		const lens = lenses[focus.id];
+		const lift = ['rostam', 'kaveh', 'div-e-sepid'].includes(focus.id) ? 0.183 : 0;
+		const travel = ease(charging);
 		// The salute starts waist-up. Settle into a three-quarter close-up
 		// for the spoken accent and arc back the other way for the reply.
 		const dolly = ease((take + 0.13) / 1.01);
@@ -300,7 +302,7 @@ export class Director {
 			take,
 			opening,
 			crane,
-			elevation: close ? 0.05 : opening ? -0.17 + 0.138 * dolly : -0.225,
+			elevation: close ? 0.05 : opening ? -0.17 + 0.138 * dolly : zoom ? lens.elevation : -0.225,
 			charging,
 			// During a successful backstep only the defender keeps moving through hitstop.
 			dodge: ease((m.frame - this.dodgeAt + 1) / 4),
@@ -313,8 +315,15 @@ export class Director {
 			weight: reduced ? 0 : Math.max(zoom, opening, victory * 0.8, close),
 			aimX: close
 				? (pair[0].x + pair[1].x) * 0.5
-				: focus.x + dx * (opening ? lead : 0.29 + finalRound * 0.62),
-			aimY: close ? 1.19 : focus.y + (opening ? portrait : scale * (1.31 + elevated * 0.7 + lift)),
+				: focus.x + dx * (opening ? lead : zoom ? lens.lead : 0.29 + finalRound * 0.62),
+			aimY: close
+				? 1.19
+				: focus.y +
+					(opening
+						? portrait
+						: zoom
+							? scale * (lens.center - lens.rise * (1 - travel))
+							: scale * (1.31 + elevated * 0.7 + lift)),
 			yaw: close
 				? thrower.facing * (-0.57 + 0.61 * unit(age / 18))
 				: dx *
@@ -322,12 +331,18 @@ export class Director {
 						? speaker === 0
 							? first
 							: answer
-						: (focus.id === 'rostam' ? 0.97 : 0.58) - 0.4 * unit(charging)),
+						: zoom
+							? mix(lens.from, lens.to, travel)
+							: focus.id === 'rostam'
+								? 0.57
+								: 0.18),
 			size: close
 				? 2.22
 				: opening
 					? Math.max(field, (0.8 + 0.15 * wide) / aspect)
-					: elevated + lift + 1.84 - 0.33 * unit(charging),
+					: zoom
+						? Math.max(scale * (lens.field + 0.36 * (1 - travel)), 1.17 / aspect)
+						: elevated + lift + 1.51,
 			lightX: castX + (this.hitX - castX) * contact,
 			lightY: castY + (Math.max(this.hitY, 0.4) - castY) * contact
 		};

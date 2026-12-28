@@ -12,7 +12,7 @@ import {
 } from './moves';
 import { holdFrame, windTicks } from './weapon-charge';
 import { linkButton } from './strings';
-import { AIR_RECOVERY_COST } from './combat';
+import { AIR_RECOVERY_COST, SUPER_FREEZE } from './combat';
 import {
 	neutral,
 	type Controls,
@@ -289,7 +289,7 @@ export function createCpu(difficulty: Difficulty, seed = 1951) {
 					c.down = attack.height === 'low' && random() < level.caution + 0.19;
 				}
 				// The super cut-in freezes combat but continues to poll guard.
-				return wait(now, foe.action === 'super' ? 41 : 14, c);
+				return wait(now, foe.action === 'super' ? SUPER_FREEZE + 17 : 14, c);
 			}
 		}
 		// Read the end of the visible swing, then wait out the reaction delay.
