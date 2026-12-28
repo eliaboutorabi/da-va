@@ -1,9 +1,9 @@
+import { GroundShadow } from './ground-shadow';
 import type { Articulation } from '../articulation';
 import { VICTORY_FRAMES, type Battle } from '../game/combat';
 import { victoryLens } from './victory';
 import type { Arena } from '../game/arenas';
 import {
-	CanvasTexture,
 	DirectionalLight,
 	HemisphereLight,
 	MathUtils,
@@ -45,20 +45,6 @@ export async function loadCostume(roster: readonly FighterId[]): Promise<Costume
 	return costumes;
 }
 
-function contactMap() {
-	const image = document.createElement('canvas');
-	image.width = image.height = 128;
-	const ctx = image.getContext('2d')!;
-	const falloff = ctx.createRadialGradient(64, 64, 0, 64, 64, 64);
-	falloff.addColorStop(0, '#09080a');
-	falloff.addColorStop(0.42, '#09080aba');
-	falloff.addColorStop(0.77, '#09080a33');
-	falloff.addColorStop(1, '#09080a00');
-	ctx.fillStyle = falloff;
-	ctx.fillRect(0, 0, 128, 128);
-	return new CanvasTexture(image);
-}
-
 export function createArena(
 	canvas: HTMLCanvasElement,
 	fx: HTMLCanvasElement,
@@ -77,20 +63,26 @@ export function createArena(
 	renderer.shadowMap.type = PCFShadowMap;
 	const scene = new Scene();
 	const camera = new PerspectiveCamera(ARENA_FOV, 1, 0.1, 120);
+	const touch = window.matchMedia('(pointer: coarse)');
 	const key = new DirectionalLight(place.sun, 2.1);
 	key.position.set(2.5, 5, 4);
 	key.castShadow = true;
-	key.shadow.mapSize.set(1536, 1536);
+	key.shadow.mapSize.setScalar(touch.matches ? 1024 : 1536);
 	Object.assign(key.shadow.camera, { left: -5, right: 5, bottom: -5, top: 5, near: 0.1, far: 16 });
 	key.shadow.camera.updateProjectionMatrix();
-	key.shadow.normalBias = 0.008;
+	key.shadow.normalBias = 0.005;
 	key.shadow.bias = -0.0003;
-	key.shadow.radius = 2;
+	key.shadow.radius = 2.8;
+	const moonlit = place.id === 'isfahan';
+	const forge = place.id === 'forge';
+	const neutral = new Color(0xfff6e9);
+	key.color.lerp(neutral, forge ? 0.39 : 0.16);
 	const rim = new DirectionalLight(place.rim, 4.2);
 	rim.position.set(-1.5, 3, -5);
-	const fill = new DirectionalLight(0x92c9ff, 1.08);
+	const fill = new DirectionalLight(moonlit ? 0x89bdff : 0xaac9ec, 1.21);
 	fill.position.set(-4, 3, 3);
 	const ambient = new HemisphereLight(place.sky, place.ground, 1.15);
+	ambient.color.lerp(new Color(0x92b9ef), 0.28);
 	const flare = new PointLight(0xffcf97, 0, 4.75, 1.8);
 	const sunset = new Color(place.rim);
 	const tallScenery = place.id === 'persepolis' || place.id === 'forge';
@@ -104,24 +96,17 @@ export function createArena(
 	plinth.scale.set(24, 20, 1);
 	const shadow = new Mesh(
 		plane,
-		new ShadowMaterial({ color: 0x06050a, opacity: 0.52, depthWrite: false })
+		new ShadowMaterial({ color: 0x06050a, opacity: 0.38, depthWrite: false })
 	);
 	shadow.rotation.x = -Math.PI / 2;
 	shadow.scale.set(16, 7, 1);
 	shadow.position.y = 0.001;
 	shadow.receiveShadow = true;
 	scene.add(stage.root, plinth, shadow);
-	const shade = contactMap();
 	const fighter = (id: FighterId) => createFighter(id, costumes[id]);
 	const actors = match.fighters.map((f) => {
 		const model = fighter(f.id);
-		const contact = new Mesh(
-			plane,
-			new MeshBasicMaterial({ map: shade, transparent: true, depthWrite: false })
-		);
-		contact.position.y = 0.002;
-		contact.rotation.x = -Math.PI / 2;
-		contact.renderOrder = 1;
+		const contact = new GroundShadow(plane);
 		scene.add(model.root, contact);
 		return { model, contact, id: f.id, glow: chargeRadiance(f.id, model.root) };
 	});
@@ -185,7 +170,6 @@ export function createArena(
 	}
 	const distanceFactor = lensDistance;
 	const reduceMotion = window.matchMedia('(prefers-reduced-motion: reduce)');
-	const touch = window.matchMedia('(pointer: coarse)');
 	let shake = 0,
 		strikeDirection = 1,
 		phase = 0,
@@ -227,9 +211,7 @@ export function createArena(
 				paused ? 0 : ms,
 				reduceMotion.matches
 			);
-			actor.contact.position.x = f.x;
-			actor.contact.scale.set(1.99 + f.y * 0.35, 0.85 + f.y * 0.35, 1);
-			actor.contact.material.opacity = 0.97 / (1 + f.y * 2);
+			if (actor.contact.visible) actor.contact.track(actor.model.root, f.x, f.y);
 		}
 
 		const { duel } = shot;
@@ -308,27 +290,27 @@ export function createArena(
 		// Mirror the key and rim for the reverse angle. Reuse the combat
 		// point light as a soft catchlight until the fighters face off.
 		const side = shot.zoom ? Math.sign(shot.yaw) : shot.speaker === 0 ? 1 : -1;
-		const quarter = portrait + shot.zoom * 0.63;
+		const quarter = portrait + shot.zoom * 0.81;
 		key.position.set(
-			MathUtils.lerp(2.5, side * 6.75, quarter),
-			5 - quarter * 2,
-			4 - portrait * 5.65
+			MathUtils.lerp(3.65, side * 6.85, quarter),
+			5.6 - quarter * 2.2,
+			3.18 - portrait * 3.92
 		);
-		key.intensity =
-			(place.id === 'isfahan' ? 2.23 : 2.06) - 0.98 * gain + 2.15 * portrait + 0.92 * shot.zoom;
-		ambient.intensity = (place.id === 'isfahan' ? 1.21 : 0.91) - 0.4 * gain - 0.32 * portrait;
-		fill.position.x = MathUtils.lerp(-4, -side * 5, quarter);
-		rim.position.x = MathUtils.lerp(-1.5, -side * 5, quarter);
-		rim.intensity = 4 + gain * 2.5 + quarter * 3.75;
+		key.intensity = (moonlit ? 2.45 : 2.34) - 0.76 * gain + 1.69 * portrait + 1.17 * shot.zoom;
+		ambient.intensity = (moonlit ? 0.86 : 0.67) - 0.23 * gain - 0.14 * portrait;
+		fill.position.set(MathUtils.lerp(-5.3, -side * 5, quarter), 2.6, 2.16);
+		fill.intensity = 1.74 - 0.89 * quarter - 0.39 * gain;
+		rim.position.set(MathUtils.lerp(-1.73, -side * 5.2, quarter), 2.65, -5);
+		rim.intensity = (moonlit ? 3.84 : 4.6) + gain * 0.63 + quarter * 2.72;
 		flare.color.set(portrait ? place.sun : shot.color);
-		rim.color.copy(sunset).lerp(flare.color, gain * 0.85);
+		rim.color.copy(sunset).lerp(flare.color, clampUnit(gain) * 0.33);
 		flare.position.set(
 			portrait ? shot.aimX : shot.lightX,
 			portrait ? 1.9 : shot.lightY,
-			0.93 - 0.2 * clampUnit(shot.burst)
+			1.01 - 0.12 * clampUnit(shot.burst)
 		);
 		flare.intensity =
-			(shot.power * 4.1 + shot.magic * 2.6 + shot.burst * 2.6 + portrait * 0.35) *
+			(shot.power * 1.75 + shot.magic * 1.39 + shot.burst * 1.29 + portrait * 0.49) *
 			(reduceMotion.matches ? 0.48 : 1);
 		stage.draw(m);
 		effects.draw(m, shot, reduceMotion.matches, budget < 1000000, actors);
@@ -406,7 +388,6 @@ export function createArena(
 		key.shadow.dispose();
 		shadow.material.dispose();
 		plinth.material.dispose();
-		shade.dispose();
 		plane.dispose();
 		renderer.dispose();
 		bg.style.transform = '';

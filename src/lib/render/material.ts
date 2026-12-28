@@ -13,7 +13,7 @@ import type { FighterId } from '../game/types';
 
 // Fine tooling and a larger mottled grain. Sampling in the part's own space
 // keeps both scales anchored through a kick and avoids allocating a UV atlas.
-function grainMap() {
+export function grainMap() {
 	const w = 128;
 	const pixels = new Uint8Array(w * w * 4);
 	let seed = 121;

@@ -1,3 +1,4 @@
+import { finishScan } from './scan-material';
 import { performPortrait } from './facial-motion';
 import {
 	type BufferGeometry,
@@ -184,6 +185,7 @@ export function fittedCostume({ scene, face, hands }: Scan, profile: Profile) {
 		const surface = material.clone();
 		if (face && !calibrated) portrait(surface, face, expression, king);
 		else if (face && calibrated) likeness(surface, face, expression, name);
+		finishScan(surface, id);
 		mesh.material = surface;
 		mesh.castShadow = mesh.receiveShadow = true;
 		mesh.frustumCulled = false;
