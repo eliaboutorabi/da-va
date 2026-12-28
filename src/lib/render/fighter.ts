@@ -1134,7 +1134,8 @@ export function createFighter(id: FighterId, costume?: Costume) {
 			armStep,
 			drag,
 			fall,
-			(special || superMove || forward ? Math.max(strike, 0.52 * unfurl) : 0) + 0.24 * flight
+			(special || superMove || forward ? Math.max(strike, 0.52 * unfurl) : 0) + 0.24 * flight,
+			superMove ? ease(charging / 0.59) * (1 - ease((p - beat * 0.24) / (beat * 0.92))) : 0
 		);
 		plumage?.(t, fall, low, dash, flight, strike, wind, action);
 		windCloth?.(t, free * (0.6 + dash + 0.5 * lead + 0.6 * lift + 0.31 * drag));
@@ -1482,8 +1483,8 @@ export function createFighter(id: FighterId, costume?: Costume) {
 				if (score) {
 					for (const [tick] of score) stroke += envelope(elapsed - tick, -1.5, 0, 0.25, 1.5);
 				} else stroke = 0.5 + 0.5 * Math.cos(win ? (t - wonAt) * 15 : elapsed * Math.PI * 0.4);
-				if (near) stringPoint.set(5 - 9 * stroke, 39 - 13 * stroke, -42);
-				else stringPoint.set(-31, 51, -28);
+				if (near) stringPoint.set(11 - 8 * stroke, 30 - 11 * stroke, -45);
+				else stringPoint.set(-26, 53, -33);
 				stringPoint.multiply(back.scale).applyQuaternion(back.quaternion).add(back.position);
 				arm.aim(ease((playing - 0.6) / 0.4), stringPoint.x, stringPoint.y, stringPoint.z);
 			}

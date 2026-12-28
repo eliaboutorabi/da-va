@@ -299,6 +299,7 @@ export class Director {
 			duel: this.duel.frame(m, reduced, aspect, impact, touch),
 			intro,
 			speaker,
+			caster: this.actor,
 			take,
 			opening,
 			crane,

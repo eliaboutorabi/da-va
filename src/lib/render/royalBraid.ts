@@ -202,7 +202,7 @@ export function royalBraid(body: Object3D, head: Object3D, torso: Object3D) {
 		lastX = 0,
 		lastFloor = 0,
 		lastStep = 1 / 60;
-	function sync(state: Motion, dt: number, drag: number, fall: number, lift: number) {
+	function sync(state: Motion, dt: number, drag: number, fall: number, lift: number, cast = 0) {
 		const { time } = state;
 		const reset = dt < 0 || dt > 0.1 || facing !== state.facing;
 		if (!reset && dt === 0) return;
@@ -257,6 +257,21 @@ export function royalBraid(body: Object3D, head: Object3D, torso: Object3D) {
 					.lerp(rootAxis, 1 - smoothstep(i, 1, 4))
 					.normalize();
 			}
+			// During the rose bind the loose end travels up from behind the
+			// shoulder, over the crown, then out towards the lead hand.
+			// Bend the guide, keeping the same length and inertia constraints.
+			if (cast && i > 3) {
+				if (i <= 12) {
+					delta
+						.set(-66, torso.position.y + 89, 35)
+						.sub(rest[i - 1])
+						.normalize();
+				} else {
+					const angle = MathUtils.lerp(1.32, -0.85, smoothstep(i, 12, 31));
+					delta.set(cos(angle), sin(angle), -0.27 - 0.29 * sin(i * 0.42)).normalize();
+				}
+				tangent.lerp(delta, cast).normalize();
+			}
 			rest[i].copy(rest[i - 1]).addScaledVector(tangent, length);
 			rest[i].y = Math.max(floor + 8, rest[i].y);
 		}
@@ -291,7 +306,7 @@ export function royalBraid(body: Object3D, head: Object3D, torso: Object3D) {
 				old.copy(point);
 				point
 					.add(velocity)
-					.lerp(rest[i], Math.min(1, (32 + 570 * (1 - free) + 64 * (1 - t)) * h * h));
+					.lerp(rest[i], Math.min(1, (32 + cast * 700 + 570 * (1 - free) + 64 * (1 - t)) * h * h));
 				point.y -= 515 * h * h * free;
 			}
 			// Restoring curvature keeps the heavy locks from kinking on

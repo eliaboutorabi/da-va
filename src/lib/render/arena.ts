@@ -211,7 +211,8 @@ export function createArena(
 				scene.add(actor.model.root);
 			}
 			actor.model.root.visible = actor.contact.visible =
-				paused || shot.opening < 0.93 || i === shot.speaker;
+				paused ||
+				((shot.opening < 0.93 || i === shot.speaker) && (shot.zoom < 0.86 || i === shot.caster));
 			actor.model.root.position.set(f.x, f.y, 0);
 			actor.model.pose(
 				f,

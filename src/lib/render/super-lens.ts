@@ -54,7 +54,7 @@ export const lenses: Record<FighterId, Lens> = {
 		elevation: -0.33,
 		rise: 0.18,
 		center: 1.43,
-		field: 1.66,
+		field: 1.72,
 		lead: 0.08
 	},
 	anahita: {
@@ -98,8 +98,8 @@ export const lenses: Record<FighterId, Lens> = {
 		to: 0.83,
 		elevation: -0.21,
 		rise: -0.38,
-		center: 0.88,
-		field: 1.66,
+		center: 0.83,
+		field: 1.72,
 		lead: 0.27
 	},
 	barbad: {
@@ -134,7 +134,7 @@ export const lenses: Record<FighterId, Lens> = {
 		to: 0.92,
 		elevation: -0.05,
 		rise: 0.1,
-		center: 1.51,
+		center: 1.59,
 		field: 1.44,
 		lead: 0.14
 	},

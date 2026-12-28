@@ -1,6 +1,6 @@
 import { Mesh, Vector3 } from 'three';
 import { expect, test } from 'vitest';
-import { createMatch, FPS } from '../game/combat';
+import { createMatch, FPS, SUPER_FREEZE } from '../game/combat';
 import { createFighter } from './fighter';
 
 test('Rudabeh’s fitted plait stays rooted through a cast, a crouch and a fall', () => {
@@ -44,4 +44,26 @@ test('Rudabeh’s fitted plait stays rooted through a cast, a crouch and a fall'
 		actor.dispose();
 	}
 	expect(braid.parent).toBeNull();
+});
+
+test('the rose bind swings the braid above the crown during the close-up and holds on pause', () => {
+	const actor = createFighter('rudabeh', () => ({ sync() {}, dispose() {} }));
+	const [fighter, rival] = createMatch('rudabeh', 'zahak').fighters;
+	const braid = actor.root.getObjectByName('Rudabeh braid') as Mesh;
+	try {
+		fighter.action = 'super';
+		fighter.time = 1 / FPS;
+		for (let tick = 0; tick <= SUPER_FREEZE; tick++)
+			actor.pose(fighter, 1, rival, tick / SUPER_FREEZE);
+		braid.geometry.computeBoundingBox();
+		expect(braid.geometry.boundingBox!.max.y).toBeGreaterThan(
+			actor.root.getObjectByName('head')!.position.y + 25
+		);
+		const points = braid.geometry.attributes.position.array;
+		const frozen = points.slice();
+		actor.pose(fighter, 1, rival, 1);
+		expect(points.every((n, i) => n === frozen[i])).toBe(true);
+	} finally {
+		actor.dispose();
+	}
 });

@@ -59,7 +59,7 @@ export const finales: Record<FighterId, Tableau> = {
 	anahita: {
 		body: [-9, 92, -0.12, 0.33, 0.2],
 		feet: [-27, 43],
-		rear: [-11, 117, 33, 0.96],
+		rear: [20, 108, 46, 0.96],
 		lead: [94, 36, 22, 0.97],
 		finish: [8, 90, 0.11, 0.87, 0.09],
 		right: [43, 72, 33, 0.89],
@@ -93,9 +93,9 @@ export const finales: Record<FighterId, Tableau> = {
 		left: [108, 67, 16, 1]
 	},
 	akvan: {
-		body: [-6, 58, 0.72, 0.33, 0.16],
+		body: [-6, 52, 0.87, 0.33, 0.16],
 		feet: [-63, 60],
-		rear: [0, -48, 57, 0.86],
+		rear: [9, -45, 49, 0.86],
 		lead: [89, -51, 41, 0.9]
 	},
 	barbad: {
@@ -114,9 +114,9 @@ export const finales: Record<FighterId, Tableau> = {
 		left: [97, 33, 39, 0.21]
 	},
 	ezhdeha: {
-		body: [-14, 89, -0.33, 0.33, 0.68],
+		body: [-10, 89, -0.23, 0.47, 0.54],
 		feet: [-49, 39],
-		rear: [-101, 1, 59, 0.76],
+		rear: [-85, 4, 56, 0.76],
 		lead: [59, 21, 42, 0.84],
 		finish: [8, 73, 0.56, 0.66, -0.24],
 		right: [-7, 8, 70, 0.85],
@@ -125,7 +125,7 @@ export const finales: Record<FighterId, Tableau> = {
 	rudabeh: {
 		body: [-9, 87, -0.01, 0.28, 0.11],
 		feet: [-43, 46],
-		rear: [-63, 90, 41, 0.15],
+		rear: [-58, 92, 38, 0.15],
 		lead: [94, 39, 31, 0.83]
 	},
 	simurgh: {
