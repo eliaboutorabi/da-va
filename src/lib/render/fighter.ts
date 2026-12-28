@@ -534,6 +534,10 @@ export function createFighter(id: FighterId, costume?: Costume) {
 				? drive
 				: 0);
 		const freeSwing = armed && !technique;
+		// Inside the reach of the haft, keep weight on the back leg and
+		// bring the elbow out. The head can reach the near shoulder without
+		// pushing the fist into the chest or passing through the opponent.
+		const tight = freeSwing ? ease((1.77 - gap) / 0.55) : 0;
 		const charge = freeSwing ? (state.weaponCharge ?? 0) : 0;
 		// The simulation holds the movement clock halfway through startup.
 		// Draw early, then keep the head of the weapon back while the hips
@@ -923,6 +927,8 @@ export function createFighter(id: FighterId, costume?: Costume) {
 			hipY -= (club ? 3 : 2) * weaponLift + 5 * coil + 5 * followThrough;
 			lean += (thrust ? 0.08 : -0.07) * weaponLift + 0.11 * followThrough;
 			twist -= 0.18 * weaponLift + 0.19 * coil - 0.26 * followThrough;
+			hipX -= 17 * tight * cut;
+			lean -= 0.17 * tight * cut;
 		}
 		if (holdPose) {
 			const { weight } = holdPose;
@@ -1517,7 +1523,10 @@ export function createFighter(id: FighterId, costume?: Costume) {
 					// At point-blank range the paw must still pass in front of
 					// the chest. Zahak's gauntlet can draw back halfway.
 					const pullback = costume && (mane || lion) ? 0 : costume && king ? 6 : 13;
-					const wrist = Math.max(66, Math.min(96, reach)) - pullback * inside;
+					const wrist =
+						Math.max(66, Math.min(96, reach)) -
+						pullback * inside -
+						tight * Math.min(44, Math.max(13, tipRadius - 56));
 					arm.aim(
 						swing,
 						wrist + (thrust ? 5 : 3) * arcCut,
@@ -1525,7 +1534,8 @@ export function createFighter(id: FighterId, costume?: Costume) {
 							(club ? 48 - 23 * arcCut : thrust ? 29 : 36 - 14 * arcCut) +
 							targetRise * 0.74 -
 							lowTarget * 14,
-						thrust ? 10 : 16 - 8 * arcCut + (costume && lion ? 7 * lowTarget * (1 - arcCut) : 0)
+						(thrust ? 10 : 16 - 8 * arcCut + (costume && lion ? 7 * lowTarget * (1 - arcCut) : 0)) +
+							(warrior || king || lion ? 52 : thrust || div || dragon || braid ? 43 : 34) * tight
 					);
 					arm.aim(followThrough, thrust ? 72 : 48, hipY + (thrust ? 22 : 12), mane ? 48 : 28);
 				} else if (costume && (hero || mane)) {
@@ -1607,7 +1617,11 @@ export function createFighter(id: FighterId, costume?: Costume) {
 			const dy = wrist.y - arm.start.y;
 			const inFront = 1 - Math.max(near ? counterSwing : 0, fall, entry * salute, hurt, win);
 			const minForward = 27 * inFront * (1 - ease((Math.abs(dy) - 10) / 18));
-			wrist.x = mix(wrist.x, Math.max(wrist.x, arm.start.x + 27), minForward / 27);
+			wrist.x = mix(
+				wrist.x,
+				Math.max(wrist.x, arm.start.x + 27 - (near && (king || warrior) ? 12 * tight * swing : 0)),
+				minForward / 27
+			);
 			// A canceled spin leaves a hand behind the shoulder. Apply the
 			// guard limit to the destination only, and return along a low arc.
 			if (carry) {
