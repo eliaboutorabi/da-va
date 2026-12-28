@@ -577,11 +577,16 @@ export function createFighter(id: FighterId, costume?: Costume) {
 		// The pelvis settles first. Bring the arms through a wider path on
 		// the way up. Unwind during live startup, in time with the hit.
 		const gather = tableau ? ease(charging / 0.73) * (1 - ease((p / beat - 0.11) / 0.84)) : 0;
+		// Start the arm swing while the hips unwind. Akvan is still
+		// gathering the ground in his palms until the second beat.
+		const openAt = trickster ? 0.26 : 0.04;
+		const reachAt = trickster ? 0.32 : 0.12;
 		const unfurl = tableau
-			? ease((charging - 0.055) / 0.81) * (1 - ease((p / beat - 0.26) / 0.72))
+			? ease((charging - 0.055) / 0.81) * (1 - ease((p / beat - openAt) / (0.98 - openAt)))
 			: 0;
 		const follow = tableau
-			? ease((p / beat - 0.32) / 0.68) * (1 - ease((p - lastImpact) / (0.95 - lastImpact)))
+			? ease((p / beat - reachAt) / (1 - reachAt)) *
+				(1 - ease((p - lastImpact) / (0.95 - lastImpact)))
 			: 0;
 		const cadence =
 			tableau && move?.interval
@@ -628,7 +633,7 @@ export function createFighter(id: FighterId, costume?: Costume) {
 				: action === 'hit' || action === 'jump' || action === 'victory' || action === 'ko'
 					? 12
 					: 15;
-		const carry = 1 - ease((t - transition + 1 / FPS) * carryRate + (superMove ? charging * 5 : 0));
+		const carry = 1 - ease((t - transition + 1 / FPS) * carryRate + (superMove ? charging * 2 : 0));
 		const recoil = beat ? envelope(p, 0.54, 0.72, 0.74, 1) : 0;
 		const guardMove = !!preparation?.counter;
 		const riposte = guardMove && state.perfect ? strike : 0;
@@ -1583,11 +1588,15 @@ export function createFighter(id: FighterId, costume?: Costume) {
 				const arc = Math.sin(Math.PI * unfurl);
 				arm.aim(unfurl, palm[0], hipY + palm[1], -s * palm[2]);
 				arm.target.z -= s * arc * (near ? 23 : 15);
+				// Simurgh sweeps a wing behind the shoulder. Rostam folds
+				// his front arm down as the other fist comes through.
+				if (near && bird && p > 0) arm.target.x -= 38 * arc;
 				if (release) {
 					const alternate = near ? 1 : -1;
 					const reach = king || veilMage || water ? alternate * 18 * cadence : 0;
 					const wave = water ? 22 * alternate * cadence : veilMage ? 12 * cadence : 0;
 					arm.aim(follow, release[0] + reach, hipY + release[1] + wave, -s * release[2]);
+					if (hero && !near) arm.target.y -= 35 * Math.sin(Math.PI * follow);
 				}
 			}
 			if (holdPose) {
@@ -1641,9 +1650,12 @@ export function createFighter(id: FighterId, costume?: Costume) {
 				wrist.x -= 16 * carryHammer;
 				wrist.z += 4 * carryHammer;
 			}
+			// Maintain clearance through the handoff. Taking only the
+			// larger weight would pull the wrist back in front mid-swing.
+			const freeArc = trickster ? Math.max(unfurl, follow) : clamp(unfurl + follow);
 			const dy = wrist.y - arm.start.y;
 			const inFront =
-				1 - Math.max(near ? counterSwing : 0, fall, entry * salute, hurt, win, unfurl, follow);
+				1 - Math.max(near ? counterSwing : 0, fall, entry * salute, hurt, win, freeArc);
 			const minForward = 27 * inFront * (1 - ease((Math.abs(dy) - 10) / 18));
 			wrist.x = mix(
 				wrist.x,
@@ -1701,7 +1713,14 @@ export function createFighter(id: FighterId, costume?: Costume) {
 			// On the way up from a ground slam the elbow passes outside
 			// the bent front knee, then tucks back under the shoulder.
 			const elbowRoom = !near && smash ? 49 * ease(smash / 0.52) * ease(p / beat) : 0;
-			arm.solve(armStep, Math.max(sideClearance, elbowRoom));
+			// Slow the elbow's turn through the close-up. Retain the full
+			// speed of Akvan's lift so both hands reach the impact point.
+			let turnStep = armStep;
+			if (superMove && armStep > 0 && armStep < 0.065) {
+				if (!p) turnStep *= 0.34;
+				else if (!trickster || p > beat) turnStep *= 0.62;
+			}
+			arm.solve(turnStep, Math.max(sideClearance, elbowRoom));
 			const force = near ? Math.max(handStrike, riposte, draw) : handStrike;
 			// Let the palms roll inward when the wrists drop below the belt.
 			const turnHand = rest * (near ? 0.52 : 0.31);
