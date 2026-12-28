@@ -138,7 +138,7 @@ const styles: Record<FighterId, Style> = {
 	// A feint from the short claw, then pounce behind the long arm.
 	akvan: {
 		run: [
-			[12, 72, 51],
+			[5, 28, 57],
 			[77, 6, 42]
 		],
 		air: [
@@ -186,7 +186,7 @@ const styles: Record<FighterId, Style> = {
 	},
 	rudabeh: {
 		run: [
-			[-50, 51, 47],
+			[-42, 9, 48],
 			[70, 40, 25]
 		],
 		air: [
@@ -234,9 +234,34 @@ export function footwork(id: FighterId) {
 	const style = styles[id],
 		stance = stances[id];
 	const [charge, pitch, turn, swing, dip] = style.drive;
-	const [stride] = stance.feet;
+	const [stride, height] = stance.feet;
 	const cm = 100 / stature(id);
-	const width = Math.min(63 - stride, stride + 10);
+	const width = Math.min(59 - stride, 29 + 0.14 * stance.stride);
+	// A stance foot stays fixed relative to the ground. During the other
+	// half of the stride the ankle accelerates, passes the body and brakes
+	// into contact. The plateau is long enough for a quick, low shuffle.
+	function pass(u: number) {
+		const edge = 0.22;
+		const t = Math.min(u, 1 - u);
+		const reach = (t < edge ? (t * t) / (2 * edge) : t - edge / 2) / (1 - edge);
+		return u < 0.5 ? reach : 1 - reach;
+	}
+	const feet = [-1, 1].map((sign) => ({
+		at: stance.stride * sign,
+		up: 0,
+		roll: 0,
+		moving: false,
+		from: 0,
+		lift: 0
+	}));
+	let striding = false,
+		stopping = 0,
+		started = 0;
+	let leadLift = false;
+	let stridePhase = 0;
+	let active = false;
+	let close = 0;
+	let reversing = false;
 	const gait = { step: 0, gait: 0, footSpan: stance.stride, walkGuard: 0, walkWeight: 0 };
 	const torso = { shift: 0, rise: 0, lean: 0, turn: 0 };
 	let previousX: number | undefined;
@@ -261,6 +286,7 @@ export function footwork(id: FighterId) {
 		const walking = state.action === 'walk';
 		const ticks = dt < 0 ? Infinity : dt * FPS;
 		const back = state.moving < 0;
+		reversing = back;
 		const elapsed = dt > 0 && dt < 0.25;
 		const ground =
 			x !== undefined && previousX !== undefined && elapsed
@@ -269,12 +295,17 @@ export function footwork(id: FighterId) {
 		previousX = x;
 		// Use actual displacement in the arena, not the desired speed.
 		// This also covers a shortened step against another body or a wall.
-		const strideDelta = ground ?? (elapsed ? speeds[id] * ticks * (back ? -0.78 : 1) * cm : 0);
+		const pace = elapsed ? speeds[id] * ticks * (back ? -0.78 : 1) * cm : 0;
+		const strideDelta =
+			ground !== undefined && Math.abs(ground) < 1.65 * Math.abs(pace) ? ground : pace;
 		const walkingSpeed = walking
 			? unit(Math.abs(strideDelta) / (speeds[id] * ticks * cm * 0.72))
 			: 0;
-		if (walking && walkingSpeed && !gait.walkWeight) {
-			const offset = (gait.footSpan - width) / stride;
+		const stepping = walking && walkingSpeed > 0.001;
+		if (stepping && !striding) {
+			started = 0;
+			const anchor = feet[back ? 1 : 0];
+			const offset = Math.max(-1, Math.min(1, (Math.abs(anchor.at) - width) / stride));
 			gait.gait = back ? 2 - offset : offset;
 		}
 		gait.walkWeight += Math.max(
@@ -293,12 +324,30 @@ export function footwork(id: FighterId) {
 				: 0;
 		gait.walkGuard += (ready - gait.walkGuard) * blend;
 		retreat += ((walking && back ? 1 : 0) - retreat) * blend;
-		if (walking && elapsed)
-			gait.gait = (gait.gait + Math.max(-3, Math.min(3, strideDelta / stride)) + 4) % 4;
-		const amount = 1 - Math.abs(((gait.gait + 1) % 4) - 2);
-		gait.step = gait.walkWeight * amount;
-		const span = walking && walkingSpeed ? width + stride * amount : stance.stride;
-		gait.footSpan += Math.max(-7 * ticks, Math.min(7 * ticks, span - gait.footSpan));
+		// Keep the supporting shoe planted when movement stops. Set
+		// down the airborne foot, then make a separate adjustment step.
+		if (striding && !stepping) {
+			for (const foot of feet) {
+				foot.from = foot.at;
+				foot.lift = foot.up;
+			}
+			stopping = 14;
+		}
+		striding = stepping;
+		if (striding) {
+			stopping = 0;
+			started = Math.min(1, started + ticks / 5);
+			gait.gait = (gait.gait + strideDelta / stride + 4) % 4;
+			const half = ((gait.gait + 1) % 4) * 0.5;
+			leadLift = half < 1;
+			stridePhase = half % 1;
+			gait.footSpan = width + stride * (1 - 2 * Math.abs(half - 1));
+		} else {
+			gait.footSpan = stance.stride;
+			stopping = walking || state.action === 'idle' ? Math.max(0, stopping - ticks) : 0;
+		}
+		const rhythm = Math.sin(gait.gait * Math.PI * 0.5);
+		gait.step = 0.21 * gait.walkWeight * rhythm;
 		if (state.action === 'dash') {
 			backwards = back;
 			const p = state.progress;
@@ -311,7 +360,12 @@ export function footwork(id: FighterId) {
 			const speedLeft = speedNow - (0.65 * (count + 1)) / 26;
 			const velocity =
 				ground === undefined ? speed : Math.min(speed, Math.abs(ground) / (speedNow * ticks));
-			if (!wasDash) dashStart = x ?? 0;
+			if (!wasDash) {
+				// The first dash displacement has already been simulated.
+				// Start on the shoe positions from the previous frame.
+				const push = ground !== undefined && Math.abs(ground) <= speed * 1.7 ? ground : 0;
+				dashStart = (x ?? 0) - (push * state.facing) / cm;
+			}
 			walked =
 				x === undefined
 					? p * 13 * (1.2 - 0.325 * p) * speed * sign
@@ -322,31 +376,92 @@ export function footwork(id: FighterId) {
 		return gait;
 	}
 
-	function pose(state: Pose, dash: number, jump: number, evade: number, entry: number) {
+	function pose(state: Pose, dash: number, jump: number, evade: number, entry: number, inside = 0) {
 		const { action, progress: p } = state;
 		const walking = action === 'walk' || action === 'idle' ? 1 - entry : 0;
 		travel = gait.walkWeight * walking;
 		guard = retreat * walking;
 		phase = p;
+		active = walking > 0;
+		close = walking * inside;
+		const power = dash * (1 - evade);
+		const armLag = ease((p - 0.03) / 0.48) * (1 - ease((p - 0.53) / 0.45));
+		const landing = wasDash ? ease((p - 0.47) / 0.28) * (1 - ease((p - 0.75) / 0.23)) : 0;
+		const impetus = wasDash ? ease(p / 0.24) * (1 - ease((p - 0.24) / 0.38)) : 0;
+		const glide = ease((p - 0.19) / 0.21) * (1 - ease((p - 0.44) / 0.3));
 		air = jump;
-		burst = dash * (1 - evade);
-		run = backwards ? -burst : burst;
+		burst = wasDash ? armLag * (1 - evade) : 0;
+		run = backwards ? -power : power;
 		const cycle = gait.gait * Math.PI * 0.5;
-		swingPhase = Math.sin(cycle - 0.42) * travel;
-		lift = Math.cos(cycle) * travel;
+		swingPhase = Math.sin(cycle - 0.6) * travel;
+		lift = Math.cos(cycle - 0.17) * travel;
 		launch = air * (1 - 2 * p);
-		torso.shift = -5 * guard + 0.23 * swing * lift + (4 * run + charge * 11 * burst) + 7 * launch;
+		// Load one hip at a time. Compression follows foot contact, while
+		// the shoulder is already drifting toward the next support.
+		const compression = 0.5 - 0.5 * Math.cos(2 * cycle - 0.63);
+		const motion = walking * (1 - gait.walkWeight);
+		const breathing = state.time * stance.tempo;
+		const drift = Math.sin(0.81 * breathing + 0.65 * turn);
+		const brace = motion * inside;
+		torso.shift =
+			-3 * guard -
+			0.16 * swing * lift +
+			(2.5 + charge * 9) * run +
+			7 * launch +
+			(1.7 * drift - 2.1 * inside) * motion;
 		torso.rise =
-			-dip * (1 - 0.53 * Math.cos(2 * cycle)) * travel - 0.48 * dip * guard + burst * (3 - dip);
-		// Keep the long shin guards of the White Div clear of the floor.
-		if (id === 'div-e-sepid') torso.rise += 5.5 * travel;
-		torso.lean = charge * run + pitch * air + 0.08 * launch + charge * 0.48 * travel - 0.09 * guard;
-		torso.turn = turn * (air + run) + 0.006 * swing * lift - 0.12 * guard;
+			-(1.8 + 0.38 * dip + (1.1 + 0.35 * dip) * compression) * travel -
+			0.35 * dip * guard -
+			(1.4 + 0.26 * dip) * brace +
+			power * 3.2 * glide -
+			3.5 * impetus -
+			4.7 * landing;
+		if (id === 'div-e-sepid') torso.rise += 4.5 * travel;
+		torso.lean =
+			charge * run * 0.64 +
+			pitch * air +
+			0.08 * launch +
+			charge * 0.31 * travel -
+			0.071 * guard -
+			0.042 * brace +
+			0.013 * motion * Math.sin(breathing - 0.9);
+		torso.turn =
+			turn * (air + 0.65 * run) +
+			0.0036 * swing * lift -
+			0.055 * guard +
+			0.033 * motion * Math.sin(0.81 * breathing - 0.56);
 		return torso;
 	}
 
 	function leg(limb: Limb, near: boolean) {
 		const sign = near ? -1 : 1;
+		const foot = feet[near ? 0 : 1];
+		foot.roll = 0;
+		if (active && striding) {
+			foot.moving = near !== leadLift;
+			const u = stridePhase;
+			// Subtract the body's own travel on both legs. The moving
+			// foot covers one full stride as the planted shoe stays still.
+			const arc = 16 * u * u * (1 - u) * (1 - u);
+			foot.at = sign * gait.footSpan + (foot.moving ? started * 4 * stride * (pass(u) - u) : 0);
+			foot.up = foot.moving ? arc * height * (1.15 - 0.3 * u) * travel : 0;
+			foot.roll = foot.moving ? (reversing ? -1 : 1) * (0.5 - u) * arc * 0.95 * travel : 0;
+			limb.target.x = foot.at;
+			limb.target.y = 9.9 + foot.up;
+		} else if (active && stopping) {
+			const u = unit((14 - stopping - (foot.moving ? 0 : 7)) / 7);
+			const distance = limb.target.x - foot.from;
+			foot.at = foot.from + ease(u) * distance;
+			foot.up =
+				(1 - ease(u)) * foot.lift +
+				Math.min(5, Math.abs(distance) * 0.23) * 16 * u * u * (1 - u) * (1 - u);
+			limb.target.x = foot.at;
+			limb.target.y = 9.9 + foot.up;
+		} else if (active) {
+			foot.at = limb.target.x;
+			foot.up = 0;
+			limb.target.y = 9.9;
+		}
 		if (air) {
 			const [rx, ry, lx, ly] = style.ankles;
 			limb.aim(
@@ -358,37 +473,44 @@ export function footwork(id: FighterId) {
 		}
 		if (!wasDash) return;
 		const first = backwards ? near : !near;
-		const push = ease((phase - 0.1) / 0.37);
-		const landing = ease((phase - 0.42) / 0.43);
-		const rise = first ? ease(phase / 0.27) : ease((phase - 0.1) / 0.34);
-		const descend = first ? 1 - ease((phase - 0.4) / 0.25) : 1 - ease((phase - 0.53) / 0.39);
+		const push = ease((phase - 0.07) / 0.47);
+		const settle = ease((phase - 0.38) / 0.5);
+		const rise = first ? ease(phase / 0.31) : ease((phase - 0.12) / 0.32);
+		const descend = first ? 1 - ease((phase - 0.32) / 0.33) : 1 - ease((phase - 0.46) / 0.43);
 		const arc = rise * descend;
-		const start = sign * Math.min(65, stance.stride - sign * walked);
+		const start = sign * Math.min(65, sign * (foot.at - walked));
 		const end = sign * Math.min(66, stance.stride + sign * remaining);
-		const apex = sign * 54;
-		const x = first ? start + (end - start) * rise : start + (apex - start) * push;
-		limb.target.x = first ? x : x + (end - x) * landing;
-		limb.target.y = 9.9 + arc * (first ? 15 + dip : 11 + swing * 0.56);
+		const apex = sign * (backwards ? 43 : 47);
+		const x = first ? start + (end - start) * ease(phase / 0.47) : start + (apex - start) * push;
+		limb.target.x = first ? x : x + (end - x) * settle;
+		limb.target.y = 9.9 + arc * (first ? 11 + dip * 0.56 : 8 + swing * 0.38);
+		foot.roll = arc * (first ? -0.11 : 0.21);
 	}
 
 	function arm(limb: Limb, near: boolean, x: number, y: number) {
 		const side = near ? 0 : 1;
 		const sign = near ? 1 : -1;
 		const occupied = near && (id === 'jamshid' || id === 'fatemeh-khanum' || id === 'kaveh');
+		if (close && !near) {
+			// Check the approach with a bent elbow instead of touching
+			// palms with the opponent before a strike begins.
+			limb.target.x -= 0.17 * close * (limb.target.x - x);
+			limb.target.z -= 6 * close;
+		}
 		if (travel) {
-			const weight = occupied ? 0.25 : 1;
+			const weight = occupied ? 0.13 : 0.39;
 			limb.target.x += sign * swing * swingPhase * weight;
 			limb.target.y -= sign * (0.53 * swing * lift - 3 * swingPhase) * weight;
 			limb.target.z += sign * 5 * travel;
 		}
 		if (guard || (backwards && burst)) {
 			const [forward, high, width] = stance.block[side];
-			const w = backwards ? Math.max(0.68 * guard, burst) : 0.68 * guard;
+			const w = backwards ? Math.max(0.46 * guard, 0.87 * burst) : 0.46 * guard;
 			limb.aim(w, x + forward - (near ? 6 : 1), y + high - (near ? 0 : 5), sign * (width + 4));
 		}
 		if (burst && !backwards) {
 			const [forward, high, width] = style.run[side];
-			limb.aim(burst, x + forward, y + high + sign * 8 * (phase - 0.5), sign * width);
+			limb.aim(0.78 * burst, x + forward, y + high + sign * 13 * (phase - 0.5), sign * width);
 		}
 		if (air) {
 			const [forward, high, width] = style.air[side];
@@ -402,5 +524,5 @@ export function footwork(id: FighterId) {
 			limb.target.z += (sign * width - limb.target.z) * air;
 		}
 	}
-	return { advance, pose, leg, arm };
+	return { advance, pose, leg, arm, ankle: (near: boolean) => feet[near ? 0 : 1].roll };
 }

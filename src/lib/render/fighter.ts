@@ -701,7 +701,7 @@ export function createFighter(id: FighterId, costume?: Costume) {
 		const lift = caster && superMove ? strike : 0;
 		const grab = grappling ? envelope(p, 0, beat, 0.43, 0.63) : 0;
 		const toss = grappling ? envelope(p, 0.385, 0.62, 0.67, 0.99) : 0;
-		const dash = action === 'dash' ? envelope(p, 0, 0.25, 0.64, 1) : 0;
+		const dash = action === 'dash' ? envelope(p, 0, 0.395, 0.52, 1) : 0;
 		const sprint = dash * walkSign;
 		// The evasion freeze can happen on the very first dash frame.
 		// Keep the eyes on the attacker while slipping behind the rear shoulder.
@@ -752,7 +752,7 @@ export function createFighter(id: FighterId, costume?: Costume) {
 		// Relax out of the high guard when no one is in reach. Entering
 		// striking distance lowers the hips and draws both arms in before
 		// the first strike. This anticipation never grants a combat block.
-		const load = Math.max(drive, hurt, fall, dash, low, guard, win);
+		const load = Math.max(drive, hurt, fall, 0.45 * dash, low, guard, win);
 		const ready = Math.max(inside, walkGuard, 0.67 * jumping, guard, crouch, wind, drive);
 		const rest = 1 - Math.max(ready, win, hurt, fall, entry, low, jumping, draw);
 		// Preserve the original line of each blow. Settle from the fighter's
@@ -805,7 +805,7 @@ export function createFighter(id: FighterId, costume?: Costume) {
 			19 * flip +
 			13 * sweep +
 			4 * win +
-			14 * sprint +
+			10 * sprint +
 			23 * stomp -
 			17 * raisedKnee +
 			17 * overhead +
@@ -832,7 +832,7 @@ export function createFighter(id: FighterId, costume?: Costume) {
 				4 * leap -
 				9 * landing * (1 - low) * (1 - fall) -
 				6 * fall -
-				12 * dash +
+				8 * dash +
 				8 * upper +
 				(107 - hipHeight) * kick +
 				5 * toss +
@@ -866,7 +866,7 @@ export function createFighter(id: FighterId, costume?: Costume) {
 				0.27 * lift +
 				(0.35 - pitch) * grab +
 				(0.24 - pitch) * toss +
-				0.38 * sprint +
+				0.16 * sprint +
 				0.11 * landing +
 				0.12 * airborneGuard +
 				0.38 * breath +
@@ -908,7 +908,7 @@ export function createFighter(id: FighterId, costume?: Costume) {
 			1.49,
 			fall
 		);
-		const motionWeight = steps.pose(state, dash, airborneGuard, evade, entry);
+		const motionWeight = steps.pose(state, dash, airborneGuard, evade, entry, inside);
 		hipX += motionWeight.shift;
 		hipY += motionWeight.rise;
 		lean += motionWeight.lean;
@@ -1280,7 +1280,7 @@ export function createFighter(id: FighterId, costume?: Costume) {
 			);
 			leg.solve(dt);
 			boot.rotation.set(
-				0.04 - leap * 0.34,
+				0.04 - leap * 0.34 + steps.ankle(near),
 				near ? 0.67 + 0.87 * sweep - 0.2 * fall : pivotYaw,
 				(near ? -0.05 * sweep : 0) - 0.11 * ankleSwing - planted * body.rotation.z,
 				'ZXY'

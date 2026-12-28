@@ -28,23 +28,23 @@ export const stances: Record<FighterId, Stance> = {
 		twist: 0.84,
 		load: [93, 0.27, 0.51],
 		rest: [
-			[24, 21, 49],
-			[70, 40, 39]
+			[18, 13, 43],
+			[53, 22, 35]
 		],
 		ready: [
 			[30, 45, 49],
-			[76, 59, 39]
+			[62, 49, 35]
 		],
 		block: [
 			[48, 45, 47],
 			[74, 66, 43]
 		],
 		gesture: [
-			[-5, 8, 2],
-			[11, 7, -6]
+			[-3, 5, 1],
+			[7, 4, -4]
 		],
 		tempo: 2.61,
-		feet: [28, 10, 4.2]
+		feet: [24, 7, 3.35]
 	},
 	// Let the snakes threaten first. The king extends a single commanding hand.
 	zahak: {
@@ -54,23 +54,23 @@ export const stances: Record<FighterId, Stance> = {
 		twist: 0.63,
 		load: [99, 0.3, 0.74],
 		rest: [
-			[-3, -11, 42],
-			[60, 23, 24]
+			[-6, -13, 40],
+			[43, 16, 27]
 		],
 		ready: [
 			[20, 32, 32],
-			[73, 56, 15]
+			[59, 49, 18]
 		],
 		block: [
 			[44, 53, 31],
 			[74, 66, 16]
 		],
 		gesture: [
-			[8, 6, 1],
-			[5, 18, 7]
+			[5, 4, 1],
+			[3, 12, 4]
 		],
 		tempo: 1.86,
-		feet: [25, 6, 1.4]
+		feet: [23, 5, 1.35]
 	},
 	// Long, bladed spear stance. Probe off the lead foot while guarding the ribs.
 	gordafarid: {
@@ -80,23 +80,23 @@ export const stances: Record<FighterId, Stance> = {
 		twist: 0.54,
 		load: [98, 0.2, 0.81],
 		rest: [
-			[14, 26, 30],
-			[70, 46, 20]
+			[8, 11, 33],
+			[47, 21, 24]
 		],
 		ready: [
 			[38, 44, 33],
-			[73, 63, 19]
+			[58, 59, 22]
 		],
 		block: [
 			[45, 61, 28],
 			[76, 59, 19]
 		],
 		gesture: [
-			[-4, 5, 3],
-			[9, -6, 1]
+			[-3, 3, 2],
+			[6, -4, 1]
 		],
 		tempo: 3.36,
-		feet: [27, 11, 5.4]
+		feet: [24, 8, 3.75]
 	},
 	// Check the pulse at the chest, then reach with the empty palm.
 	'ibn-sina': {
@@ -106,23 +106,23 @@ export const stances: Record<FighterId, Stance> = {
 		twist: 0.89,
 		load: [101, 0.12, 0.69],
 		rest: [
-			[25, 46, 31],
-			[48, 4, 35]
+			[24, 35, 30],
+			[34, -2, 34]
 		],
 		ready: [
 			[26, 57, 34],
-			[61, 31, 31]
+			[51, 24, 34]
 		],
 		block: [
 			[41, 49, 34],
 			[65, 70, 27]
 		],
 		gesture: [
-			[-4, 6, 6],
-			[13, 15, -7]
+			[-3, 4, 4],
+			[8, 10, -4]
 		],
 		tempo: 2.08,
-		feet: [24, 8, 2]
+		feet: [24, 6, 1.9]
 	},
 	// Carry the hammer clear of the face. A short downswing precedes a step.
 	kaveh: {
@@ -132,23 +132,23 @@ export const stances: Record<FighterId, Stance> = {
 		twist: 0.64,
 		load: [95, 0.24, 0.86],
 		rest: [
-			[-13, 12, 43],
-			[57, 28, 29]
+			[-17, 7, 44],
+			[46, 17, 28]
 		],
 		ready: [
 			[-1, 29, 44],
-			[64, 54, 22]
+			[53, 53, 26]
 		],
 		block: [
 			[4, 42, 49],
 			[59, 69, 22]
 		],
 		gesture: [
-			[4, 9, -3],
-			[-8, 6, -4]
+			[3, 6, -2],
+			[-5, 4, -3]
 		],
 		tempo: 2.44,
-		feet: [28, 11, 3.1]
+		feet: [24, 7, 2.7]
 	},
 	// The hands follow opposite arcs like the rise and fall of the tide.
 	anahita: {
@@ -158,23 +158,23 @@ export const stances: Record<FighterId, Stance> = {
 		twist: 0.89,
 		load: [102, 0.04, 0.95],
 		rest: [
-			[-8, -5, 42],
-			[60, 36, 22]
+			[-9, -10, 40],
+			[40, 17, 24]
 		],
 		ready: [
 			[13, 29, 37],
-			[71, 54, 23]
+			[59, 47, 24]
 		],
 		block: [
 			[22, 47, 31],
 			[64, 76, 26]
 		],
 		gesture: [
-			[12, 18, -7],
-			[4, -13, 12]
+			[8, 12, -4],
+			[3, -8, 8]
 		],
 		tempo: 2.22,
-		feet: [26, 5, 2.6]
+		feet: [26, 5, 2.35]
 	},
 	// A low lumbering base carries the horns, heavy knuckles and mane.
 	'div-e-sepid': {
@@ -184,23 +184,23 @@ export const stances: Record<FighterId, Stance> = {
 		twist: 0.95,
 		load: [92, 0.39, 0.65],
 		rest: [
-			[-14, -7, 61],
-			[75, 23, 43]
+			[-16, -10, 63],
+			[62, 15, 45]
 		],
 		ready: [
 			[19, 31, 61],
-			[84, 43, 46]
+			[73, 39, 45]
 		],
 		block: [
 			[60, 53, 57],
 			[87, 67, 46]
 		],
 		gesture: [
-			[8, 9, -4],
-			[-7, 13, 8]
+			[5, 6, -3],
+			[-4, 8, 5]
 		],
 		tempo: 2.01,
-		feet: [28, 9, 4.8]
+		feet: [23, 7, 3.6]
 	},
 	// Beckon with a high leading hand, then turn coyly away.
 	sudabeh: {
@@ -210,23 +210,23 @@ export const stances: Record<FighterId, Stance> = {
 		twist: 0.58,
 		load: [103, -0.04, 0.7],
 		rest: [
-			[-5, -7, 39],
-			[46, 53, 18]
+			[4, -7, 35],
+			[30, 29, 24]
 		],
 		ready: [
 			[20, 27, 34],
-			[57, 69, 15]
+			[50, 57, 21]
 		],
 		block: [
 			[40, 49, 23],
 			[57, 76, 17]
 		],
 		gesture: [
-			[-6, 9, 6],
-			[7, 11, -5]
+			[-4, 6, 4],
+			[4, 7, -3]
 		],
 		tempo: 1.93,
-		feet: [23, 8, 1.5]
+		feet: [24, 6, 1.5]
 	},
 	// Shield the royal cup with the body and direct the lead hand outwards.
 	jamshid: {
@@ -236,23 +236,23 @@ export const stances: Record<FighterId, Stance> = {
 		twist: 0.85,
 		load: [103, 0.06, 0.74],
 		rest: [
-			[15, 32, 34],
-			[56, 8, 29]
+			[15, 29, 39],
+			[39, 2, 31]
 		],
 		ready: [
 			[7, 40, 41],
-			[73, 46, 20]
+			[61, 41, 24]
 		],
 		block: [
 			[-3, 36, 40],
 			[70, 68, 19]
 		],
 		gesture: [
-			[-2, 4, -2],
-			[9, 11, -5]
+			[-1, 3, -1],
+			[6, 7, -3]
 		],
 		tempo: 1.74,
-		feet: [26, 7, 1.8]
+		feet: [23, 5, 1.65]
 	},
 	// Akvan fakes a high rake with the short arm, keeping the long one low.
 	akvan: {
@@ -262,23 +262,23 @@ export const stances: Record<FighterId, Stance> = {
 		twist: 0.81,
 		load: [96, 0.33, 0.71],
 		rest: [
-			[11, 32, 48],
-			[84, 14, 35]
+			[10, 21, 50],
+			[64, 8, 37]
 		],
 		ready: [
 			[22, 56, 43],
-			[76, 41, 34]
+			[66, 32, 35]
 		],
 		block: [
 			[56, 54, 41],
 			[76, 70, 35]
 		],
 		gesture: [
-			[6, 14, 6],
-			[-14, -6, 5]
+			[4, 9, 4],
+			[-9, -4, 3]
 		],
 		tempo: 3.15,
-		feet: [27, 13, 5.8]
+		feet: [23, 8, 4.2]
 	},
 	// Count time against the chest. The leading arm marks a second beat.
 	barbad: {
@@ -288,23 +288,23 @@ export const stances: Record<FighterId, Stance> = {
 		twist: 0.93,
 		load: [101, 0.09, 0.87],
 		rest: [
-			[22, 26, 28],
-			[51, 49, 19]
+			[20, 16, 29],
+			[36, 26, 27]
 		],
 		ready: [
 			[26, 44, 26],
-			[65, 58, 18]
+			[52, 53, 24]
 		],
 		block: [
 			[35, 64, 26],
 			[56, 76, 16]
 		],
 		gesture: [
-			[6, -9, -2],
-			[11, 6, 4]
+			[4, -6, -1],
+			[7, 4, 3]
 		],
 		tempo: 2.92,
-		feet: [26, 14, 3.6]
+		feet: [24, 7, 2.7]
 	},
 	// Lean back from the teacup. Keep the rear elbow out of the brocade.
 	'fatemeh-khanum': {
@@ -314,23 +314,23 @@ export const stances: Record<FighterId, Stance> = {
 		twist: 0.95,
 		load: [99, 0.02, 0.72],
 		rest: [
-			[30, 39, 48],
-			[33, 6, 52]
+			[30, 36, 49],
+			[29, 4, 53]
 		],
 		ready: [
 			[21, 45, 48],
-			[55, 43, 41]
+			[53, 38, 42]
 		],
 		block: [
 			[8, 40, 52],
 			[62, 71, 30]
 		],
 		gesture: [
-			[-4, 6, 3],
-			[11, 6, 6]
+			[-3, 4, 2],
+			[7, 4, 4]
 		],
 		tempo: 2.39,
-		feet: [26, 9, 3.9]
+		feet: [24, 6, 2.6]
 	},
 	// Coil before extending the talons. The tail balances the lifted shoulder.
 	ezhdeha: {
@@ -340,23 +340,23 @@ export const stances: Record<FighterId, Stance> = {
 		twist: 0.79,
 		load: [95, 0.28, 0.69],
 		rest: [
-			[-11, 5, 55],
-			[57, 39, 34]
+			[-13, -6, 56],
+			[49, 19, 37]
 		],
 		ready: [
 			[7, 34, 52],
-			[74, 50, 36]
+			[64, 42, 37]
 		],
 		block: [
 			[44, 63, 48],
 			[77, 73, 39]
 		],
 		gesture: [
-			[-4, 16, 8],
-			[12, 7, -7]
+			[-3, 10, 5],
+			[8, 4, -4]
 		],
 		tempo: 2.46,
-		feet: [27, 9, 4.4]
+		feet: [24, 6, 3.9]
 	},
 	// Draw one hand back alongside the braid and turn through the waist.
 	rudabeh: {
@@ -366,23 +366,23 @@ export const stances: Record<FighterId, Stance> = {
 		twist: 0.56,
 		load: [100, 0.14, 0.89],
 		rest: [
-			[-8, -5, 42],
-			[58, 20, 21]
+			[-5, -9, 37],
+			[39, 17, 24]
 		],
 		ready: [
 			[16, 34, 42],
-			[71, 55, 22]
+			[58, 46, 25]
 		],
 		block: [
 			[32, 68, 30],
 			[61, 54, 17]
 		],
 		gesture: [
-			[6, 14, 7],
-			[2, 10, -6]
+			[4, 9, 4],
+			[1, 6, -4]
 		],
 		tempo: 2.59,
-		feet: [28, 10, 4.2]
+		feet: [25, 7, 3.25]
 	},
 	// Lift the elbows in a wingbeat, gathering the hands on approach.
 	simurgh: {
@@ -392,23 +392,23 @@ export const stances: Record<FighterId, Stance> = {
 		twist: 1.08,
 		load: [102, 0.08, 0.66],
 		rest: [
-			[-16, 13, 60],
-			[49, 25, 57]
+			[-17, 4, 56],
+			[39, 15, 53]
 		],
 		ready: [
 			[20, 35, 52],
-			[61, 53, 44]
+			[53, 44, 44]
 		],
 		block: [
 			[32, 59, 40],
 			[65, 75, 33]
 		],
 		gesture: [
-			[-3, 11, 8],
-			[6, 11, 7]
+			[-2, 7, 5],
+			[4, 7, 4]
 		],
 		tempo: 1.94,
-		feet: [26, 6, 2.3]
+		feet: [26, 5, 2.15]
 	},
 	// Track prey close to the floor, alternating which paw bears the weight.
 	manticore: {
@@ -418,22 +418,22 @@ export const stances: Record<FighterId, Stance> = {
 		twist: 0.97,
 		load: [92, 0.39, 0.72],
 		rest: [
-			[17, 1, 56],
-			[84, 16, 39]
+			[13, -4, 59],
+			[69, 11, 45]
 		],
 		ready: [
 			[32, 30, 48],
-			[88, 48, 37]
+			[78, 38, 40]
 		],
 		block: [
 			[59, 48, 46],
 			[84, 71, 32]
 		],
 		gesture: [
-			[-11, 10, -3],
-			[-9, 8, -7]
+			[-7, 6, -2],
+			[-6, 5, -4]
 		],
 		tempo: 3.47,
-		feet: [28, 7, 6.4]
+		feet: [25, 6, 4.6]
 	}
 };
