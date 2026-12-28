@@ -6,7 +6,7 @@ type Call = 'fight' | FighterId;
 type Clip = { loading: Promise<AudioBuffer | undefined>; buffer?: AudioBuffer };
 
 // Bump when replacing the menu reads. Keep match and victory audio cached.
-const selectionRevision = 2;
+const selectionRevision = 3;
 
 // The announcer never takes over a fighter's subtitle or facial rig.
 // Keep the match calls separate from the short, reusable menu recordings.
@@ -75,7 +75,7 @@ export class Announcer {
 				}
 				if (this.signal.aborted || generation !== this.generation || document.hidden) return;
 				duck(buffer.duration);
-				this.start(buffer, output, this.ctx.currentTime, 0.9, echo, 0.8);
+				this.start(buffer, output, this.ctx.currentTime, 0.9, echo, 0.6);
 			});
 		}, 135);
 	}
