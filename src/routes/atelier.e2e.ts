@@ -51,6 +51,23 @@ test('the ribbon wraps and keeps the chosen detail across fighters and orientati
 	expect(failures).toEqual([]);
 });
 
+test('focusing a pose keeps the studio ribbon and controls in view', async ({ page }) => {
+	await page.goto('/barbad/');
+	const echo = page.getByRole('button', { name: roster.barbad.moves[0][0], exact: true });
+	await expect(echo).toBeEnabled({ timeout: 20000 });
+	for (const [width, height] of [
+		[1380, 850],
+		[844, 390],
+		[390, 844]
+	]) {
+		await page.setViewportSize({ width, height });
+		await echo.click();
+		await echo.evaluate((button) => button.scrollIntoView({ block: 'center', inline: 'center' }));
+		await expect(page.locator('.rail.top')).toBeInViewport({ ratio: 0.99 });
+		await expect(echo).toBeInViewport({ ratio: 0.99 });
+	}
+});
+
 test('the studio follows the speaking face, cycles release takes and interrupts playback on a pose change', async ({
 	page
 }) => {

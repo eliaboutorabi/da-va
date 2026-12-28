@@ -383,6 +383,8 @@
 
 <style>
 	.atelier {
+		/* Keep the oversized mural from letting focus scroll the whole stage. */
+		overflow: clip;
 		--edge: max(4vw, env(safe-area-inset-right), env(safe-area-inset-left));
 		--bar: clamp(54px, 9dvh, 100px);
 		--warm: #eac787;
