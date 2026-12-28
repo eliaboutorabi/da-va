@@ -87,7 +87,8 @@
 	import { Input, bindings, keys, type Command } from '../lib/game/input';
 	import { drawFighters } from '../lib/game/draw';
 	import { finales, technique, type Bearing } from '../lib/game/techniques';
-	import { bearings, buttons, directionNames } from '../lib/game/strings';
+	import { bearings, buttons, directionNames, forms } from '../lib/game/strings';
+	import { releaseWeapon, weaponEffects } from '../lib/game/weapon-charge';
 	import { weapons } from '../lib/game/moves';
 	import {
 		ids,
@@ -882,7 +883,8 @@
 				message =
 					e.action === 'jump' ? 'گریز هوایی' : e.action === 'dash' ? 'جا خالی!' : 'دفع ضربه';
 			if (e.punish) message = 'پاسخ کوبنده!';
-			else if (e.type === 'heavy' && e.action === 'weapon') message = weapons[id].name;
+			else if (e.type === 'heavy' && e.action === 'weapon')
+				message = weapons[id].name + (game.fighters[e.side].weaponPerfect ? ' · بی‌نقص!' : '');
 			if ((e.type === 'forward' || e.type === 'special') && cue[e.side] !== 'بی‌نقص!')
 				message = roster[id].moves[e.action === 'down' ? 3 : e.type === 'forward' ? 1 : 0][0];
 			const actor = game.fighters[e.side];
@@ -1242,6 +1244,14 @@
 							<div class="prompt escape">
 								<kbd>{binding(s, 'grab')}</kbd> رهایی
 							</div>
+						{:else if f.weaponHolding && (local || training || s === 0)}
+							<div
+								class={['prompt', 'weapon-wind', { ready: f.weaponCharge === 1 }]}
+								style:--wind={(f.weaponCharge ?? 0) * 100 + '%'}
+							>
+								<strong>{f.weaponCharge === 1 ? 'رها کن' : 'نگه دار'}</strong>
+								<i aria-hidden="true"></i>
+							</div>
 						{:else if chain && (local || training || s === 0)}
 							<div class="prompt follow sequence" data-next={chain.next} data-step={chain.step}>
 								<b style:--timer={chain.timing * 360 + 'deg'}>{binding(s, chain.next)}</b>
@@ -1332,19 +1342,25 @@
 					<i aria-hidden="true"></i>
 				</div>
 				{#each attacks as key (key)}
+					{const primed = $derived(
+						key === 'weapon' &&
+							game.fighters[0].weaponHolding &&
+							game.fighters[0].weaponCharge === 1
+					)}
 					<button
 						aria-label={touchNames[key]}
 						class={[
 							key,
 							{
 								suggested: hint === key,
+								primed,
 								available: key === 'super' && game.fighters[0].meter === 100
 							}
 						]}
 						onpointerdown={(e) => pointer(e, key)}
 						onlostpointercapture={(e) => input.pointer(e.pointerId)}
 					>
-						{key === 'grab' && hint === 'grab' ? 'رهایی' : touchNames[key]}
+						{primed ? 'رها کن' : key === 'grab' && hint === 'grab' ? 'رهایی' : touchNames[key]}
 					</button>
 				{/each}
 			</div>
@@ -1853,7 +1869,9 @@
 							? 'سبک و سریع'
 							: weapon.startup >= 16
 								? 'سنگین و کوبنده'
-								: 'میان‌وزن'} · {fa(weapon.damage)} آسیب. پس از مشت مستقیم یا لگد بزن.
+								: 'میان‌وزن'} · {fa(weapon.damage)} آسیب. بدون جهت نگه دار و با درخشش طلایی رها کن تا
+						{fa(releaseWeapon(id, 1, true).damage)} آسیب بزنی. {weaponEffects[forms[id].impact]}
+						پیش از درخشش می‌توانی با دفاع از حمله منصرف شوی.
 					</span>
 				</div>
 				{#each roster[id].moves as move, i (move)}

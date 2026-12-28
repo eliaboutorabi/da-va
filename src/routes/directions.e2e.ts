@@ -1,5 +1,6 @@
 import { expect, test, type Page } from '@playwright/test';
 import { dialogue } from '../lib/game/dialogue';
+import { weapons } from '../lib/game/moves';
 import { finales, technique } from '../lib/game/techniques';
 
 async function ready(page: Page) {
@@ -103,23 +104,15 @@ test('the question mark flashes six candidates, locks the reveal and keeps the o
 	await expect(draw).toHaveAttribute('aria-busy', 'false');
 });
 
-test('the guide and timed follow-ups use the selected fighter on the same diagonal', async ({
-	page
-}) => {
+async function frozenSelection(page: Page) {
 	await page.emulateMedia({ reducedMotion: 'reduce' });
 	const start = new Date('2026-02-01T00:00:00Z');
 	await page.clock.install({ time: start });
 	await ready(page);
 	await page.clock.pauseAt(new Date(start.getTime() + 60_000));
-	await page.getByRole('button', { name: 'راهنما' }).click();
-	await page.getByRole('button', { name: 'فنون' }).click();
-	const route = technique('rostam', 'inLow', 'special')!;
-	await expect(page.locator('.formula').last()).toContainText(route.name);
-	await page.locator('.students button').last().click();
-	await expect(page.locator('.formula').last()).toContainText(
-		technique('zahak', 'inLow', 'special')!.name
-	);
-	await page.getByRole('button', { name: 'بستن' }).click();
+}
+
+async function enterPractice(page: Page) {
 	await page.getByRole('button', { name: 'تمرین', exact: true }).click();
 	await page.locator('.fight').click();
 	await page.locator('.skip').waitFor({ timeout: 16_000 });
@@ -130,6 +123,23 @@ test('the guide and timed follow-ups use the selected fighter on the same diagon
 	await run(6);
 	await page.keyboard.press('Backspace');
 	await run(2);
+	return run;
+}
+
+test('the guide and timed follow-ups use the selected fighter on the same diagonal', async ({
+	page
+}) => {
+	await frozenSelection(page);
+	await page.getByRole('button', { name: 'راهنما' }).click();
+	await page.getByRole('button', { name: 'فنون' }).click();
+	const route = technique('rostam', 'inLow', 'special')!;
+	await expect(page.locator('.formula').last()).toContainText(route.name);
+	await page.locator('.students button').last().click();
+	await expect(page.locator('.formula').last()).toContainText(
+		technique('zahak', 'inLow', 'special')!.name
+	);
+	await page.getByRole('button', { name: 'بستن' }).click();
+	const run = await enterPractice(page);
 	await page.keyboard.down('d');
 	await page.keyboard.down('s');
 	await page.keyboard.press('h');
@@ -151,6 +161,46 @@ test('the guide and timed follow-ups use the selected fighter on the same diagon
 	await expect(page.locator('.side0 .chain strong')).toHaveText('۳');
 	await expect(page.locator('.side0 .cue')).toHaveText(finales.rostam);
 });
+
+for (const control of ['keyboard', 'touch'] as const) {
+	test.describe(control, () => {
+		if (control === 'touch') test.use({ hasTouch: true, viewport: { width: 640, height: 360 } });
+
+		test('holding the mace prompts a timed release and lands the precision strike', async ({
+			page
+		}) => {
+			await frozenSelection(page);
+			const run = await enterPractice(page);
+			const wind = page.locator('.side0 .weapon-wind');
+			const health = page.locator('.side1 .health');
+			const button = page.locator('.touch .weapon');
+			if (control === 'touch') {
+				// Hold the on-screen button through its pointer capture and release handlers.
+				await button.hover();
+				await page.mouse.down();
+			} else await page.keyboard.down('v');
+			await run(6);
+			await expect(wind).toHaveText('نگه دار');
+			await expect(wind).not.toHaveClass(/ready/);
+
+			// At 750 ms the mace is primed, with no damage until the swing connects.
+			await run(9);
+			await expect(wind).toHaveClass(/ready/);
+			await expect(wind).toHaveText('رها کن');
+			await expect(health).toHaveAttribute('aria-label', /۱۰۰$/);
+			if (control === 'touch') {
+				await expect(button).toHaveClass(/primed/);
+				await expect(button).toHaveText('رها کن');
+				await page.mouse.up();
+			} else await page.keyboard.up('v');
+			await run(5);
+			await expect(wind).toHaveCount(0);
+			if (control === 'touch') await expect(button).toHaveText('سلاح');
+			await expect(page.locator('.side0 .cue')).toHaveText(weapons.rostam.name + ' · بی‌نقص!');
+			await expect(health).toHaveAttribute('aria-label', /۸۳$/);
+		});
+	});
+}
 
 test('a failed opening waits for retry and plays both chosen recordings after recovery', async ({
 	page

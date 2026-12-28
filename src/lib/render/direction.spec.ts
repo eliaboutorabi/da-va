@@ -48,3 +48,32 @@ test('the entrance keeps the face inside a narrow viewport for each side of the 
 		expect(wide.yaw * subject.facing).toBeGreaterThan(0.4);
 	}
 });
+
+test('the lens opens for raised weapons, holds still during a pause and settles after a feint', () => {
+	const match = createMatch('rostam', 'zahak');
+	match.phase = 'fight';
+	const director = new Director();
+	const first = director.frame(match, false).duel;
+	const f = match.fighters[0];
+	f.action = 'weapon';
+	f.progress = 0.18;
+	f.weaponCharge = 0;
+	match.frame++;
+	expect(director.frame(match, false).duel.size).toBeCloseTo(first.size);
+	for (let i = 1; i <= 34; i++) {
+		match.frame++;
+		f.weaponCharge = i / 34;
+		director.frame(match, false);
+	}
+	const full = director.frame(match, false).duel;
+	expect(full.size).toBeGreaterThan(first.size + 0.6);
+	expect(full.y).toBeGreaterThan(first.y + 0.3);
+	expect(director.frame(match, false).duel).toEqual(full);
+	f.action = 'idle';
+	f.weaponCharge = undefined;
+	for (let i = 0; i < 60; i++) {
+		match.frame++;
+		director.frame(match, false);
+	}
+	expect(director.frame(match, false).duel.size).toBeCloseTo(first.size);
+});

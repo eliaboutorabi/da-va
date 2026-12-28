@@ -29,7 +29,8 @@ test('the original drills retain their order before new encounters', () => {
 		'خیز و ضربه',
 		'جا خالی و پاسخ',
 		'زمان‌بندیِ ویژه',
-		'مشت، مستقیم و سلاح'
+		'مشت، مستقیم و سلاح',
+		'ضربهٔ سنگین با سلاح'
 	]);
 });
 
@@ -58,7 +59,8 @@ test.each(drills)('practice partner obeys %s using normal combat controls', (mod
 		'Running mix-up': 'dash',
 		'Dodge and punish': 'roundhouse',
 		Signature: 'special',
-		'Weapon combo': 'weapon'
+		'Weapon combo': 'weapon',
+		'Weapon release': 'weapon'
 	};
 	expect(actions.has(expected[mode])).toBe(true);
 	if (mode !== 'Free' && !mode.endsWith('guard')) expect(lowest).toBeLessThan(100);

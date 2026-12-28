@@ -490,6 +490,34 @@ footer {
 	filter: drop-shadow(1px 2px 3px #000);
 	margin: 0.15em 0;
 }
+.weapon-wind {
+	display: flex;
+	justify-content: flex-end;
+	align-items: center;
+	gap: 0.48em;
+	white-space: nowrap;
+	color: #fff2dc;
+}
+.side1 .weapon-wind {
+	flex-direction: row-reverse;
+}
+.weapon-wind i {
+	width: min(50%, 6em);
+	height: 0.28em;
+	background: linear-gradient(to right, var(--aura) var(--wind), #101427cc var(--wind));
+	border: 1px solid #ffe5ab9c;
+}
+.side1 .weapon-wind i {
+	transform: scaleX(-1);
+}
+.weapon-wind.ready {
+	color: #fff2b6;
+	text-shadow: 0 0 6px #ff9f18;
+}
+.weapon-wind.ready i {
+	background: #fff6ba;
+	box-shadow: 0 0 9px 2px #ffac29;
+}
 .follow {
 	white-space: nowrap;
 	font-size: 1.15em;
@@ -871,6 +899,13 @@ h3 {
 	}
 	.touch > button:active {
 		transform: scale(0.89);
+	}
+	.touch > button.primed {
+		background: radial-gradient(#fffce1, #ffcf55);
+		color: #391805;
+		text-shadow: none;
+		box-shadow: 0 0 1.4em 0.2em #ffb035;
+		transform: scale(1.06);
 	}
 	.touch :is(.weapon, .kick) {
 		right: 0;

@@ -30,6 +30,8 @@ import {
 import { technique, type Bearing, type Button, type Technique } from './techniques';
 import { bearingOf, followStrike, forms, linkButton, type StrokeData } from './strings';
 
+import { holdFrame, RELEASE_TICKS, releaseWeapon, windTicks } from './weapon-charge';
+
 export const FPS = 60;
 export const FIRST_INTRO_FRAMES = 320;
 export const SUPER_FREEZE = 24;
@@ -56,6 +58,8 @@ export const AIR_RECOVERY_COST = 20;
 
 interface Actor extends FighterState {
 	side: Side;
+	weaponTicks?: number;
+	releasedWeapon?: boolean;
 	vx: number;
 	vy: number;
 	jumpTicks: number;
@@ -196,6 +200,8 @@ function change(f: Actor, action: Action, duration = 0) {
 	f.moving = 0;
 	f.crouching = false;
 	f.move = undefined;
+	f.weaponTicks = f.weaponCharge = undefined;
+	f.weaponPerfect = f.weaponHolding = f.releasedWeapon = false;
 	f.route = f.technique = f.chainStep = f.bearing = undefined;
 	f.reaction = undefined;
 	f.perfect = f.armored = f.recovering = false;
@@ -225,6 +231,9 @@ function timeSpecial(m: Battle, f: Actor) {
 }
 
 function capture(m: Battle, f: Actor, input: Controls) {
+	// Sample releases even during hitstop. A second press must never
+	// convert a buffered tap into a held attack.
+	if (f.weaponTicks !== undefined && !input.weapon) f.releasedWeapon = true;
 	// Buffer direction and timing with the button, even during hitstop.
 	const mask =
 		+input.up |
@@ -332,6 +341,10 @@ function attack(m: Battle, f: Actor, key: Attack, low: boolean, cancel: boolean,
 	}
 	change(f, key, data.startup + data.active + data.recovery);
 	f.move = data;
+	// Only a standalone strike can be delayed. Never stretch a link,
+	// dash or directional technique past the opponent's hit reaction.
+	if (key === 'weapon' && !link && !cancel && !running && !returning)
+		f.weaponCharge = f.weaponTicks = 0;
 	if (link) {
 		f.route = link.route;
 		f.bearing = link.bearing;
@@ -537,9 +550,39 @@ function airRecover(m: Battle, f: Actor, c: Controls) {
 	emit(m, 'parry', f);
 }
 
+function windWeapon(m: Battle, f: Actor, c: Controls) {
+	if (f.weaponTicks === undefined || f.age !== holdFrame(f.id)) return;
+	const full = windTicks(f.id);
+	const ready = f.weaponTicks >= full;
+	if (f.weaponHolding && c.block && !ready) {
+		// A feint still costs six exposed ticks. No instant parry or attack
+		// from a stored input, and no charge carried into the next strike.
+		change(f, 'idle', 6);
+		f.queue = undefined;
+		return;
+	}
+	const timeout = f.weaponTicks >= full + RELEASE_TICKS;
+	if (c.weapon && !f.releasedWeapon && !timeout) {
+		f.weaponHolding = true;
+		f.weaponCharge = Math.min(1, ++f.weaponTicks / full);
+		if (f.weaponTicks === full) emit(m, 'weaponReady', f);
+		return;
+	}
+	f.weaponHolding = false;
+	f.weaponTicks = undefined;
+	if (f.weaponCharge) {
+		f.weaponPerfect = ready && !timeout;
+		const move = releaseWeapon(f.id, f.weaponCharge, f.weaponPerfect);
+		f.move = move;
+		f.duration = move.startup + move.active + move.recovery;
+	}
+	emit(m, 'weaponSwing', f);
+}
+
 function act(m: Battle, f: Actor, c: Controls, follow?: Link) {
 	f.time += 1 / FPS;
-	f.age++;
+	if (!f.weaponHolding) f.age++;
+	if (f.weaponTicks !== undefined) windWeapon(m, f, c);
 	f.guardTime = c.block ? f.guardTime + 1 : 0;
 	if (f.tapAge) f.tapAge--;
 	if (f.chill) f.chill--;
@@ -591,7 +634,7 @@ function act(m: Battle, f: Actor, c: Controls, follow?: Link) {
 		if (f.action === 'down' && (f.id === 'zahak' || f.id === 'akvan'))
 			f.crouching = f.age < move.startup;
 		if (f.age >= move.startup) f.armored = false;
-		if (move.advance && f.age < move.startup) {
+		if (move.advance && !f.weaponHolding && f.age < move.startup) {
 			const retreat = move.retreat;
 			const speed =
 				retreat && f.age < retreat[1]
@@ -688,6 +731,7 @@ interface Contact {
 	perfect: boolean;
 	zone: boolean;
 	pulse: number;
+	weaponPerfect: boolean;
 	interrupt: boolean;
 	punish: boolean;
 }
@@ -822,6 +866,7 @@ function detect(from: Actor, to: Actor, defense: Controls): Contact | undefined 
 		zone,
 		perfect: zone ? from.chargedTrap : from.perfect,
 		pulse,
+		weaponPerfect: key === 'weapon' && !!from.weaponPerfect,
 		interrupt: !!to.move && to.age < to.move.startup,
 		punish: result === 'hit' && !isSignature(key) && missed(to)
 	};
@@ -938,7 +983,8 @@ function silkMirage(a: Actor, b: Actor) {
 function resolve(m: Battle, h: Contact, trade = false) {
 	const { from, to, move, height, key, zone, result, perfect, pulse } = h;
 	const basic = !isSignature(key);
-	const end = basic && from.chainStep === 3 && !zone ? forms[from.id].impact : undefined;
+	const end =
+		h.weaponPerfect || (basic && from.chainStep === 3 && !zone) ? forms[from.id].impact : undefined;
 	const power = key === 'super';
 	const sign = from.x === to.x ? from.facing : from.x < to.x ? 1 : -1;
 	const ground = height === 'low' || (power && (from.id === 'rostam' || from.id === 'kaveh'));
@@ -1020,7 +1066,7 @@ function resolve(m: Battle, h: Contact, trade = false) {
 		const low = to.crouching;
 		change(to, 'block', power ? 17 : basic ? 7 : 11);
 		to.crouching = low;
-		to.vx = sign * (last ? (power ? 0.16 : 0.035) : 0);
+		to.vx = sign * (last ? (power ? 0.16 : h.weaponPerfect ? 0.095 : 0.035) : 0);
 		if (!basic && (last || pulse < 3))
 			to.health = Math.min(to.health, Math.max(1, to.health - (power && last ? 5 : 1)));
 		if (last) {
@@ -1092,6 +1138,7 @@ function resolve(m: Battle, h: Contact, trade = false) {
 		else if (power) push = 0.22;
 		else if (end === 'drive') push = 0.24;
 		else if (end === 'tether') push = -0.09;
+		else if (key === 'weapon' && from.weaponCharge) push = 0.034 + 0.115 * from.weaponCharge;
 		else if (from.chainStep && from.chainStep < 3 && key === 'roundhouse') push = 0.068;
 		else if (key === 'roundhouse') push = 0.16;
 		else if (vertical) push = 0.02;
@@ -1131,7 +1178,10 @@ function resolve(m: Battle, h: Contact, trade = false) {
 	}
 	const heavy = !!end || !basic || key === 'uppercut' || key === 'roundhouse' || key === 'weapon';
 	emit(m, heavy ? 'heavy' : 'hit', from, x, y, h.punish);
-	m.freeze = Math.max(m.freeze, !last ? 4 : power ? 16 : end ? 11 : heavy || h.punish ? 8 : 5);
+	m.freeze = Math.max(
+		m.freeze,
+		!last ? 4 : power ? 16 : h.weaponPerfect ? 12 : end ? 11 : heavy || h.punish ? 8 : 5
+	);
 	if (from.id === 'simurgh' && key === 'forward' && perfect && !trade) {
 		from.rebound = true;
 		from.vx = -sign * 0.023;

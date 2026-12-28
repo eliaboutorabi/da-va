@@ -154,10 +154,19 @@ test('simultaneous gamepad input cannot leak across skip, pause, resume or disco
 
 	// A fresh B is a weapon. L3 resets the drill, even from the other pad.
 	await frame({}, {});
-	await frame({}, weapon, 3);
+	await frame({}, weapon);
+	await frame({}, {}, 2);
 	await expect(p1).toHaveAttribute('aria-label', /۹۲$/);
 	await frame({ buttons: [10] }, {});
 	await expect(p1).toHaveAttribute('aria-label', /۱۰۰$/);
+	// The same button, held through Zahak's gold cue, waits for a
+	// release and earns the additional seven damage on the second pad.
+	await frame({}, weapon, 7);
+	await expect(page.locator('.side1 .weapon-wind.ready')).toHaveText('رها کن');
+	await expect(p1).toHaveAttribute('aria-label', /۱۰۰$/);
+	await frame({}, {}, 2);
+	await expect(p1).toHaveAttribute('aria-label', /۸۵$/);
+	await frame({ buttons: [10] }, {});
 	await frame(disconnected, weapon);
 	await expect(page.getByText('ارتباط با دسته قطع شد')).toBeVisible();
 	await frame(disconnected, {});

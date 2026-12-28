@@ -10,6 +10,7 @@ import {
 	weapons,
 	type Move
 } from './moves';
+import { holdFrame, windTicks } from './weapon-charge';
 import { linkButton } from './strings';
 import { AIR_RECOVERY_COST } from './combat';
 import {
@@ -387,7 +388,11 @@ export function createCpu(difficulty: Difficulty, seed = 1951) {
 		if (distance > 1.54) {
 			if (withinWeapon && !foe.airborne && random() < (foe.crouching ? 0.5 : 0.21)) {
 				c.weapon = true;
-				return wait(now, pause, c);
+				// Commit from outside jab range. An incoming attack can
+				// still interrupt this wind-up, just like the player's.
+				const load = !attack && distance > jabRange + 0.32 && random() < level.confirm;
+				const release = holdFrame(me.id) + windTicks(me.id) + Math.floor(level.reaction / 2);
+				return wait(now, load ? release : 2, c);
 			}
 			const option = moves[me.id].special;
 			const close = !reactive && distance < option.reach + (option.advance ?? 0);

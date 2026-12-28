@@ -14,7 +14,8 @@ const partners = [
 	['Running mix-up', 'خیز و ضربه'],
 	['Dodge and punish', 'جا خالی و پاسخ'],
 	['Signature', 'زمان‌بندیِ ویژه'],
-	['Weapon combo', 'مشت، مستقیم و سلاح']
+	['Weapon combo', 'مشت، مستقیم و سلاح'],
+	['Weapon release', 'ضربهٔ سنگین با سلاح']
 ] as const;
 export const drills = partners.map(([mode]) => mode);
 export const drillNames = partners.map(([, name]) => name);
@@ -77,6 +78,15 @@ export function spar(m: Battle, mode: Drill, pad: Controls) {
 	const away = toward === 'left' ? 'right' : 'left';
 	const beat = m.phaseFrame % 90;
 
+	if (mode === 'Weapon release') {
+		if (rival.action === 'weapon')
+			input.weapon = rival.weaponTicks !== undefined && rival.weaponCharge !== 1;
+		else if (!rival.duration && !rival.airborne) {
+			if (distance > weapons[rival.id].reach + 0.36) input[toward] = true;
+			else if (!beat) input.weapon = true;
+		}
+		return input;
+	}
 	if (mode === 'Weapon combo' && rival.timing > 0) {
 		// Confirm each hit before continuing. A block ends the string.
 		input.punch = rival.action === 'punch';

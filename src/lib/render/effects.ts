@@ -169,10 +169,11 @@ export class Effects extends Spells {
 		if (!dust && !defense && !heavy && e.type !== 'hit' && e.type !== 'perfect') return;
 		const ko = e.type === 'ko';
 		const center = e.type === 'perfect' || ko;
-		const strike = f.technique && (e.type === 'hit' || e.type === 'heavy');
+		const strike =
+			(f.technique || e.action === 'weapon') && (e.type === 'hit' || e.type === 'heavy');
 		this.bursts.push({
 			contact: strike ? e.side : undefined,
-			finisher: strike && f.chainStep === 3 ? f.id : undefined,
+			finisher: strike && (f.chainStep === 3 || f.weaponPerfect) ? f.id : undefined,
 			start: m.frame,
 			duration: heavy ? 24 : 15,
 			dir: f.facing,
@@ -181,7 +182,7 @@ export class Effects extends Spells {
 			tint: dust ? '#ffca81' : defense ? '#92eaff' : e.punish ? '#ffbc52' : roster[f.id].color,
 			guard: defense,
 			dodge: e.type === 'parry' && e.action === 'dash',
-			size: heavy ? 1.05 : e.type === 'perfect' ? 0.62 : 0.82,
+			size: strike && f.weaponPerfect ? 1.23 : heavy ? 1.05 : e.type === 'perfect' ? 0.62 : 0.82,
 			dust
 		});
 	}

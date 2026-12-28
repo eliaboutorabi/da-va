@@ -16,21 +16,22 @@ const grab = { grab: true };
 const chord = { punch: true, kick: true };
 
 describe('Weapon strikes', () => {
-	it.each(ids)('%s strikes once at the weapon tip, with a recovery players can punish', (id) => {
+	it.each(ids)('%s taps once at the weapon tip, with a recovery players can punish', (id) => {
 		const m = practicePair(id, 'kaveh');
 		const [a, b] = m.fighters;
 		const { startup, active, recovery, reach, advance, damage } = weapons[id];
 		b.x = a.x + reach + advance - 0.01;
-		ticks(m, startup, weapon);
+		ticks(m, 1, weapon);
+		ticks(m, startup - 1);
 		expect(a.action).toBe('weapon');
 		expect(b.health).toBe(100);
 		expect(b.x - a.x).toBeCloseTo(reach - 0.01);
-		ticks(m, 1, weapon);
+		ticks(m, 1);
 		expect(m.events).toMatchObject([{ type: 'heavy', action: 'weapon', side: 0 }]);
 		expect(b.health).toBe(100 - damage);
 		expect(a.progress).toBeGreaterThan(0.35);
 		expect(a.progress).toBeLessThan(0.39);
-		ticks(m, m.freeze + active + recovery + 1, weapon);
+		ticks(m, m.freeze + active + recovery + 1);
 		expect(a.action).toBe('idle');
 		expect(b.health).toBe(100 - damage);
 	});
@@ -49,7 +50,8 @@ describe('Weapon strikes', () => {
 
 	it('lets a standing guard stop the weapon and denies a special cancel on block', () => {
 		const m = practicePair('rostam', 'zahak');
-		ticks(m, 1 + weapons.rostam.startup, weapon, { block: true });
+		ticks(m, 1, weapon, { block: true });
+		ticks(m, weapons.rostam.startup, {}, { block: true });
 		expect(m.events).toMatchObject([{ type: 'block', side: 1 }]);
 		expect(m.fighters[0].timing).toBe(0);
 		ticks(m, m.freeze + 1, { special: true });
@@ -79,9 +81,11 @@ describe('Weapon strikes', () => {
 		const [a, b] = m.fighters;
 		const { startup, active } = weapons.kaveh;
 		b.x = a.x + 2.2;
-		ticks(m, startup + active, weapon);
+		ticks(m, 1, weapon);
+		ticks(m, startup + active - 1);
 		expect(a.strikes).toBe(0);
-		ticks(m, weapons.sudabeh.startup + 1, {}, weapon);
+		ticks(m, 1, {}, weapon);
+		ticks(m, weapons.sudabeh.startup);
 		expect(m.events).toMatchObject([{ type: 'heavy', action: 'weapon', side: 1, punish: true }]);
 	});
 });

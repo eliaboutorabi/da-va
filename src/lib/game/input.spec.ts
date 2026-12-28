@@ -166,7 +166,13 @@ describe('Input sampling', () => {
 						vi.stubGlobal('navigator', { getGamepads: () => devices });
 						const input = new Input();
 						input.poll(vi.fn(), vi.fn());
-						for (let i = 0; i < frames; i++) step(m, [input.take(0), input.take(1)]);
+						for (let i = 0; i < frames; i++) {
+							step(m, [input.take(0), input.take(1)]);
+							if (i === 0 && attack === 1) {
+								devices[0] = pad(0, []);
+								input.poll(vi.fn(), vi.fn());
+							}
+						}
 						const expected = low ? crouched : standing;
 						expect(p2.action).toBe(expected);
 						expect(p2.health === 100).toBe(expected !== 'hit');
@@ -182,7 +188,11 @@ describe('Input sampling', () => {
 		const devices = [pad(0, 1), pad(1, 1)];
 		vi.stubGlobal('navigator', { getGamepads: () => devices });
 		input.poll(vi.fn(), vi.fn());
-		for (let i = 0; i < 13; i++) step(m, [input.take(0), input.take(1)]);
+		step(m, [input.take(0), input.take(1)]);
+		devices[0] = pad(0, []);
+		devices[1] = pad(1, []);
+		input.poll(vi.fn(), vi.fn());
+		for (let i = 1; i < 13; i++) step(m, [input.take(0), input.take(1)]);
 		expect(m.fighters.map((f) => f.health)).toEqual([93, 93]);
 		const next = practicePair('sudabeh', 'anahita');
 		devices[0] = pad(0, 4);

@@ -1,8 +1,8 @@
 import { afterEach, expect, test, vi } from 'vitest';
 import { GameAudio, hasRecording, jawTrack, variants } from './audio';
-import { createMatch, FIRST_INTRO_FRAMES, FPS, SUPER_FREEZE } from './game/combat';
+import { step, createMatch, FIRST_INTRO_FRAMES, FPS, SUPER_FREEZE } from './game/combat';
 import { dialogue } from './game/dialogue';
-import { ids } from './game/types';
+import { ids, neutral } from './game/types';
 import { defaultVariant, lines, takeNumbers } from './game/voice-review';
 
 afterEach(() => {
@@ -1091,3 +1091,34 @@ test('a paused portrait restarts only its own line and later rounds call the fig
 	expect(played.at(-1)).toBe('./audio/fa/rostam/intro.mp3');
 	audio.dispose();
 });
+
+test.each([true, false])(
+	'the weapon swell fades on release or feint, swing requires release (%s)',
+	async (strike) => {
+		const { audio, effects, efforts, clock } = recordings();
+		const game = createMatch('rostam', 'zahak');
+		await audio.prepare('rostam', 'zahak');
+		audio.setScene('fight');
+		game.phase = 'fight';
+		const tick = (weapon = true, block = false) => {
+			clock.now += 1 / FPS;
+			step(game, [{ ...neutral(), weapon, block }, neutral()]);
+			audio.motion(game);
+			for (const e of game.events) audio.play(e.type, -0.2, game.fighters[e.side].id, e.action);
+		};
+		for (let i = 0; i < 33; i++) tick();
+		expect(effects).toHaveLength(2);
+		expect(efforts).toHaveLength(0);
+		const pressure = effects[1];
+		expect(pressure.stop).toBeUndefined();
+		if (strike) {
+			for (let i = 33; i < 42; i++) tick();
+			expect(effects).toHaveLength(4);
+		}
+		tick(false, !strike);
+		expect(pressure.stop).toBeCloseTo(clock.now + 0.04);
+		expect(efforts).toHaveLength(strike ? 1 : 0);
+		expect(effects).toHaveLength(strike ? 6 : 2);
+		audio.dispose();
+	}
+);

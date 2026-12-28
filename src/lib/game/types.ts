@@ -73,6 +73,10 @@ export const neutral = (): Controls => ({
 	super: false
 });
 export type Pose = {
+	/** A held neutral weapon pauses at half wind-up. Power lasts through recovery. */
+	weaponHolding?: boolean;
+	weaponCharge?: number;
+	weaponPerfect?: boolean;
 	move?: Move;
 	technique?: Motion;
 	chainStep?: 1 | 2 | 3;
@@ -115,6 +119,8 @@ export interface FighterState extends Pose {
 }
 export type Side = 0 | 1;
 export type EventKind =
+	| 'weaponSwing'
+	| 'weaponReady'
 	| 'punch'
 	| 'kick'
 	| 'jump'

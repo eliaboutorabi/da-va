@@ -42,6 +42,13 @@ function press(f: FighterState) {
 	return 0;
 }
 
+// Keep the head of a raised weapon below the life bars. Follow the
+// planted wind-up, leaving quick taps and combo strings at fighting range.
+function raisedWeapon(f: FighterState) {
+	if (!f.weaponCharge || f.action !== 'weapon') return 0;
+	return ease(f.weaponCharge * 2.5) * (1 - ease((f.progress - 0.22) / 0.19));
+}
+
 // The combat lens stays on the audience side of the line between the
 // fighters. It follows their advance, arcs toward a confirmed attacker's
 // face and dips under a launch, keeping left and right controls stable.
@@ -67,7 +74,12 @@ class DuelCamera {
 		if (target.reaction === 'rising') this.launch = m.frame;
 		this.lastHit = m.frame;
 		this.direction = striker.facing;
-		this.drive = e.type === 'parry' ? 0.46 : (e.type === 'heavy' ? 0.72 : 0.51) + 0.28 * combo;
+		this.drive =
+			e.type === 'parry'
+				? 0.46
+				: striker.weaponPerfect
+					? 1
+					: (e.type === 'heavy' ? 0.72 : 0.51) + 0.28 * combo;
 	}
 
 	frame(m: Match, reduced: boolean, aspect: number, impact: number, touch: boolean) {
@@ -75,6 +87,7 @@ class DuelCamera {
 		const span = Math.abs(a.x - b.x);
 		const middle = (a.x + b.x) / 2;
 		const jump = Math.max(0, a.y, b.y);
+		const wind = Math.max(raisedWeapon(a), raisedWeapon(b));
 		const elapsed = m.frame - this.frameAt;
 		const reset = elapsed < 0 || elapsed > 24 || Math.abs(this.aspect - aspect) > 0.01;
 		this.frameAt = m.frame;
@@ -97,7 +110,8 @@ class DuelCamera {
 		this.elevation = reduced
 			? 0.68
 			: mix(this.elevation, 0.68 - 0.64 * swing - 0.36 * rising, track);
-		this.lift = mix(this.lift, jump * 0.51, jump * 0.51 > this.lift ? widen : track);
+		const lift = Math.max(jump * 0.51, wind * 0.35);
+		this.lift = mix(this.lift, lift, lift > this.lift ? widen : track);
 		// A nearer fighter projects slightly wider. Track toward that side
 		// as the camera turns, especially in a narrow phone viewport.
 		const narrow = 1 - ease((aspect - 0.81) / 0.62);
@@ -108,12 +122,16 @@ class DuelCamera {
 			Math.sin(this.yaw) * Math.min(span * 0.105, 0.32) -
 			0.34 * narrow * (a.facing * fallA + b.facing * fallB);
 		this.center = mix(this.center, aim, fallA || fallB ? widen : track);
-		const height = 3.26 + 0.27 * (1 - close) + jump * 0.98 - 0.32 * swing;
+		const height = 3.26 + 0.27 * (1 - close) + Math.max(jump * 0.98, 0.8 * wind) - 0.32 * swing;
 		// Reserve the lower corners for the virtual stick and buttons.
 		// Limit the pullback at long range to keep silhouettes readable.
 		const controls =
 			touch && aspect > 1 ? Math.min(4.45, (span + 1.26) / Math.max(0.86, aspect - 0.84)) : 0;
-		const target = Math.max(height, controls, (span + 1.82 + 0.64 * (fallA + fallB)) / aspect);
+		const target = Math.max(
+			height,
+			controls,
+			(span + 1.82 + 1.11 * wind + 0.64 * (fallA + fallB)) / aspect
+		);
 		this.field = mix(this.field, target, target > this.field ? widen : orbit);
 		const x = this.center;
 		const y = 1.12 + this.lift + Math.max(0, this.field - height) * 0.16;
@@ -178,7 +196,9 @@ export class Director {
 			e.type === 'ko'
 				? 1.5
 				: e.type === 'heavy' || e.punish
-					? 1
+					? m.fighters[e.side].weaponPerfect
+						? 1.24
+						: 1
 					: e.type === 'parry'
 						? e.action === 'dash'
 							? 0.2

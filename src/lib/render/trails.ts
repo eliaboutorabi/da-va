@@ -294,6 +294,9 @@ export class Trails {
 	constructor() {
 		this.root.add(this.streams.mesh);
 	}
+	get reducedMotion() {
+		return this.intensity < 1;
+	}
 	begin(time: number, reduced: boolean, compact: boolean) {
 		this.intensity = reduced ? 0.47 : 1;
 		this.density = reduced ? 0.35 : compact ? 0.61 : 1;
