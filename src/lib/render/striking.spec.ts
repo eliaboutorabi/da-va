@@ -150,3 +150,42 @@ test.each(ids)('%s brings the kicking boot around the supporting knee on both si
 		actor.dispose();
 	}
 });
+
+test.each(ids)('%s keeps the checking wrist outside the head and moves it continuously', (id) => {
+	const actor = createFighter(id, drivers);
+	const [fighter, opponent] = createMatch(id, 'rostam').fighters;
+	const cup = id === 'jamshid' || id === 'fatemeh-khanum';
+	const rear = actor.root.getObjectByName('rear fist')!;
+	const lead = actor.root.getObjectByName('lead fist')!;
+	const head = actor.root.getObjectByName('head')!;
+	fighter.x = 0;
+	opponent.x = 1.3;
+	try {
+		for (const action of [...strikes, 'kick', 'roundhouse'] as const) {
+			const { startup, active, recovery } = basics[action];
+			const duration = startup + active + recovery;
+			const kick = action === 'kick' || action === 'roundhouse';
+			const cover = !kick && (cup || action === 'cross') ? rear : lead;
+			const previous = new Vector3();
+			let travel = 0,
+				clearance = Infinity;
+			for (let tick = -6; tick <= duration; tick++) {
+				fighter.action = tick < 0 ? 'idle' : action;
+				fighter.progress = Math.max(0, tick / duration);
+				fighter.time += 1 / FPS;
+				actor.pose(fighter, 1, opponent);
+				if (tick >= 0) {
+					travel = Math.max(travel, previous.distanceTo(cover.position));
+					clearance = Math.min(clearance, cover.position.distanceTo(head.position));
+				}
+				previous.copy(cover.position);
+			}
+			// The fast punching hand can travel further. The checking hand
+			// should never leap a forearm length in one simulation tick.
+			expect(travel, action).toBeLessThan(24);
+			expect(clearance, action).toBeGreaterThan(25);
+		}
+	} finally {
+		actor.dispose();
+	}
+});
