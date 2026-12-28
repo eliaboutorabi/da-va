@@ -420,6 +420,7 @@
 	let loadingPass = 0;
 	function shuffle(s: Side) {
 		if (rolling !== null || guide || !menu) return;
+		audio.cancelSelection();
 		const run = drawFighters(picks[s], picks[1 - s]);
 		const chosen = run[run.length - 1];
 		// Only download the winning portrait. The reel reuses the sixteen
@@ -508,6 +509,7 @@
 		audio.setMuted(muted);
 		if (!muted) {
 			audio.unlock();
+			if (menu && !guide && rolling === null) audio.announceSelection(picks[active]);
 			audio.play('select');
 		}
 	}
@@ -523,6 +525,7 @@
 		if (rolling !== null) return;
 		active = side;
 		audio.play('select', side === 0 ? -0.62 : 0.62);
+		audio.announceSelection(picks[side]);
 	}
 	function choose(id: FighterId, side: Side = active) {
 		if (rolling !== null) return;
@@ -530,6 +533,7 @@
 		const other = side === 0 ? 1 : 0;
 		if (picks[other] === id) return;
 		picks[side] = id;
+		audio.announceSelection(id);
 		audio.play(id, side === 0 ? -0.62 : 0.62);
 	}
 	function cycle(s: Side, d: number, vertical = false) {
@@ -675,6 +679,7 @@
 	}
 	function controls() {
 		if (rolling !== null) return;
+		audio.cancelSelection();
 		lessonSide = active;
 		moves = 0;
 		guide = true;
@@ -683,6 +688,7 @@
 	}
 	function voices(allTakes = false) {
 		if (rolling !== null) return;
+		audio.cancelSelection();
 		changeView(!allTakes && ballots.length > 0);
 		moves = 3;
 		guide = true;
@@ -1102,14 +1108,7 @@
 					aria-pressed={s >= 0}
 					aria-label={roster[id].name}
 					title={roster[id].name}
-					onclick={() => {
-						if (rolling !== null) return;
-						if (s === -1) choose(id);
-						else {
-							active = s as Side;
-							audio.play(id, s === 0 ? -0.62 : 0.62);
-						}
-					}}
+					onclick={() => choose(id, s === -1 ? active : (s as Side))}
 				>
 					<span><img src={'./art/thumb/' + id + '.webp'} alt="" /></span>
 					{#if s >= 0}<b>{playerTags[s]}</b>{/if}

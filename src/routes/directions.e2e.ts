@@ -7,6 +7,70 @@ async function ready(page: Page) {
 	await page.locator('#svelte-announcer').waitFor({ state: 'attached' });
 }
 
+declare function recordSelection(id: string): Promise<void>;
+
+test('the announcer speaks settled selections, skips passing faces and respects mute', async ({
+	page
+}) => {
+	const calls: string[] = [];
+	await page.exposeFunction('recordSelection', (id: string) => {
+		calls.push(id);
+	});
+	// A downloaded name may never play. Follow each buffer to its actual start.
+	await page.addInitScript(() => {
+		const names = new WeakMap<ArrayBuffer | AudioBuffer, string>();
+		/* eslint-disable @typescript-eslint/unbound-method -- Forward calls with their original receivers. */
+		const read = Response.prototype.arrayBuffer;
+		const decode = BaseAudioContext.prototype.decodeAudioData;
+		const play = AudioBufferSourceNode.prototype.start;
+		/* eslint-enable @typescript-eslint/unbound-method */
+		Response.prototype.arrayBuffer = async function () {
+			const bytes = await read.call(this);
+			const id = this.url.match(/\/audio\/selection\/([\w-]+)\.mp3/)?.[1];
+			if (id) names.set(bytes, id);
+			return bytes;
+		};
+		BaseAudioContext.prototype.decodeAudioData = async function (bytes, ...callbacks) {
+			const buffer = await decode.call(this, bytes, ...callbacks);
+			const id = names.get(bytes);
+			if (id) names.set(buffer, id);
+			return buffer;
+		};
+		AudioBufferSourceNode.prototype.start = function (...args) {
+			play.apply(this, args);
+			const id = this.buffer && names.get(this.buffer);
+			if (id) void recordSelection(id);
+		};
+	});
+	await page.emulateMedia({ reducedMotion: 'no-preference' });
+	const start = new Date('2026-02-01T00:00:00Z');
+	await page.clock.install({ time: start });
+	await ready(page);
+	await page.locator('.roster button[data-id="kaveh"]').click();
+	await expect.poll(() => calls).toEqual(['kaveh']);
+
+	// Freeze time so even a busy runner sends the three keys inside the debounce window.
+	await page.clock.pauseAt(new Date(start.getTime() + 60_000));
+	for (const key of ['d', 'd', 's']) await page.keyboard.press(key);
+	const player = page.locator('.fighter.side0');
+	await expect(player).toHaveAttribute('data-fighter', 'simurgh');
+	await page.clock.resume();
+	await expect.poll(() => calls).toEqual(['kaveh', 'simurgh']);
+
+	const draw = page.getByRole('button', { name: 'انتخاب تصادفی مبارز' });
+	await draw.click();
+	await expect(draw).toHaveAttribute('aria-busy', 'false');
+	const winner = (await player.getAttribute('data-fighter'))!;
+	await expect.poll(() => calls).toEqual(['kaveh', 'simurgh', winner]);
+
+	await page.getByRole('button', { name: 'قطع صدا' }).click();
+	const mutedPick = winner === 'kaveh' ? 'simurgh' : 'kaveh';
+	await page.locator(`.roster button[data-id="${mutedPick}"]`).click();
+	await expect(player).toHaveAttribute('data-fighter', mutedPick);
+	await page.clock.fastForward(1500);
+	expect(calls).toEqual(['kaveh', 'simurgh', winner]);
+});
+
 test('the question mark flashes six candidates, locks the reveal and keeps the opponent', async ({
 	page
 }) => {

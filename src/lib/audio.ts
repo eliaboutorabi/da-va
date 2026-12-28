@@ -1176,6 +1176,17 @@ export class GameAudio {
 		if (kind === 'fall') voice.fall = now + 0.7;
 	}
 
+	announceSelection(id: FighterId) {
+		if (this.scene !== 'menu' || this.muted || this.abort.signal.aborted || document.hidden) return;
+		this.unlock();
+		if (this.bed)
+			this.announcer?.select(id, this.bed, this.echo, (seconds) => this.duck(seconds, 0.37));
+	}
+
+	cancelSelection() {
+		if (this.scene === 'menu') this.announcer?.stop();
+	}
+
 	private menuCue(bank: AudioBuffer, name: MenuSound, pan: number, elapsed = 0) {
 		if (!this.context || !this.bed || this.muted) return;
 		this.menu ??= new MenuAudio(this.context, bank, this.bed, cues);
