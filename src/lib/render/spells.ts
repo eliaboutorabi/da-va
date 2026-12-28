@@ -1,3 +1,4 @@
+import { orrery, liftStone, tideCrown, roseBreath } from './invocation';
 import { counterArt } from './counter-art';
 import { WeaponWake } from './weapon-wake';
 import { type Group, Vector3 } from 'three';
@@ -135,102 +136,25 @@ export class Spells extends Trails {
 		}
 	}
 	private charge(f: FighterState, tint: string, phase: number) {
-		const t = phase * 0.53;
+		const t = phase * (this.reducedMotion ? 0.29 : 1);
 		const fade = unit(phase * 4) * unit((1.31 - phase) * 4);
-		for (const [index, point] of [lead, rear].entries()) {
-			this.glow(tint, fade * 0.79, point.x, point.y, point.z, 0.24);
-			for (let i = 0; i < 14; i++) {
-				const u = (t * 1.6 + rand(i + 127 + index * 14)) % 1,
-					a = i * 2.4 + u * 2,
-					r = (1 - u) * (0.55 + 0.53 * rand(i));
-				const dx = r * Math.sin(a),
-					dz = r * Math.cos(a),
-					dy = (rand(i + 31) - 0.43) * r * 1.9;
-				this.arc(
-					i % 4 ? tint : pearl,
-					bell(u) * fade,
-					0.01,
-					point.x + dx,
-					point.y + dy,
-					point.z + dz,
-					point.x + dx * 0.75,
-					point.y + dy * 0.67,
-					point.z + dz * 0.7
-				);
-			}
-		}
-		const hand = lead.x > rear.x ? lead : rear;
 		switch (f.id) {
 			case 'rostam':
 			case 'kaveh':
 			case 'div-e-sepid':
-			case 'akvan': {
-				// The terrace starts lifting towards the raised arms before the slam.
-				const ice = f.id === 'div-e-sepid';
-				for (let i = 0; i < 27; i++) {
-					const u = (rand(i) + t * 0.87) % 1;
-					const a = i * 2.4 + t * 3,
-						r = 0.52 + rand(i + 22) * 0.26;
-					const x = 0.12 + Math.cos(a) * r,
-						y = 1.97 * u,
-						z = Math.sin(a) * r;
-					const size = (0.023 + 0.048 * rand(i + 137)) * bell(u) * fade;
-					const mesh = ice ? this.shards : this.rocks;
-					mesh.add(
-						ice ? '#b3eaff' : '#68443a',
-						this.world(x),
-						y,
-						z,
-						size,
-						(ice ? 2.1 : 0.73) * size,
-						size * 0.67,
-						a,
-						1.8 * u,
-						t * 6
-					);
-					this.arc(
-						tint,
-						bell(u) * fade * 0.58,
-						0.011,
-						x - 0.03 * Math.cos(a),
-						y - 0.097,
-						z,
-						x,
-						y,
-						z
-					);
-				}
-				if (f.id === 'kaveh')
-					this.spray(gold, 0.08 + 0.56 * phase, 42, 0, 0.04, 0, 0.92, 3.61, 0, 1.6, fade);
+			case 'akvan':
+				liftStone(this, f, head, tint, fade, t);
 				break;
-			}
 			case 'jamshid':
 				this.sun(tint, fade * 0.66, head, t, true);
 				break;
 			case 'gordafarid':
-				this.wings(tint, 0.11, fade * 0.56, t);
+				this.wings(tint, 0.11, fade * 0.26, t);
 				break;
 			case 'rudabeh':
 			case 'sudabeh':
-				this.petals(f, 0.04, 1.05, 31, fade, t);
-				if (f.id === 'sudabeh') {
-					for (const p of [lead, rear]) {
-						this.arc(
-							tint,
-							0.68 * fade,
-							0.13,
-							p.x,
-							p.y,
-							p.z,
-							p.x + 0.12,
-							p.y + 0.47,
-							p.z,
-							0.13,
-							0.16 * Math.cos(t * 11),
-							mist
-						);
-					}
-				}
+				this.petals(f, -0.43, 0.93, 15, fade, 0.49 * t);
+				if (f.id === 'sudabeh') roseBreath(this, head, tint, fade, t);
 				break;
 			case 'simurgh':
 			case 'manticore': {
@@ -258,37 +182,10 @@ export class Spells extends Trails {
 				break;
 			}
 			case 'anahita':
-				for (let i = 0; i < 2; i++)
-					this.circle(
-						tint,
-						fade * 0.69,
-						0.06,
-						0.12,
-						0.69,
-						1.21,
-						t * 11 + i * pi,
-						0.076,
-						1.13,
-						0,
-						water
-					);
+				tideCrown(this, head, lead.y > rear.y ? lead : rear, tint, fade, phase);
 				break;
 			case 'ibn-sina':
-				for (let i = 0; i < 3; i++) {
-					const a = t * 5 + (tau * i) / 3;
-					this.circle(
-						i ? tint : gold,
-						fade,
-						0.5 * (lead.x + rear.x),
-						hand.y,
-						0.235,
-						0,
-						a,
-						0.016,
-						0.99,
-						0.29 * Math.cos(a)
-					);
-				}
+				orrery(this, lead, rear, fade, t);
 				break;
 			case 'barbad':
 				for (let i = 0; i < 6; i++) {
@@ -357,13 +254,13 @@ export class Spells extends Trails {
 				for (const side of [-1, 1]) {
 					this.arc(
 						tint,
-						0.66 * fade,
-						0.15,
+						0.48 * fade,
+						0.14,
 						-0.31,
 						1.37,
-						0.27 * side,
-						-0.36,
-						2.27,
+						0.34 * side,
+						-1.14,
+						1.81,
 						0.47 * side,
 						0.28,
 						0.24 * Math.sin(t * 9),
