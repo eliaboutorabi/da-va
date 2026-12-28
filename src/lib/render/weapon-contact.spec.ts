@@ -95,7 +95,9 @@ test.each(ids.flatMap((id) => [true, false].map((fitted) => ({ id, fitted }))))(
 						blade.localToWorld(tip.fromArray(point));
 						expect(blade.visible).toBe(true);
 						if (fitted) {
-							expect(hand!.morphTargetInfluences![2]).toBe(1);
+							const pose = hand!.morphTargetInfluences!;
+							// The fist stays closed through both diagonal grip shapes.
+							expect(pose[2] + pose[8] + pose[9]).toBe(1);
 							const center = hand!.localToWorld(new Vector3(0, -7, 3));
 							expect(center.distanceTo(blade.getWorldPosition(wrist))).toBeLessThan(0.001);
 						}

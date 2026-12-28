@@ -1,4 +1,5 @@
 import { response } from './response';
+import { staffGuide } from './staff';
 import { barbatRig } from './barbat-rig';
 import { signatures } from './signature';
 import { finales } from './finale';
@@ -179,11 +180,11 @@ function grip(weapon: Mesh, palmDepth = 3) {
 	const rotation = new Quaternion();
 	const lastTangent = new Vector3(),
 		lastArm = new Vector3();
-	return (hand: Mesh, angle: number, dt: number, swing = 0, reach = 0, carry = 0) => {
+	return (hand: Mesh, angle: number, dt: number, swing = 0, reach = 0, carry = 0, guide = 0) => {
 		shaft.set(-Math.sin(angle), Math.cos(angle), 0);
 		// Directional cuts travel from outside the shoulder towards the
 		// centre line. Lead with the tip while keeping the grip off the ribs.
-		if (reach) shaft.z = (-swing * hand.position.z) / reach;
+		if (reach) shaft.z = (-swing * hand.position.z) / reach - guide * 0.89;
 		shaft.normalize();
 		forearm.set(0, -1, 0).applyQuaternion(hand.quaternion);
 		// A diagonal grip lets the haft run across the palm while keeping
@@ -239,20 +240,20 @@ type Chamber = readonly [
 	leadY: number
 ];
 const chambers: Record<FighterId, Chamber> = {
-	rostam: [0, 87, 56, 0.98, 68, 66],
-	zahak: [11, 68, 50, 1.02, 76, 55],
+	rostam: [-19, 92, 47, 0.95, 62, 56],
+	zahak: [-24, 52, 42, 0.86, 63, 46],
 	gordafarid: [9, 24, 42, -1.3, 72, 58],
 	'ibn-sina': [26, 27, 42, -0.65, 80, 42],
-	kaveh: [1, 80, 53, 0.61, 61, 59],
-	anahita: [39, 33, 44, -0.89, 74, 72],
-	'div-e-sepid': [2, 90, 70, 0.96, 78, 60],
-	sudabeh: [38, 38, 46, -0.79, 68, 42],
+	kaveh: [-11, 88, 47, 0.51, 65, 36],
+	anahita: [39, 33, 44, -0.89, 46, 62],
+	'div-e-sepid': [-21, 93, 62, 1.04, 79, 46],
+	sudabeh: [38, 38, 46, -0.79, 39, 61],
 	jamshid: [36, 41, 39, -0.53, 80, 54],
-	akvan: [9, 79, 62, 0.87, 61, 72],
-	barbad: [3, 63, 50, 0.81, 62, 60],
-	'fatemeh-khanum': [1, 72, 50, 0.68, 54, 30],
-	ezhdeha: [9, 71, 62, 0.64, 74, 66],
-	rudabeh: [-4, 76, 53, 0.88, 75, 54],
+	akvan: [-18, 74, 56, 0.74, 65, 40],
+	barbad: [-20, 41, 46, 0.69, 58, 51],
+	'fatemeh-khanum': [-21, 48, 41, 0.72, 50, 27],
+	ezhdeha: [-26, 41, 53, 1.09, 68, 52],
+	rudabeh: [-13, 90, 49, 0.59, 65, 31],
 	simurgh: [52, 39, 48, -0.98, 63, 78],
 	manticore: [3, 39, 65, 0.98, 58, 66]
 };
@@ -398,7 +399,6 @@ export function createFighter(id: FighterId, costume?: Costume) {
 
 	const gear = !costume || cup || bard || smith ? equipment(id) : {};
 	// The lute has two contacts, one at the frets and one on the soundboard.
-
 	let playing = 0;
 	const back = gear.back && (!costume || smith || bard) ? accessory(gear.back, 'mantle') : null;
 	const strings = bard && back ? barbatRig(back) : null;
@@ -415,6 +415,7 @@ export function createFighter(id: FighterId, costume?: Costume) {
 	const club = hero || div || smith;
 	const [gripX, gripY, gripZ, incline, leadX, leadY] = chambers[id];
 	const thrust = warrior || scholar || sovereign;
+	const staff = thrust ? staffGuide(id, blade, limbs[0].hand) : undefined;
 	const restingWrist = new Quaternion();
 	const plait = costume && braid ? royalBraid(body, head, torso) : null;
 	const hair = gear.hair ? part(gear.hair, 'hair') : null;
@@ -551,6 +552,7 @@ export function createFighter(id: FighterId, costume?: Costume) {
 		const draw = armed ? envelope(p, 0, beat * (technique ? 0.54 : 0.46), lastImpact + 0.22, 1) : 0;
 		const weaponLift = freeSwing ? envelope(p, 0, beat * 0.48, beat * 0.53, beat * 0.92) : 0;
 		const coil = weaponLift * charge;
+		const support = staff ? ease((weaponLift - 0.18) / 0.74) : 0;
 		const cut = freeSwing
 			? envelope(p, beat * 0.48, beat * 0.97, lastImpact, 0.9)
 			: armed
@@ -1738,6 +1740,7 @@ export function createFighter(id: FighterId, costume?: Costume) {
 			// face the lens. Solve both hands in the instrument frame last.
 			const contact = near ? strings?.pick : strings?.fret;
 			if (contact) wrist.lerp(contact.wrist, contact.weight);
+			if (!near && support && staff) wrist.lerp(staff.aim(), support);
 			const extension = near ? Math.max(handStrike, cast, riposte, forge, cut) : handStrike;
 			arm.pole.y = overhead + (smith && near ? 0.86 * forge * (1 - arcUp) : 0);
 			arm.pole.z = 0.38 + 0.24 * guard + 0.23 * extension + (queen ? 0.6 : 0.38) * fall;
@@ -1769,6 +1772,7 @@ export function createFighter(id: FighterId, costume?: Costume) {
 				if (!p) turnStep *= 0.34;
 				else if (!trickster || p > beat) turnStep *= 0.62;
 			}
+			if (!near && support) arm.pole.z = mix(arm.pole.z, 0.28, support);
 			if (contact) arm.pole.z = mix(arm.pole.z, near ? 0.46 : 0.14, contact.weight);
 			arm.solve(turnStep, Math.max(sideClearance, elbowRoom) * (1 - 0.68 * (contact?.weight ?? 0)));
 			const force = near ? Math.max(handStrike, riposte, draw) : handStrike;
@@ -1831,6 +1835,10 @@ export function createFighter(id: FighterId, costume?: Costume) {
 				hand.userData.strings = contact.weight;
 				hand.quaternion.slerp(contact.turn, contact.weight);
 			}
+			if (!near && staff) {
+				hand.userData.support = support;
+				if (support) hand.quaternion.slerp(staff.turn, support);
+			}
 			if ((smith || grasp) && near) {
 				haft = mix(
 					0.38 +
@@ -1881,7 +1889,8 @@ export function createFighter(id: FighterId, costume?: Costume) {
 					unsheathe ? Infinity : armStep,
 					swing,
 					armed ? tipRadius : 0,
-					carryHammer
+					carryHammer,
+					support * (warrior ? 1 : 0.58)
 				);
 				if (!smith) {
 					hand.quaternion.slerp(restingWrist, 1 - draw);

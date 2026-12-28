@@ -200,3 +200,8 @@ export function handleRadius(id: FighterId) {
 }
 
 export const gripAngle = 0.48;
+
+// Distances above the lower hand in the finished (extended) mesh.
+export function gripSpacing(id: FighterId) {
+	return id === 'gordafarid' ? 52 : id === 'jamshid' ? 41 : id === 'ibn-sina' ? 42 : 0;
+}

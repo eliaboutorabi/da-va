@@ -341,6 +341,7 @@ export function makeHands(id: FighterId, instance: Object3D, map?: Texture) {
 				18
 			);
 			if (impact && !palmStrike && p > 0.12 && dt !== 0) amount = 0;
+			held = Math.max(held, Number(wrist.userData.support ?? 0));
 			const strings = Number(wrist.userData.strings ?? 0);
 			const free = (1 - held) * (1 - strings);
 			const extended = smoothstep(amount, 0.44, 1);

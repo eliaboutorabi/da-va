@@ -74,3 +74,44 @@ test.each(ids)(
 		}
 	}
 );
+
+test.each(['gordafarid', 'ibn-sina', 'jamshid'] as const)(
+	'%s supports the pole with the other hand while charging',
+	(id) => {
+		const model = createFighter(id, () => ({ sync() {}, dispose() {} }));
+		const rig = makeHands(id, new Group());
+		const grip = (name: string, s: 1 | -1) =>
+			rig.attach(
+				s,
+				model.root.getObjectByName(name + ' forearm')!,
+				model.root.getObjectByName(name + ' fist')!
+			);
+		const front = grip('lead', 1),
+			rear = grip('rear', -1);
+		const m = practicePair(id, 'rostam'),
+			[me, other] = m.fighters;
+		const blade = model.root.getObjectByName('weapon')!;
+		const shaft = new Vector3(),
+			center = new Vector3();
+		const release = holdFrame(id) + windTicks(id);
+		let contact = 0;
+		try {
+			for (let i = 0; i < release + 10; i++) {
+				step(m, [{ ...neutral(), weapon: i < release }, neutral()]);
+				model.pose(me, 1, other);
+				center.copy(front.pose(me, 0)).sub(rear.pose(me, blade.scale.x));
+				if (!me.weaponHolding) continue;
+				shaft.set(0, 1, 0).applyQuaternion(blade.quaternion);
+				const h = center.dot(shaft);
+				expect(h).toBeGreaterThan(37);
+				expect(h).toBeLessThan(55);
+				expect(center.addScaledVector(shaft, -h).length()).toBeLessThan(0.5);
+				contact++;
+			}
+			expect(contact).toBeGreaterThan(10);
+		} finally {
+			rig.dispose();
+			model.dispose();
+		}
+	}
+);

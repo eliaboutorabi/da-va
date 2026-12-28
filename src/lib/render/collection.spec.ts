@@ -110,7 +110,8 @@ test.each(fitted)('%s keeps the fitted skin, weapon grip and facial rig aligned'
 			if (action === 'weapon') {
 				expect(weapon.visible).toBe(true);
 				// Check the live fingers, independent of the hidden scan's grip.
-				expect(palm.morphTargetInfluences![2]).toBe(1);
+				const pose = palm.morphTargetInfluences!;
+				expect(pose[2] + pose[8] + pose[9]).toBe(1);
 				const target = new Vector3(0, -7, 3).applyMatrix4(palm.matrixWorld);
 				expect(target.distanceTo(weapon.getWorldPosition(points))).toBeLessThan(0.001);
 			}

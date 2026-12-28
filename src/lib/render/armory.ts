@@ -1,6 +1,6 @@
 import type { MeshPhongMaterial } from 'three';
 import type { FighterId } from '../game/types';
-import { handleRadius, fits } from './hand-fit';
+import { handleRadius, fits, gripSpacing } from './hand-fit';
 import { hand as forgeHammer } from './smith';
 import { Sculpt, alloys, highlights } from './sculpt';
 
@@ -42,8 +42,26 @@ const proportions: Record<FighterId, [extension: number, breadth: number]> = {
 export function weapon(id: FighterId, material: MeshPhongMaterial) {
 	const b = id === 'kaveh' ? forgeHammer() : new Sculpt();
 	const [x, y, z] = shape(b, id);
-	const mesh = b.mesh(material);
 	const [extension, breadth] = proportions[id];
+	const support = gripSpacing(id);
+	if (support) {
+		// Leave a leather section between the brass rings for the second hand.
+		const center = 9 + (support - 9) / extension;
+		const radius = handleRadius(id) / breadth;
+		for (let i = -3; i <= 3; i++) {
+			const h = center + i * 1.58;
+			b.loft(
+				lacquer,
+				[
+					[h - 0.8, radius * 0.95],
+					[h, radius],
+					[h + 0.8, radius * 0.95]
+				],
+				12
+			);
+		}
+	}
+	const mesh = b.mesh(material);
 	const span = (h: number) => 1 + Math.min(1, Math.max(0, (h - 9) / 12)) * (breadth - 1);
 	const length = (h: number) => h + Math.max(0, h - 9) * (extension - 1);
 	const positions = mesh.geometry.attributes.position;
@@ -68,7 +86,7 @@ export function weapon(id: FighterId, material: MeshPhongMaterial) {
 	return mesh;
 }
 
-function haft(b: Sculpt, h: number, base = wood, trim = gold) {
+function haft(b: Sculpt, h: number, base = wood, trim = gold, socket = 0) {
 	b.loft(
 		base,
 		[
@@ -76,7 +94,14 @@ function haft(b: Sculpt, h: number, base = wood, trim = gold) {
 			[-12, 2.55],
 			[-8, 2.25],
 			[9, 2.14],
-			[Math.max(11, h * 0.65), 2.48],
+			...(socket
+				? ([
+						[socket - 8, 2.18],
+						[socket - 6, 1.44],
+						[socket + 6, 1.44],
+						[socket + 8, 2.23]
+					] as [number, number][])
+				: [[Math.max(11, h * 0.65), 2.48] as [number, number]]),
 			[h, 2.77]
 		],
 		10
@@ -601,7 +626,7 @@ function shape(b: Sculpt, id: FighterId): number[] {
 			oxTrim(b);
 			return [19, 61, 0];
 		case 'gordafarid':
-			haft(b, 67, wood, silver);
+			haft(b, 67, wood, silver, 45.4);
 			b.loft(
 				silverLit,
 				[
@@ -622,7 +647,7 @@ function shape(b: Sculpt, id: FighterId): number[] {
 					[0, 63, 0, 3],
 					[side * 6, 54, 0, 3.32],
 					[side * 8, 50, 2, 1.81],
-					[side * 7, 43, 3, 0.23]
+					[side * 7, 49, 3, 0.23]
 				]);
 			}
 			spearHead(b);
@@ -630,7 +655,7 @@ function shape(b: Sculpt, id: FighterId): number[] {
 		case 'ibn-sina':
 		case 'jamshid': {
 			const sage = id === 'ibn-sina';
-			haft(b, 61, sage ? lacquer : gold);
+			haft(b, 61, sage ? lacquer : gold, gold, 36.1);
 			b.loft(bronze, [
 				[44, 3],
 				[54, 3.2],
@@ -665,7 +690,7 @@ function shape(b: Sculpt, id: FighterId): number[] {
 					const radius = 2.28 + 2.16 * Math.min(1, i / 6);
 					coil.push([
 						Math.cos(i * 0.46) * radius,
-						19 + i * 1.42,
+						42.7 + i * 0.47,
 						Math.sin(i * 0.46) * radius,
 						0.16 + i * 0.081
 					]);
