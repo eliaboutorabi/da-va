@@ -1,3 +1,4 @@
+import { castThorns, kickWake, falcon, venom, overturn } from './sky-art';
 import { avalanche, lion, forge, shock, rift } from './earth-art';
 import { orrery, liftStone, tideCrown, roseBreath } from './invocation';
 import { counterArt, propPoint } from './counter-art';
@@ -150,7 +151,7 @@ export class Spells extends Trails {
 				this.sun(tint, fade * 0.66, head, t, true);
 				break;
 			case 'gordafarid':
-				this.wings(tint, 0.11, fade * 0.26, t);
+				falcon(this, tint, 0.11, fade * 0.32, t);
 				break;
 			case 'rudabeh':
 			case 'sudabeh':
@@ -162,7 +163,7 @@ export class Spells extends Trails {
 				const feather = f.id === 'simurgh';
 				for (let i = 0; i < 14; i++) {
 					const a = t * 0.93 + (tau * i) / 14;
-					const x = head.x + 0.81 * Math.sin(a),
+					const x = head.x - 0.37 + 0.87 * Math.sin(a),
 						y = head.y + 0.72 * Math.cos(a),
 						z = -0.46 + 0.11 * Math.sin(a * 3 + t * 8);
 					const s = fade * (0.82 + 0.16 * Math.sin(a * 7));
@@ -378,63 +379,13 @@ export class Spells extends Trails {
 					}
 				break;
 			case 'gordafarid':
-				this.trail(f, root, true, life, true);
-				if (big) this.wings(tint, f.y, life, t);
+				anchor(root, f, 'lead boot', lead);
+				anchor(root, f, 'rear boot', rear);
+				kickWake(this, f, tint, age, lead.x > rear.x ? lead : rear);
 				break;
-			case 'zahak': {
-				if (forward) {
-					this.arc(
-						tint,
-						cast,
-						0.18,
-						hand.x,
-						hand.y,
-						hand.z,
-						move.reach,
-						0.04,
-						0,
-						0.28,
-						-0.25,
-						mist
-					);
-					return;
-				}
-				const y = down ? 1.94 : 1.4 * height + foe.y;
-				for (const i of [-1, 1]) {
-					const hit = bell((age + 6 - (i + 1) * (big ? 3.5 : 0)) / 21);
-					const z = i * 0.28;
-					const startY = down ? 0.1 : head.y + 0.15;
-					this.arc(
-						tint,
-						0.57 * hit,
-						0.15,
-						-0.24,
-						startY,
-						z,
-						end,
-						y + i * 0.09,
-						z * 0.3,
-						i * 0.41,
-						-z,
-						mist
-					);
-					this.arc(tint, hit, 0.029, -0.26, startY, z, end, y + i * 0.09, z * 0.3, i * 0.46, -z);
-					this.glow(tint, hit, end, y, z, 0.29);
-					this.spray(
-						tint,
-						(age + 2 - (i + 1) * (big ? 3.5 : 0)) / 19,
-						14,
-						end,
-						y,
-						z,
-						0.66,
-						0.21,
-						0.24,
-						1
-					);
-				}
+			case 'zahak':
+				venom(this, root, f, tint, age, move);
 				break;
-			}
 			case 'ibn-sina':
 				if (big) {
 					this.astrolabe(tint, end, age, t, life);
@@ -501,7 +452,7 @@ export class Spells extends Trails {
 				}
 				break;
 			case 'akvan':
-				if (big) this.storm(f, tint, end, age, life);
+				if (big) overturn(this, f, tint, Math.sign((foe.x - f.x) * f.facing) * end, age);
 				else {
 					this.trail(f, root, false, life, true);
 					if (down)
@@ -649,24 +600,47 @@ export class Spells extends Trails {
 			case 'simurgh':
 			case 'manticore':
 				if (big) {
-					if (id === 'simurgh') this.storm(f, tint, end, age, life);
+					if (id === 'simurgh') this.storm(f, tint, end, age, life, move);
 					else this.rain(f, tint, move, age);
 				} else if (forward) {
-					this.trail(f, root, id === 'simurgh', life, true);
-					for (let i = -1; i < 2; i++)
+					const bird = id === 'simurgh';
+					if (bird) {
+						anchor(root, f, 'lead boot', lead);
+						anchor(root, f, 'rear boot', rear);
+					}
+					const { x, y, z } = lead.x > rear.x ? lead : rear;
+					const a = bell((age + 11) / 23);
+					for (let i = -1; i < 2; i++) {
+						const dy = i * 0.14;
+						this.arc(
+							i ? tint : pearl,
+							a,
+							0.026,
+							x - 0.76,
+							y + 0.51 + dy,
+							z - 0.36,
+							end,
+							0.83 + dy,
+							0.21,
+							bird ? 0.38 : -0.12,
+							0.29
+						);
 						this.arc(
 							tint,
-							cast,
-							0.04,
-							-0.79,
-							2 + 0.21 * i,
-							-0.26,
+							a * 0.72,
+							0.082,
+							x - 0.76,
+							y + 0.51 + dy,
+							z - 0.36,
 							end,
-							0.93 + 0.17 * i,
-							0.16,
-							0.28,
-							0.23
+							0.83 + dy,
+							0.21,
+							bird ? 0.38 : -0.12,
+							0.29,
+							mist
 						);
+					}
+					if (bird) this.spray(gold, (age + 5) / 18, 29, x, y, z, 0.69, 0.53, -1.35, 1.72);
 				} else if (down && id === 'manticore') {
 					this.tail(f, root, tint, age, end);
 				} else this.volley(f, tint, move, end, age);
@@ -769,29 +743,6 @@ export class Spells extends Trails {
 			);
 		}
 		this.glow(color, alpha, q, 1.12, 0, 0.55);
-	}
-	private wings(color: string, y: number, a: number, t: number) {
-		for (const s of [-1, 1]) {
-			for (let i = 0; i < 8; i++) {
-				const u = i / 7,
-					tip = 1.54 - 0.79 * u;
-				const z = s * (0.72 + u * 0.26),
-					h = y + 1.11 + 0.71 * tip - 1.27 * u + 0.13 * Math.sin(t * 7);
-				this.arc(
-					i % 2 ? gold : color,
-					a * 0.82,
-					0.079,
-					-0.07,
-					y + 0.95,
-					s * 0.23,
-					-tip - 0.37 * u,
-					h,
-					z,
-					0.16 - u * 0.37,
-					-s * 0.41
-				);
-			}
-		}
 	}
 	private astrolabe(color: string, end: number, age: number, t: number, life: number) {
 		const x = 0.41 + (end - 0.41) * ease((age + 12) / 15);
@@ -934,14 +885,37 @@ export class Spells extends Trails {
 			);
 		}
 	}
-	private storm(f: FighterState, color: string, end: number, age: number, life: number) {
+	private storm(
+		f: FighterState,
+		color: string,
+		end: number,
+		age: number,
+		life: number,
+		move: Move
+	) {
 		const t = f.time;
 		const a = life * ease((age + 12) / 10);
-		const bird = f.id === 'simurgh';
-		const x = bird ? end : end * ease((age + 15) / 19);
+		const x = end;
+		for (let i = 0; i < move.pulses!; i++) {
+			const q = unit((age + 4 - i * move.interval!) / 16);
+			const pulse = bell(q);
+			this.circle(
+				i === 1 ? gold : pearl,
+				pulse,
+				x,
+				0.05 + 1.83 * q,
+				0.29 + 0.74 * q,
+				0.51,
+				t * 11,
+				0.033,
+				0.87,
+				0.16
+			);
+			this.glow(color, pulse, x, 0.15 + 1.67 * q, 0, 0.68, 0.32);
+		}
 		for (let i = 0; i < 7; i++) {
 			this.curve(
-				i % 3 ? color : bird ? pearl : '#ffd085',
+				i % 3 ? color : pearl,
 				a * (i % 3 ? 0.55 : 0.8),
 				i % 3 ? mist : light,
 				48,
@@ -959,16 +933,15 @@ export class Spells extends Trails {
 				r = 0.39 + 0.41 * rand(i + 87) + 0.21 * q;
 			const h = 0.014 + q * 2.63;
 			const s = bell(q) * a;
-			const mesh = bird ? this.shards : this.rocks;
-			mesh.add(
-				bird ? (i % 3 ? '#4cbbec' : gold) : '#62565e',
+			this.shards.add(
+				i % 3 ? '#4cbbec' : gold,
 				this.world(x + Math.cos(b) * r),
 				h,
 				Math.sin(b) * r,
 				0.053 * s,
-				(bird ? 0.21 : 0.081) * s,
+				0.21 * s,
 				0.046 * s,
-				bird ? 1.2 : 3 * q,
+				1.2,
 				b,
 				4 * q
 			);
@@ -981,12 +954,16 @@ export class Spells extends Trails {
 		for (let i = 0; i < (fan ? 5 : 3); i++) {
 			const t = unit((age - (move.score?.[i][0] ?? 0) + 10) / 16);
 			const a = bell(t);
+			if (a < 0.01) continue;
 			const x = 0.29 + (end - 0.29) * t * 1.6;
 			const y = fan ? 0.31 + 0.36 * i : feather ? 1.58 - 0.52 * i : 1.43 + 0.13 * i;
 			const z = 0.16 * Math.sin(i * 2);
 			const start = feather ? 1.42 : 1.89;
-			const h = start + (y - start) * t * 1.6;
-			const angle = Math.atan2(this.world(x) - this.world(0.29), h - start);
+			const skip = feather && !fan && i === 2;
+			const elevation = (p: number) =>
+				skip ? 0.073 + Math.abs(start - 0.073 - 1.61 * p) : start + (y - start) * p;
+			const h = elevation(t * 1.6);
+			const angle = Math.atan2(f.facing * (end - 0.29) * 0.01, elevation(t * 1.6 + 0.01) - h);
 			const r = feather ? 0.099 : 0.05;
 			this.shards.add(
 				feather ? '#e7feff' : '#6c8731',
@@ -998,15 +975,21 @@ export class Spells extends Trails {
 				0.033 * a,
 				-angle
 			);
-			this.arc(color, a, 0.094, 0.18, start, z, x, h, z);
+			this.curve(color, a, feather ? mist : light, 19, (u, p) => {
+				const q = t * 1.6 * (0.27 + u * 0.73);
+				p.set(0.29 + (end - 0.29) * q, elevation(q), z + 0.11 * bell(u));
+				return (feather ? 0.088 : 0.038) * bell(u);
+			});
 			this.glow(color, a * 1.4, x, h, z, 0.23);
 		}
 	}
 	private rain(f: FighterState, color: string, move: Move, age: number) {
-		for (let i = 0; i < 22; i++) {
-			const x = move.reach * (1 - i / 22);
-			const q = age - (x - move.reach) / move.wave!;
-			const t = unit((q + 5) / 23),
+		castThorns(this, f, color, age);
+		for (let i = 0; i < 24; i++) {
+			const pass = i % 2;
+			const x = move.reach * (1 - (i - pass) / 24);
+			const q = age - (x - move.reach) / move.wave! - pass * move.interval!;
+			const t = unit((q + 7) / 18),
 				a = bell(t);
 			const y = 0.13 + Math.max(0, 3 - q) * 0.39;
 			const z = 0.42 * Math.sin(i * 2.4),
@@ -1021,7 +1004,7 @@ export class Spells extends Trails {
 				0.082 * a,
 				-f.facing * 0.29
 			);
-			this.arc(color, a, 0.084, dx, y, z, dx + 0.37, y + 1.39, z);
+			this.arc(color, a * unit((6 - q) / 3), 0.053, dx, y, z, dx + 0.37, y + 1.39, z);
 			this.glow(color, a * 1.46, dx, y, z, 0.24);
 			this.spray(color, (q - 2) / 14, 7, x, 0.05, z, 0.45, 0.89, -0.18, 1.03);
 		}
