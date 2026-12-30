@@ -1,6 +1,7 @@
 import { Line3, Vector3 } from 'three';
 import { expect, test } from 'vitest';
-import { createMatch, FPS } from '../game/combat';
+import { createMatch, FPS, step } from '../game/combat';
+import { neutral } from '../game/types';
 import { basics } from '../game/moves';
 import { createFighter, type Costume } from './fighter';
 
@@ -154,3 +155,32 @@ test.each(['kick', 'roundhouse'] as const)(
 		}
 	}
 );
+
+test('a confirmed roundhouse keeps its captured guard through launch and hitstop', () => {
+	const game = createMatch('rostam', 'zahak');
+	game.phase = 'fight';
+	const [f, other] = game.fighters;
+	f.x = -0.62;
+	other.x = 0.62;
+	const model = createFighter('rostam', fitted);
+	const hand = model.root.getObjectByName('rear fist')!;
+	const idle = neutral();
+	let launched = 0;
+	try {
+		for (let i = 0; i < 90; i++) {
+			step(game, [{ ...idle, kick: i === 10 || i === 26 }, idle]);
+			model.pose(f, 1, other, 1, 0, game.freeze);
+			if (
+				f.action !== 'roundhouse' ||
+				!other.knocked ||
+				f.age > basics.roundhouse.startup + basics.roundhouse.active
+			)
+				continue;
+			launched++;
+			expect(hand.userData.kickGuard).toBe(1);
+		}
+		expect(launched).toBeGreaterThan(2);
+	} finally {
+		model.dispose();
+	}
+});

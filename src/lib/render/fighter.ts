@@ -446,6 +446,7 @@ export function createFighter(id: FighterId, costume?: Costume, useCapture = tru
 		previousHaft = 0;
 	let previousAction: Pose['action'] = 'idle';
 	let previousProgress = 0;
+	let attackingAirborneTarget = false;
 	let previousCharge = 0;
 	let gaze = 0,
 		distanceBlend = 0,
@@ -614,6 +615,10 @@ export function createFighter(id: FighterId, costume?: Costume, useCapture = tru
 		// A juggle refreshes hitstun, and an air recovery returns to a normal
 		// jump with the same action. Both restart the pose curve.
 		const restarted = (action === 'hit' || action === 'jump' || technique) && p < previousProgress;
+		// Select the motion at the start of a blow. A launcher changes
+		// the opponent's state during hitstop, before our recovery begins.
+		if (sample && (action !== previousAction || p < previousProgress || dt < 0))
+			attackingAirborneTarget = !!rival?.knocked;
 		if (action !== previousAction || dt < 0 || restarted) {
 			const entering =
 				p < 0.15 &&
@@ -995,7 +1000,7 @@ export function createFighter(id: FighterId, costume?: Costume, useCapture = tru
 			guard,
 			crouch,
 			entry,
-			!!rival?.knocked
+			attackingAirborneTarget
 		);
 		const bodyWeight = capture ? capture.weight * (1 - 0.92 * strike) : 0;
 		if (capture) {
