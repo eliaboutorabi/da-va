@@ -378,6 +378,11 @@ export function createFighter(id: FighterId, costume?: Costume, useCapture = tru
 			hand,
 			boot,
 			lastBoot: new Quaternion(),
+			lastHand: new Quaternion(),
+			lastKnee: new Vector3(),
+			lastElbow: new Vector3(),
+			lastRoom: 0,
+			room: 0,
 			arm: limb(upper, lower, hand, s, true, div),
 			leg: limb(thigh, shin, boot, s, false, div),
 			shin
@@ -436,6 +441,12 @@ export function createFighter(id: FighterId, costume?: Costume, useCapture = tru
 		lastFacing = 0;
 	const anchor = new Vector3(),
 		bitePoint = new Vector3();
+	const previousBody = new Vector3();
+	const incomingAxis = new Vector3(),
+		outgoingAxis = new Vector3();
+	const transported = new Quaternion();
+	const previousFall = new Quaternion();
+	const chamberFoot = new Vector3();
 	const previousHip = torso.position.clone();
 	const previousTorso = torso.quaternion.clone();
 	const previousHead = head.quaternion.clone();
@@ -446,6 +457,10 @@ export function createFighter(id: FighterId, costume?: Costume, useCapture = tru
 		previousHaft = 0;
 	let previousAction: Pose['action'] = 'idle';
 	let previousProgress = 0;
+	let previousAttack = false;
+	let linked = false;
+	let repeatKick = false;
+	let returning = false;
 	let attackingAirborneTarget = false;
 	let previousCharge = 0;
 	let gaze = 0,
@@ -614,12 +629,20 @@ export function createFighter(id: FighterId, costume?: Costume, useCapture = tru
 		// than snapping both hands and the kicking leg back to guard.
 		// A juggle refreshes hitstun, and an air recovery returns to a normal
 		// jump with the same action. Both restart the pose curve.
-		const restarted = (action === 'hit' || action === 'jump' || technique) && p < previousProgress;
+		const restarted = (action === 'hit' || action === 'jump' || !!move) && p < previousProgress;
 		// Select the motion at the start of a blow. A launcher changes
 		// the opponent's state during hitstop, before our recovery begins.
 		if (sample && (action !== previousAction || p < previousProgress || dt < 0))
 			attackingAirborneTarget = !!rival?.knocked;
 		if (action !== previousAction || dt < 0 || restarted) {
+			linked = previousAttack && !!move && !superMove;
+			repeatKick = linked && previousAction === 'kick' && round && !technique;
+			returning =
+				(action === 'idle' || action === 'walk') &&
+				(previousAttack ||
+					previousAction === 'hit' ||
+					previousAction === 'rise' ||
+					previousAction === 'block');
 			const entering =
 				p < 0.15 &&
 				(move ||
@@ -629,14 +652,24 @@ export function createFighter(id: FighterId, costume?: Costume, useCapture = tru
 					action === 'victory' ||
 					action === 'ko');
 			transition =
-				dt > 0 && dt < 0.06 && (!superMove || charging < 1) && (entering || action === 'jump')
+				dt > 0 &&
+				dt < 0.06 &&
+				(!superMove || charging < 1) &&
+				(entering || returning || action === 'jump')
 					? t
 					: -Infinity;
+			previousBody.copy(body.position);
+			previousFall.copy(body.quaternion);
 			previousHip.copy(torso.position);
 			previousTorso.copy(torso.quaternion);
 			previousHead.copy(head.quaternion);
 			previousHaft = haft;
-			for (const { arm, leg, lastBoot, boot } of limbs) {
+			for (const limb of limbs) {
+				const { arm, leg, lastBoot, boot, hand, lastHand, lastKnee, lastElbow } = limb;
+				limb.lastRoom = limb.room;
+				lastHand.copy(hand.quaternion);
+				lastKnee.copy(leg.pole);
+				lastElbow.copy(arm.pole);
 				arm.previous.copy(arm.target);
 				leg.previous.copy(leg.target);
 				lastBoot.copy(boot.quaternion);
@@ -644,14 +677,25 @@ export function createFighter(id: FighterId, costume?: Costume, useCapture = tru
 			previousAction = action;
 		}
 		previousProgress = p;
+		previousAttack = !!move;
 		const carryRate =
 			holdPose && !holdPose.attack
 				? 52
 				: action === 'hit' || action === 'jump' || action === 'victory' || action === 'ko'
 					? 12
 					: 15;
+		// A link starts from the last contact pose, including its reach offset
+		// and bend directions. Give the planted leg and the returning hand
+		// time to unload without altering the next active tick.
+		const age = (t - transition) * FPS;
+		const unload = linked && move ? Math.min(9, move.startup * 0.84) : returning ? 6 : 0;
 		const carry =
-			1 - ease((t - transition + 1 / FPS) * carryRate + (superMove ? charging * 2 : impact.carry));
+			1 -
+			ease(
+				unload
+					? (age + 0.42) / unload
+					: ((age + 1) * carryRate) / FPS + (superMove ? charging * 2 : impact.carry)
+			);
 		const recoil = beat ? envelope(p, 0.54, 0.72, 0.74, 1) : 0;
 		const guardMove = !!preparation?.counter;
 		const riposte = guardMove && state.perfect ? strike : 0;
@@ -1042,6 +1086,11 @@ export function createFighter(id: FighterId, costume?: Costume, useCapture = tru
 				4.5 * impact.rebound,
 			0
 		);
+		if (carry && (linked || returning || action === 'hit' || action === 'ko')) {
+			body.position.lerp(previousBody, carry);
+			body.quaternion.slerp(previousFall, carry);
+		}
+		body.position.x += (impact.drag * facing * 100) / scale;
 		torso.position.set(hipX, hipY, hipDepth);
 		// The relaxed shoulder follows the hand that hangs lower.
 		const slope =
@@ -1240,7 +1289,8 @@ export function createFighter(id: FighterId, costume?: Costume, useCapture = tru
 		);
 		plumage?.(t, fall, low, dash, flight, strike, wind, action);
 		windCloth?.(t, free * (0.6 + dash + 0.5 * lead + 0.6 * lift + 0.31 * drag));
-		for (const { s, hand, boot, arm, leg, shin, lastBoot } of limbs) {
+		for (const limb of limbs) {
+			const { s, hand, boot, arm, leg, shin, lastBoot, lastHand, lastKnee, lastElbow } = limb;
 			const near = s === -1;
 			const ankleSwing = walkWeight * Math.max(0, s * Math.cos(gait * Math.PI * 0.5));
 			const stepHeight = ankleSwing * ankleSwing * footLift;
@@ -1248,7 +1298,7 @@ export function createFighter(id: FighterId, costume?: Costume, useCapture = tru
 			leg.start.set(
 				torso.position.x + s * 10,
 				torso.position.y,
-				hipDepth - s * 10 * build + (near ? 0 : 4 * facing)
+				torso.position.z - s * 10 * build + (near ? 0 : 4 * facing)
 			);
 			leg.target.set(
 				s * footSpan +
@@ -1349,7 +1399,7 @@ export function createFighter(id: FighterId, costume?: Costume, useCapture = tru
 				stroke.pivot(state, leg.target, pivotYaw, reachStep);
 			}
 			if (near && !legStrike) leg.target.x -= reachStep;
-			if (carry) leg.target.lerp(leg.previous, carry);
+
 			leg.pole.set(
 				near ? 0.38 + 0.57 * rest + fall + 0.2 * chamber - 0.31 * heel : 1,
 				0.28 + heel + 0.46 * chamber,
@@ -1362,6 +1412,17 @@ export function createFighter(id: FighterId, costume?: Costume, useCapture = tru
 				leg.pole.z = mix(leg.pole.z, 0.54 + 0.24 * low, balanceWeight);
 			}
 			if (near) capture?.leg(leg.start, leg.target, leg.pole, legStrike);
+			if (carry) {
+				leg.pole.lerp(lastKnee, carry);
+				leg.target.lerp(leg.previous, carry);
+			}
+			if (near && repeatKick && p < 0.83 * beat && Number.isFinite(age)) {
+				// A second kick folds the heel back under the raised knee. It
+				// never visits the standing target between the two contacts.
+				const phase = p / beat;
+				chamberFoot.set(29, 74, 52).lerp(leg.previous, 1 - ease(phase / 0.52));
+				leg.target.lerp(chamberFoot, 1 - ease((phase - 0.41) / 0.42));
+			}
 			leg.solve(dt);
 			boot.rotation.set(
 				0.04 - leap * 0.34 + steps.ankle(near),
@@ -1849,7 +1910,13 @@ export function createFighter(id: FighterId, costume?: Costume, useCapture = tru
 			}
 			if (!near && support) arm.pole.z = mix(arm.pole.z, 0.28, support);
 			if (contact) arm.pole.z = mix(arm.pole.z, near ? 0.46 : 0.14, contact.weight);
-			arm.solve(turnStep, Math.max(sideClearance, elbowRoom) * (1 - 0.68 * (contact?.weight ?? 0)));
+			if (carry) arm.pole.lerp(lastElbow, carry);
+			limb.room = mix(
+				Math.max(sideClearance, elbowRoom) * (1 - 0.68 * (contact?.weight ?? 0)),
+				limb.lastRoom,
+				carry
+			);
+			arm.solve(turnStep, limb.room);
 			const force = near ? Math.max(handStrike, riposte, draw) : handStrike;
 			// Let the palms roll inward when the wrists drop below the belt.
 			const turnHand = rest * (near ? 0.52 : 0.31);
@@ -1915,7 +1982,16 @@ export function createFighter(id: FighterId, costume?: Costume, useCapture = tru
 					hand.userData.poseWeight = Math.max(palm ? windHand : 0, release ? hitHand : 0);
 				}
 			}
+			// Transport the old palm normal to the new forearm. Only roll is
+			// inherited. Blending the old bend would bend a gripping wrist twice.
+			if (carry) {
+				incomingAxis.set(0, 1, 0).applyQuaternion(lastHand);
+				outgoingAxis.set(0, 1, 0).applyQuaternion(hand.quaternion);
+				transported.setFromUnitVectors(incomingAxis, outgoingAxis).multiply(lastHand);
+				hand.quaternion.slerp(transported, carry);
+			}
 			if (contact) {
+				hand.userData.noteTick = noteTick;
 				hand.userData.strings = contact.weight;
 				hand.quaternion.slerp(contact.turn, contact.weight);
 			}

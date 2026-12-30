@@ -12,6 +12,7 @@ export function response(id: FighterId) {
 		snap: 0,
 		settle: 0,
 		carry: 0,
+		drag: 0,
 		armStep: 0,
 		rise: 0,
 		tuck: 0,
@@ -25,10 +26,11 @@ export function response(id: FighterId) {
 	let at = -Infinity,
 		held = 0,
 		elapsed = 0;
+	let contactX = 0;
 	let landed = -Infinity,
 		flying = false,
 		previous = -Infinity;
-	return (state: Pose & { y?: number }, freeze: number) => {
+	return (state: Pose & { x?: number; y?: number }, freeze: number) => {
 		const { action, time, progress: p, airborne, knocked, reaction } = state;
 		const hit = action === 'hit';
 		const down = action === 'downed';
@@ -40,6 +42,7 @@ export function response(id: FighterId) {
 			held = elapsed = 0;
 		}
 		if (hit && !p && freeze > 0 && at !== time) {
+			contactX = state.x ?? 0;
 			at = time;
 			held = freeze;
 			elapsed = 0;
@@ -49,7 +52,17 @@ export function response(id: FighterId) {
 		const now = held ? (p > 0 ? held : Math.max(elapsed, held - freeze)) : 0;
 		pose.armStep = (now - elapsed) / FPS;
 		elapsed = now;
-		pose.carry = held ? unit((elapsed + 1) / 4) : 0;
+		// Finish compressing during the pause, so releasing it doesn't
+		// apply the remaining blend and the full knockback on one frame.
+		pose.carry = held ? 0.145 + 0.655 * unit(elapsed / Math.min(6, held)) : 0;
+		// Compress the first few centimetres of horizontal recoil. The
+		// rig catches up with the simulation over the following six ticks.
+		const since = (time - at) * FPS;
+		const travel = contactX - (state.x ?? 0);
+		pose.drag =
+			held && since < 7 && Math.abs(travel) < 1
+				? 0.73 * Math.max(-0.18, Math.min(0.18, travel)) * (1 - ease(since / 7))
+				: 0;
 		const force = weight * (0.76 + 0.24 * ease((held - 3) / 10));
 		const impact = held ? force * (0.28 + 0.48 * ease(elapsed / Math.min(held, 6))) : 0;
 		const through = impact + (1 - impact) * ease((p + 0.025) / 0.27);
@@ -70,9 +83,9 @@ export function response(id: FighterId) {
 		const bounce = unit(((time - landed) * FPS) / 10);
 		pose.rebound = Math.sin(Math.PI * bounce) * (1 - bounce) * weight;
 		pose.curl = knocked && airborne ? ease(((state.y ?? 0) - 0.03) / 0.77) : 0;
-		// Tuck the knees during the last five downed ticks, before
+		// Tuck the knees as the landing settles, before
 		// pushing off the ground. The game still controls wake-up timing.
-		const rise = down ? 0.22 * Math.pow(unit((p - 0.57) / 0.43), 1.55) : lift ? 0.22 + 0.78 * p : 0;
+		const rise = down ? 0.22 * ease((p - 0.48) / 0.52) : lift ? 0.22 + 0.78 * p : 0;
 		pose.rise = down || lift ? 1 - ease(rise) : 0;
 		pose.planted = ease(rise / 0.33);
 		pose.step = ease((rise - 0.15) / 0.57);
