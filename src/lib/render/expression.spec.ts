@@ -49,3 +49,33 @@ test('a blow and a knockout override the ordinary eyelid cycle and idle mouth', 
 		rig.material.dispose();
 	}
 });
+
+test.each(ids)('%s exhales on a body hit and grimaces on a high hit through hitstop', (id) => {
+	const rig = expression(id);
+	try {
+		const match = createMatch(id, id);
+		match.phase = 'fight';
+		const shot = new Director().frame(match, false);
+		const fighter = match.fighters[0];
+		fighter.action = 'hit';
+		fighter.progress = 0.41;
+		fighter.reaction = 'body';
+		rig.animate(match, shot, 0);
+		expect(rig.features.speech.x).toBeGreaterThan(0.4);
+		fighter.reaction = 'high';
+		rig.animate(match, shot, 0);
+		expect(rig.features.speech.x).toBe(0);
+		expect(rig.features.speech.y).toBeGreaterThan(0.34);
+		const snapshot = () => [
+			...rig.features.toArray(),
+			...rig.features.intent.toArray(),
+			...rig.features.speech.toArray()
+		];
+		const frozen = snapshot();
+		match.frame += 5;
+		rig.animate(match, shot, 0);
+		expect(snapshot()).toEqual(frozen);
+	} finally {
+		rig.material.dispose();
+	}
+});

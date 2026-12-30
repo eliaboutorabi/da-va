@@ -1,5 +1,6 @@
 import { Vector4, type BufferGeometry } from 'three';
 import type { Articulation } from '../articulation';
+import { visemes, syllables } from '../visemes';
 import { FIRST_INTRO_FRAMES, FPS, SUPER_FREEZE } from '../game/combat';
 import { openingLine } from '../game/dialogue';
 import type { FighterId, Match } from '../game/types';
@@ -8,31 +9,37 @@ import { stature } from './stature';
 import { portrait } from './portrait';
 import { fighterMaterial } from './material';
 
-// Hand timing for muted play, device speech and unavailable recordings.
-const beats = {
-	jamshid: ['77744647', '578076879', '690578', '567069'],
-	akvan: ['5857756', '905786775', '57789', '5470768'],
-	barbad: ['45067856', '87055867', '776958', '64567685'],
-	'fatemeh-khanum': ['750754456', '67506778', '905577', '69605975'],
-	ezhdeha: ['546068', '560566686', '6906459', '74656'],
-	rudabeh: ['566065576', '70578665', '756569', '546758'],
-	simurgh: ['546856476', '76765587', '67909', '765067'],
-	manticore: ['647455', '55646877', '65909', '5467567'],
-	rostam: ['36479', '5673876', '696', '576388'],
-	zahak: ['743538', '7560647', '479', '6453856'],
-	gordafarid: ['58465759', '6736558', '869', '7856'],
-	'ibn-sina': ['463578', '5450396', '4758', '546685'],
-	kaveh: ['6695', '770464659', '590699', '5746768'],
-	anahita: ['5845356', '560575745', '4668', '56458'],
-	'div-e-sepid': ['6534679', '76057467', '958', '76356'],
-	sudabeh: ['4553876', '46564758', '57869', '48476']
-} as const satisfies Record<FighterId, readonly [string, string, string, string]>;
-
-function articulate(shape: string, time: number, length: number) {
-	const phase = (time / length) * shape.length;
-	if (phase <= 0 || phase >= shape.length) return 0;
-	const i = Math.floor(phase);
-	return Number(shape[i]) * 0.11 * Math.sin(Math.PI * (phase - i)) ** 0.8;
+// When no waveform is available, keep the same sequence of lip
+// shapes. Overlap adjacent vowels but allow a bilabial stop between them.
+function rehearsal(script: string) {
+	const cues = syllables(script);
+	const closures = [...script.matchAll(/[bpm]/g)].map((m) => m.index + 0.5);
+	return (time: number, length: number, pose: Vector4) => {
+		const position = (time / length) * script.length;
+		if (position <= 0 || position >= script.length) return 0;
+		let energy = 0,
+			open = 0,
+			round = 0,
+			spread = 0,
+			dental = 0;
+		for (const { at, shape } of cues) {
+			const distance = Math.abs(position - at - 0.5);
+			const w = Math.max(0, 1 - distance * 0.61) ** 2;
+			energy += w;
+			open += shape[0] * w;
+			round += shape[1] * w;
+			spread += shape[2] * w;
+			dental += shape[3] * w;
+		}
+		let envelope = Math.min(1, position * 1.9, (script.length - position) * 1.9);
+		for (const closure of closures) {
+			const x = Math.min(1, Math.abs(closure - position) * 1.24);
+			envelope *= x * x * (3 - 2 * x);
+		}
+		const volume = envelope / Math.max(0.55, energy);
+		pose.set(round * volume, spread * volume, dental * volume, 0);
+		return open * volume * 0.86;
+	};
 }
 
 // Keep the legacy eye and lip landmarks in ZW for the procedural mesh.
@@ -173,29 +180,42 @@ export function expression(id: FighterId) {
 			`
 			);
 	};
-	const [intro, rival, superMove, victory] = beats[id];
-	const phase = intro.length * 0.41 + id.length * 0.68;
+	const script = visemes[id];
+	const intro = rehearsal(script.intro),
+		rival = rehearsal(script.rival),
+		superMove = rehearsal(script.super),
+		victory = rehearsal(script.win);
+	const phase = script.intro.length * 0.22 + id.length * 0.68;
+	const feral = id === 'ezhdeha' || id === 'manticore' || id === 'div-e-sepid' || id === 'akvan';
+	const reserved = queen || id === 'ibn-sina' || id === 'jamshid' || id === 'rudabeh';
+	const lips = features.speech;
 	let winAt: number | undefined;
 	function animate(match: Match, shot: Shot, side: number, recorded?: number | Articulation) {
 		const f = match.fighters[side];
-		const t = match.frame / FPS;
+		const t = f.time;
 		const shotTime = ((shot.intro - side * 0.41) * FIRST_INTRO_FRAMES) / FPS;
 		let mouth = 0;
 		if (f.action === 'victory') winAt ??= f.time;
 		else winAt = undefined;
 		const voice = typeof recorded === 'object' ? recorded : undefined;
+		lips.set(voice?.round ?? 0, voice?.spread ?? 0, voice?.dental ?? 0, 0);
+		const struck = f.action === 'hit' || f.action === 'thrown';
+		const pulse = Math.sin(Math.PI * f.progress);
+		const pain = struck ? 0.3 * (1 - f.progress) + 0.7 * pulse : 0;
 		if (recorded !== undefined) {
 			mouth = typeof recorded === 'number' ? recorded : recorded.open;
 		} else if (shot.intro < 1 && shotTime >= 0 && shotTime < 2.12) {
 			const challenge = openingLine(id, match.fighters[1 - side].id) === 'rival';
 			const shape = challenge ? rival : intro;
-			mouth = articulate(shape, shotTime - 0.12, 0.62 + shape.length * 0.135);
+			const length = challenge ? script.rival.length : script.intro.length;
+			mouth = shape(shotTime - 0.12, Math.min(1.95, 0.51 + length * 0.082), lips);
 		} else if (f.action === 'super') {
-			mouth = articulate(superMove, (shot.charging * SUPER_FREEZE) / FPS, 0.77);
+			// The director counts from the shout through the freeze and the attack.
+			mouth = superMove((shot.charging * SUPER_FREEZE) / FPS, 0.85, lips);
 		} else if (winAt !== undefined && f.wins === 2) {
-			mouth = articulate(victory, f.time - winAt, 1.56);
+			mouth = victory(f.time - winAt, 1.56, lips);
 		} else if (
-			f.action === 'hit' ||
+			struck ||
 			f.action === 'throw' ||
 			f.action === 'punch' ||
 			f.action === 'cross' ||
@@ -203,17 +223,50 @@ export function expression(id: FighterId) {
 			f.action === 'kick' ||
 			f.action === 'roundhouse' ||
 			f.action === 'uppercut' ||
-			f.action === 'down' ||
-			f.action === 'thrown'
+			f.action === 'special' ||
+			f.action === 'forward' ||
+			f.action === 'down'
 		) {
-			mouth = (f.action === 'hit' ? 0.64 : 0.39) * Math.sin(Math.PI * f.progress);
+			if (struck) {
+				// A body blow releases the breath. An impact at the head
+				// pulls one corner back in a grimace, then unsets the jaw.
+				const body = f.reaction === 'body';
+				mouth = (body ? 0.86 : 0.64) * pain;
+				lips.set(body ? 0.68 * pain : 0, body ? 0 : 0.51 * pain, 0.56 * pain, 0);
+			} else {
+				// Exhale at contact, then finish the breath in recovery.
+				const move = f.move;
+				const beat = move ? move.startup / (move.startup + move.active + move.recovery) : 0.41;
+				const p = f.progress;
+				const exhale = p < beat ? p / beat : (1 - p) / (1 - beat);
+				const force = exhale * exhale * (3 - 2 * exhale);
+				mouth = force * (feral ? 0.61 : reserved ? 0.26 : 0.39);
+				lips.set(
+					(reserved ? 0.59 : 0.18) * force,
+					0.12 * force,
+					(reserved ? 0.15 : 0.54) * force,
+					0
+				);
+			}
+		} else if (f.action === 'idle' || f.action === 'walk') {
+			// A quiet inhale between exchanges. Keep the lips together
+			// through most of the cycle and let the cheeks soften.
+			const breath = Math.max(0, Math.sin(t * (reserved ? 1.67 : 2.18) + phase)) ** 3;
+			mouth = (feral ? 0.18 : reserved ? 0.074 : 0.107) * breath;
+			lips.x = breath * 0.13;
 		}
 		// Release the lids a little more slowly than they close. Handled
 		// separately from a hit or a knockout, which hold the eyes shut.
 		const blink = (t + phase) % (3.12 + phase * 0.285);
 		const lid =
 			blink < 0.07 ? 1 - (1 - blink / 0.07) ** 2 : Math.max(0, 1 - (blink - 0.07) / 0.119) ** 1.5;
-		const effort = f.action === 'hit' ? 0.7 : f.action === 'super' ? 0.48 : 0;
+		const effort = struck
+			? 0.85 * pain
+			: f.action === 'super'
+				? 0.48
+				: f.action === 'block'
+					? 0.32
+					: 0;
 		const challenging = shot.intro < 1 && shotTime > 0 && shotTime < 2.12;
 		const lift = challenging ? Math.sin((Math.PI * shotTime) / 2.12) ** 2 : 0;
 		// Root mirroring keeps the opponent on local +X for either player.
@@ -226,26 +279,28 @@ export function expression(id: FighterId) {
 		const glance = 0.065 * Math.tanh(6 * Math.sin(2.85 * t + phase));
 		const target = f.action === 'victory' ? 0 : 1;
 		tension.set(
-			restingBrow + effort + 0.31 * mouth,
-			lift * (id === 'sudabeh' || id === 'zahak' ? 0.57 : 0.22),
+			restingBrow + effort + 0.23 * mouth + 0.15 * lips.z,
+			lift * (id === 'sudabeh' || id === 'zahak' ? 0.57 : 0.22) + 0.19 * mouth - 0.27 * pain,
 			target * 0.23 + glance,
 			(f.action === 'victory' ? 0 : 0.34 * Math.tanh(height)) + 0.028 * Math.sin(4 * t + phase)
 		);
 		// A guarded gaze settles during combat and releases in victory.
 		const squint =
 			match.phase === 'fight' ? (f.action === 'block' || f.action === 'super' ? 0.21 : 0.11) : 0;
-		features.speech.set(
-			voice?.round ?? 0,
-			voice?.spread ?? 0,
-			voice?.dental ?? 0,
-			f.action === 'victory' ? 0.72 : id === 'sudabeh' || id === 'zahak' ? 0.46 * lift : 0
-		);
+		lips.w =
+			f.action === 'victory'
+				? 0.72
+				: struck
+					? -0.62 * pain
+					: id === 'sudabeh' || id === 'zahak'
+						? 0.46 * lift
+						: 0;
 		features.x = mouth;
 		features.y =
 			f.action === 'ko'
 				? Math.min(1, 1.75 * f.progress)
-				: f.action === 'hit'
-					? 0.66
+				: struck
+					? 0.15 + 0.71 * pain
 					: squint + (1 - squint) * lid;
 	}
 	let carve: ReturnType<typeof portrait> | undefined;

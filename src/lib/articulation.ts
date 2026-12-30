@@ -1,3 +1,4 @@
+import { syllables } from './visemes';
 import { FPS } from './game/combat';
 
 // Viseme weights. Round and spread drive opposing lip movements. Dental
@@ -44,7 +45,133 @@ function follow(x: Float32Array) {
 	);
 }
 
-export function voiceTrack(buffer: Samples): VoiceTrack {
+// Locate vowel nuclei in the recording. The strongest local peaks win, with
+// a soft constraint on spacing to allow a held vowel or a dramatic pause.
+// The table is tiny (a few syllables by ~100 frames), built once per take.
+function align(energy: Float32Array, anchors: ReturnType<typeof syllables>, length: number) {
+	const start = energy.findIndex((v) => v > 0.11);
+	const end = energy.findLastIndex((v) => v > 0.11);
+	const n = anchors.length,
+		frames = end - start + 1;
+	if (start < 0 || !n || frames < n * 3) return;
+	const stride = frames / length;
+	const back = new Int16Array(n * frames);
+	const scores = new Float32Array(frames);
+	for (let k = 0; k < n; k++) {
+		// Search in reverse so the previous row can share the same memory.
+		const ideal = (anchors[k].at + 0.5) * stride;
+		const spacing = k ? Math.max(3, (anchors[k].at - anchors[k - 1].at) * stride) : 0;
+		for (let t = frames - 1; t >= k * 3; t--) {
+			let best = k ? -Infinity : 0;
+			for (let j = t - 3; k > 0 && j >= (k - 1) * 3; j--) {
+				const delta = Math.abs((t - j) / spacing - 1);
+				const merit = scores[j] - 0.42 * delta - 0.8 * Math.max(0, delta - 1);
+				if (merit > best) {
+					best = merit;
+					back[k * frames + t] = j;
+				}
+			}
+			const stress = energy[t + start];
+			scores[t] = best + stress * 1.75 - 0.57 * Math.abs((t - ideal) / (frames / n));
+		}
+	}
+	const result = new Int16Array(n);
+	let last = (n - 1) * 3;
+	for (let t = last + 1; t < frames; t++) if (scores[t] > scores[last]) last = t;
+	for (let k = n - 1; k >= 0; k--) {
+		result[k] = start + last;
+		last = back[k * frames + last];
+	}
+	return result;
+}
+
+function guide(track: VoiceTrack, script: string) {
+	const { open, spread, round, dental } = track;
+	const cues = syllables(script);
+	const peaks = align(open, cues, script.length);
+	if (!peaks) return;
+	for (let k = 0; k < cues.length; k++) {
+		const peak = peaks[k];
+		const [jaw, purse, stretch, teeth] = cues[k].shape;
+		// Round in advance of a vowel. Relax the jaw just after its peak.
+		const left = k ? (peak - peaks[k - 1]) * 0.68 : 7;
+		const right = k + 1 < cues.length ? (peaks[k + 1] - peak) * 0.59 : 8;
+		for (
+			let i = Math.max(0, Math.floor(peak - left));
+			i < Math.min(open.length, peak + right);
+			i++
+		) {
+			const x = (i - peak) / (i < peak ? left : right);
+			const influence = Math.max(0, 1 - x * x);
+			const weight = influence * unit(open[i] * 2.7);
+			const power = Math.sqrt(open[i]);
+			round[i] += (purse * power - round[i]) * weight * 0.87;
+			spread[i] += (stretch * power - spread[i]) * weight * 0.88;
+			dental[i] += (teeth * power - dental[i]) * weight * 0.63;
+			open[i] += (jaw * power - open[i]) * weight * 0.7;
+		}
+	}
+	// Bilabial consonants close both lips even when /m/ resonates loudly.
+	// Use the local trough between vowels so that a held note can finish.
+	for (let k = 0; k <= cues.length; k++) {
+		const from = k ? cues[k - 1].at : -1;
+		const to = k < cues.length ? cues[k].at : script.length;
+		const consonants = script.slice(from + 1, to);
+		const labial = /[bpm]/.test(consonants);
+		if (!labial && !/[fv]/.test(consonants)) continue;
+		const l = k ? peaks[k - 1] : 0;
+		const r = k < cues.length ? peaks[k] : open.length - 1;
+		const target = l + ((r - l) * (1 + consonants.search(labial ? /[bpm]/ : /[fv]/))) / (to - from);
+		let trough = Infinity,
+			at = l;
+		for (let i = l + 1; i < r; i++) {
+			const cost = open[i] + Math.abs(i - target) * 0.087;
+			if (cost < trough) {
+				at = i;
+				trough = cost;
+			}
+		}
+		const radius = Math.max(4, Math.min(5, (r - l) * 0.56));
+		for (
+			let i = Math.max(0, Math.floor(at - radius));
+			i < Math.min(at + radius, open.length);
+			i++
+		) {
+			const strength = 1 - unit((Math.abs(at - i) - 1) / (radius - 1));
+			const sound = unit(open[i] * 4 + dental[i]);
+			open[i] *= 1 - strength * (labial ? 1 : 0.68);
+			round[i] *= 1 - strength * 0.84;
+			spread[i] *= 1 - strength * 0.86;
+			dental[i] += ((labial ? 0 : 0.63 * sound) - dental[i]) * strength;
+		}
+	}
+	// Keep the lips and jaw moving together around fast consonants. Preserve
+	// true silence, including gaps between individual words.
+	const maxStep = 14 / FPS;
+	for (const curve of Object.values(track)) {
+		const raw = curve.slice();
+		for (let i = 0; i < curve.length; i++) {
+			const mean =
+				((raw[i - 2] ?? 0) +
+					2 * (raw[i - 1] ?? 0) +
+					3 * raw[i] +
+					2 * (raw[i + 1] ?? 0) +
+					(raw[i + 2] ?? 0)) /
+				9;
+			curve[i] = curve === open && !raw[i] ? 0 : mean;
+		}
+		// Preserve the timing of the closure. Anticipate rapid descents
+		// and let a fast onset arrive slightly later, at most 4 frames.
+		for (let i = 1; i < curve.length; i++) {
+			curve[i] = Math.min(curve[i], curve[i - 1] + maxStep);
+		}
+		for (let i = curve.length - 2; i >= 0; i--) {
+			curve[i] = Math.min(curve[i], curve[i + 1] + maxStep);
+		}
+	}
+}
+
+export function voiceTrack(buffer: Samples, script?: string): VoiceTrack {
 	const samples = buffer.getChannelData(0);
 	const count = Math.ceil(buffer.duration * FPS);
 	const stride = buffer.sampleRate / FPS;
@@ -85,12 +212,14 @@ export function voiceTrack(buffer: Samples): VoiceTrack {
 			voiced * (1 - 0.62 * sibilant) - 0.19 * round[i] - 0.13 * spread[i] + 0.14 * sibilant
 		);
 	}
-	return {
+	const track = {
 		open: follow(jaw),
 		round: follow(round),
 		spread: follow(spread),
 		dental: follow(dental)
 	};
+	if (script) guide(track, script);
+	return track;
 }
 
 export function sampleVoice(track: VoiceTrack, seconds: number): Articulation {

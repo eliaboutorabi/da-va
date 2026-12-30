@@ -45,6 +45,8 @@ if(position.y>158. && position.y<206. && abs(position.x)<18.) {
 	float front = smoothstep(-2.4,-.46,p.z/orbit.y);
 	float blink = actionFace.y;
 	float say = actionFace.x;
+    float stretch = actionLip.y;
+    float purse = actionLip.x;
 	float relative = position.y - aperture.x;
 	float mode = aperture.w;
 	// The original eyelid morph collapses the whole orbital area to a
@@ -65,27 +67,35 @@ if(position.y>158. && position.y<206. && abs(position.x)<18.) {
 		float lip = jaw * (1.-smoothstep(.36,2.32,abs(relative)));
 		float drop = 1.-smoothstep(-1.18,.18,relative);
 		float corner = smoothstep(.22,.83,side);
-		// Lower lip follows the chin, upper lip lifts at the incisors.
-		// Round vowels bring both corners together and purse forward.
-		transformed.y -= .67*say*jaw*drop*(1.-.74*corner*lip);
-		transformed.z -= .29*say*jaw*drop;
-		transformed.x += p.x*lip*(actionLip.y*.145-actionLip.x*.26);
-		transformed.z += lip*actionLip.x*.57;
-		transformed.y += lip*(.18*actionLip.z + .14*say)*(1.-drop);
-		transformed.y += lip*corner*(.22*actionLip.y + .48*actionLip.w*smoothstep(-3.,2.,p.x));
+		// Pivot below the ear. The scan already contains the first
+		// centimetre of jaw travel. Add the rest as a rotation so the
+		// chin and beard recede together, keeping both lip corners pinned.
+		float angle=.108*say*jaw*drop*(1.-.65*corner*lip);
+		vec2 lever=vec2(relative-3., position.z-orbit.w+8.6);
+		transformed.yz += mat2(cos(angle)-1., sin(angle), -sin(angle),cos(angle)-1.)*lever;
+		// Smile and vowel tension reach the cheek and nostril. Keep the
+		// resulting lateral change away from the outer beard and headdress.
+		float cheek=jaw*smoothstep(-1.8,.8,relative)*(1.-smoothstep(2.,5.2,relative));
+		float lift=actionLip.w*smoothstep(-3.,2.,p.x);
+		transformed.y += cheek*corner*(.26*stretch+.32*lift+.12*actionBrow.x);
+		transformed.x += p.x*lip*(stretch*.19-purse*.34);
+		transformed.z += lip*(purse*.74-.12*stretch);
+		transformed.y += lip*(.27*actionLip.z + .23*say)*(1.-drop);
+		transformed.y += lip*corner*(.13*stretch + .41*lift);
+		transformed.z += .14*cheek*say;
 		// The Div's two long tusks move with the lower jaw. The short
 		// teeth between them stay fixed under the upper lip.
 		if(mode>.5) {
 			float tusk = smoothstep(2.85,4.,abs(p.x))*(1.-smoothstep(5.3,6.25,abs(p.x)));
 			float mandible = max(tusk*(1.-smoothstep(2.8,4.,relative)),drop);
-			transformed.y = mix(transformed.y,position.y-2.16*say*mandible,jaw);
+			transformed.y = mix(transformed.y,position.y-2.50*say*mandible,jaw);
 		}
 	} else if (mode < 2.5) {
 		// The lion and dragon were sculpted roaring. Pivot the lower
 		// teeth and tongue from the cheek hinge into a resting snarl.
 		float cheek = smoothstep(-2.,6.,position.z-aperture.z)*(1.-smoothstep(1.32,2.34,side));
 		float lower = (1.-smoothstep(-1.24,1.24,relative))*cheek*smoothstep(-15.,-9.,relative);
-		float turn = (.264-.335*say)*lower;
+		float turn = (.27-.37*say)*lower;
 		vec2 v = vec2(relative-.93,position.z-aperture.z);
 		transformed.yz = position.yz + mat2(cos(turn)-1.,-sin(turn),sin(turn),cos(turn)-1.)*v;
 	} else {
@@ -95,7 +105,7 @@ if(position.y>158. && position.y<206. && abs(position.x)<18.) {
 		float seam = 189.75 - .18*tip - .089*tip*tip*tip;
 		float lower = (1.-smoothstep(-.39,.17,position.y-seam)) * smoothstep(7.,13.,position.z)
 			*(1.-smoothstep(1.55,4.1,abs(p.x))) * smoothstep(178.,184.,position.y);
-		float turn = .372*say*lower;
+		float turn = .47*say*lower;
 		transformed.y = mix(transformed.y,position.y,smoothstep(7.,11.,position.z));
 		transformed.y -= turn*max(0.,position.z-8.);
 		transformed.z = position.z+turn*(position.y-190.);
@@ -108,13 +118,15 @@ movedFace=transformed.xy;
 // skin, scar, paint and lashes remain attached to the neutral surface.
 const detail = `
 uniform vec2 plateSize;
-vec3 performFace(vec3 color, vec2 uv, vec3 point) {
+float mouthShadow=0.;
+vec3 performFace(vec3 color, vec2 uv, vec3 point,float weight) {
 	float x=point.x-orbit.x;
 	float side=abs(x)/orbit.y;
 	vec2 eye=vec2(side-1.,(point.y-orbit.z)/orbit.y);
 	float blink=actionFace.y;
 	float mode=aperture.w;
 	if (abs(eye.x)<.76 && abs(eye.y)<.46) {
+        vec3 original=color;
 		float reach=eye.x;
 		float tilt = .086*reach;
 		float y = eye.y - tilt;
@@ -140,42 +152,52 @@ vec3 performFace(vec3 color, vec2 uv, vec3 point) {
 			color=mix(color, shade*base,within*max(cover,lower));
 			color*=1.-.92*lash*within*smoothstep(.04,.29,blink);
 		}
+        color=mix(original,color,weight);
 	}
 	float jaw = actionFace.x;
 	float dental=actionLip.z;
 	if (mode<.5 && jaw+dental>.01 && abs(point.y-aperture.x)<3. && side<1.3) {
 		// The original surface bridges the lips. Expose the cavity in
 		// deformed centimetres to avoid stretching the painted seam.
-		float span=aperture.y*(1.+.11*actionLip.y-.265*actionLip.x);
+		float span=aperture.y*(1.+.185*actionLip.y-.364*actionLip.x);
 		float u=(movedFace.x-orbit.x)/span;
 		float arc=max(0.,1.-u*u);
-		float line=aperture.x - aperture.z*u*u;
-		float radius=max(.03, (.808*jaw+.079*dental)*sqrt(arc));
-		float center=line-.66*jaw+.14*dental;
-		float v=movedFace.y-center;
-		float lips=(1.-smoothstep(radius-.06,radius+.065,abs(v)))*
-			(1.-smoothstep(.79,1.02,abs(u)))*smoothstep(.02,.18,jaw+dental);
-		float edge=radius-v;
-		// Keep the teeth under the upper lip. Only part of the incisors
-		// can be seen on an open vowel and most on a dental consonant.
-		float seam = 1.-smoothstep(0.,.267,abs(fract(u*3.13+.5)-.5));
-		float lengthTooth=(.32*jaw+.27*dental+.14*actionLip.y)*(1.-.38*abs(u))*(1.-.22*seam);
-		float teeth=smoothstep(.0,.075,edge) * (1.-smoothstep(lengthTooth-.048,lengthTooth+.043,edge))
-			*(1.-smoothstep(.45,.88,abs(u)));
-		float enamel=(.89-.3*seam)*(.68+.32*smoothstep(.04,.22,edge));
-		float tip=smoothstep(.27,.85,jaw)*(1.-smoothstep(.0,.5,v+radius))*(1.-smoothstep(.28,.77,abs(u)));
-		vec3 cavity=vec3(.013,.0025,.004)+tip*vec3(.112,.021,.018);
-		cavity=mix(cavity,enamel*vec3(.45,.369,.295),teeth);
-		color=mix(color,cavity,lips);
+		float corner=.20*actionLip.y+.44*actionLip.w*smoothstep(-3.,2.,x);
+		float line=aperture.x+(corner-aperture.z)*u*u;
+		// Upper teeth stay attached to the skull. The tongue sits
+		// behind the lower lip, inside the shadow of the upper arch.
+		float top=line+.225*jaw+.21*dental;
+		float height=(1.94*jaw+.25*dental)*sqrt(arc)*(1.-.13*actionLip.x);
+		float edge=top-.07*jaw*exp(-32.*u*u)-movedFace.y;
+		float feather=clamp(.59*fwidth(edge),.066,.21);
+		float lips=smoothstep(-feather,feather,edge)*(1.-smoothstep(height-feather,height+feather,edge))
+			*(1.-smoothstep(.83,1.01,abs(u)))*smoothstep(.035,.19,jaw+dental);
+		float seam=1.-smoothstep(.0,.16,abs(fract(x*1.19)-.5));
+		float tooth=(.44*jaw+.38*dental+.16*actionLip.y)*(1.-.48*abs(u))*(1.-.23*seam);
+		float teeth=smoothstep(.0,.082,edge)*(1.-smoothstep(tooth-feather,tooth+feather,edge))
+			*(1.-smoothstep(.52,.91,abs(u)));
+		float enamel=(.94-.16*seam)*(.36+.64*smoothstep(.02,.31,edge));
+		float tongue=smoothstep(.11,.5,edge)*(1.-smoothstep(.0,.8,height-edge))
+			*(1.-smoothstep(.17,.82,abs(u)));
+		vec3 cavity=vec3(.01,.0018,.0034)+tongue*vec3(.142,.038,.035);
+		cavity=mix(cavity,enamel*vec3(.47,.38,.29),teeth);
+		// Some scans have near-vertical lip polygons. Retain the cavity
+		// where the front projection mask fades out across that fold.
+		float front=smoothstep(-1.46,-.46,(point.z-orbit.w)/orbit.y);
+		mouthShadow=lips*front;
+		color=mix(color,cavity,mouthShadow);
 	} else if (mode==1. && jaw>.01 && abs(point.y-aperture.x)<2.1) {
 		float u=abs(x)/aperture.y;
 		float v=aperture.x-aperture.z*u*u-movedFace.y;
-		float drop=.39+2.*jaw*(1.-.27*u*u);
+		float drop=.39+2.39*jaw*(1.-.27*u*u);
 		float gap=smoothstep(.42,.56,v)*(1.-smoothstep(drop,drop+.12,v));
 		vec3 cavity=vec3(.012,.002,.003)+vec3(.09,.014,.017)*smoothstep(drop-.48,drop,v);
-		color=mix(color,cavity,gap*(1.-smoothstep(.84,1.,u)));
+		color=mix(color,cavity,gap*(1.-smoothstep(.84,1.,u))*weight);
 	}
 	return color;
+}
+vec3 performFace(vec3 color,vec2 uv,vec3 point) {
+    return performFace(color,uv,point,1.);
 }
 `;
 
@@ -197,5 +219,14 @@ export function performPortrait(
 	shader.vertexShader =
 		uniforms + shader.vertexShader.replace('#include <morphtarget_vertex>', motion);
 	shader.fragmentShader =
-		uniforms + shader.fragmentShader.replace('void main() {', detail + '\nvoid main() {');
+		uniforms +
+		shader.fragmentShader.replace('void main() {', detail + '\nvoid main() {').replace(
+			'#include <opaque_fragment>',
+			`
+    // Shade the tongue in the shadow of the lips. A grazing key light
+    // must not catch the old skin normals inside an open mouth.
+    outgoingLight = mix(outgoingLight,min(outgoingLight,diffuseColor.rgb*.87),mouthShadow);
+    #include <opaque_fragment>
+    `
+		);
 }

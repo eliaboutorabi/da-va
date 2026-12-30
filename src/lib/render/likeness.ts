@@ -108,8 +108,8 @@ export function likeness(
 					float eye = 1.-smoothstep(.35,1.,length(d*vec2(1.7,4.3)));
 					skin *= 1. - .46*eye;
 					detail *= 1.+.38*eye*(1.-actionFace.y);
-					detail = performFace(detail,.5+plate,p);
-					diffuseColor.rgb = mix(diffuseColor.rgb,detail,blend);
+					detail = mix(diffuseColor.rgb,detail,blend);
+					diffuseColor.rgb = performFace(detail,.5+plate,p,blend);
 				}
 				`
 				);

@@ -1,3 +1,4 @@
+import { visemes } from './visemes';
 import { fighterAsset } from './render/asset';
 import { Announcer } from './announcer';
 import { decodeVoiceFile, readVoiceFile } from './voice-file';
@@ -607,7 +608,7 @@ export class GameAudio {
 			const oldest = this.voices.keys().next().value;
 			if (oldest) this.voices.delete(oldest);
 		}
-		const clip = this.voiceBuffer(path, ctx);
+		const clip = this.voiceBuffer(path, ctx, visemes[id][kind]);
 		this.voices.set(path, clip);
 		void clip.then((recording) => {
 			if (!recording && this.voices.get(path) === clip) this.voices.delete(path);
@@ -722,7 +723,7 @@ export class GameAudio {
 			step.action = 'idle';
 		}
 	}
-	private async voiceBuffer(path: string, ctx: AudioContext) {
+	private async voiceBuffer(path: string, ctx: AudioContext, script: string) {
 		const request = this.entrances.get(path);
 		// Decoding transfers the ArrayBuffer, so only one consumer owns it.
 		this.entrances.delete(path);
@@ -733,7 +734,7 @@ export class GameAudio {
 			/\/(intro|rival)/.test(path) ? 'high' : 'auto',
 			request
 		);
-		if (buffer && !this.abort.signal.aborted) return { buffer, track: voiceTrack(buffer) };
+		if (buffer && !this.abort.signal.aborted) return { buffer, track: voiceTrack(buffer, script) };
 	}
 
 	private underSpeech(active: boolean, kind?: Line) {
