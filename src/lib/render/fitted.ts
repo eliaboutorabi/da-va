@@ -296,8 +296,9 @@ export function fittedCostume({ scene, face, hands }: Scan, profile: Profile) {
 			};
 		});
 
-		// Fatemeh's flared skirt rests on the thighs. Rotate only the folds
-		// over a raised knee, with a continuous falloff around the waist.
+		// Fatemeh's flared skirt has sixteen independently weighted folds.
+		// A crouch spreads the skirt over both knees. A high kick gathers
+		// a narrower section so the hem does not invert around the waist.
 		const pleats =
 			name === 'fatemeh-khanum'
 				? Array.from({ length: 16 }, (_, i) => {
@@ -313,6 +314,7 @@ export function fittedCostume({ scene, face, hands }: Scan, profile: Profile) {
 				: [];
 		const knees = [new Vector3(), new Vector3()];
 		const undo = new Quaternion();
+		const foldScale = new Vector3(1, 1, 1);
 		function dress() {
 			if (!pleats.length) return;
 			undo.copy(hipTurn).invert();
@@ -320,21 +322,30 @@ export function fittedCostume({ scene, face, hands }: Scan, profile: Profile) {
 				knees[i].subVectors(limbs[i].shin.position, torso.position).applyQuaternion(undo);
 			const low = Math.max(0, Math.min(1, (88 - torso.position.y) / 35));
 			for (const { joint, offset, dir, axis: hinge } of pleats) {
-				let angle = 0.34 * low;
+				let angle = 0.23 * low;
+				let gather = 0;
 				for (const knee of knees) {
 					const toward = knee.dot(dir) / Math.max(10, Math.hypot(knee.x, knee.z));
 					const raised = Math.min(
-						1.68 - low * 0.3,
-						Math.max(0, (knee.y + 60) * 0.0195 + Math.max(0, knee.y + 40) * (0.005 - 0.004 * low))
+						1.42 - low * 0.29,
+						Math.max(0, (knee.y + 60) * 0.0195 + Math.max(0, knee.y + 40) * 0.005)
 					);
-					angle = Math.max(
-						angle,
-						raised * Math.min(1, Math.max(0, (toward + 0.05 + 0.085 * low) * 1.12))
-					);
+					const lift = Math.min(1, Math.max(0, (knee.y + 10) / 36));
+					const spread = Math.max(0, Math.min(1, (toward + 0.05 + 0.085 * low) * 1.12));
+					const narrow = Math.min(1, Math.max(0, (toward - 0.41) * 2.03));
+					angle = Math.max(angle, raised * (spread + (narrow - spread) * lift));
+					gather = Math.max(gather, lift * narrow * (1 - low * 0.78));
 				}
-				axis.copy(offset).applyQuaternion(hipTurn).add(torso.position);
+				// Bring the raised fold up and toward the body and shorten
+				// its drop. A rotation limit alone exposes the knee through
+				// the embroidered panel during the windup.
+				axis.copy(offset);
+				axis.y += gather * 26;
+				axis.addScaledVector(dir, -15 * gather);
+				axis.applyQuaternion(hipTurn).add(torso.position);
 				frame.setFromAxisAngle(hinge, angle).premultiply(hipTurn);
-				place(joint, axis, frame);
+				foldScale.y = 1 - 0.2 * gather;
+				place(joint, axis, frame, foldScale);
 			}
 		}
 		// The scanned belt follows the pelvis, not the upper-body twist.
