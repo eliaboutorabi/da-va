@@ -171,8 +171,24 @@ export function createMatch(a: FighterId, b: FighterId): Battle {
 	};
 }
 
-function emit(m: Battle, type: EventKind, f: Actor, x = f.x, y = f.y + 1, punish = false) {
-	m.events.push({ type, action: f.action, side: f.side, x, y, ...(punish && { punish }) });
+function emit(
+	m: Battle,
+	type: EventKind,
+	f: Actor,
+	x = f.x,
+	y = f.y + 1,
+	punish = false,
+	strike?: Attack
+) {
+	m.events.push({
+		type,
+		action: f.action,
+		side: f.side,
+		x,
+		y,
+		...(strike && { strike }),
+		...(punish && { punish })
+	});
 }
 
 // Juggles restart hitstun but the body is already partway through a fall.
@@ -1008,7 +1024,7 @@ function resolve(m: Battle, h: Contact, trade = false) {
 		to.dashSpeed *= 0.15;
 		to.confirm = CONFIRM;
 		meter(to, 10);
-		emit(m, 'parry', to, x, y);
+		emit(m, 'parry', to, x, y, false, key);
 		m.freeze = Math.max(m.freeze, 8);
 		return;
 	}
@@ -1055,7 +1071,7 @@ function resolve(m: Battle, h: Contact, trade = false) {
 			if (to.id === 'kaveh') to.heat = Math.max(1, to.heat);
 		} else to.confirm = CONFIRM;
 		meter(to, 15);
-		emit(m, 'parry', to, x, y);
+		emit(m, 'parry', to, x, y, false, key);
 		m.freeze = Math.max(m.freeze, 8);
 		return;
 	}
@@ -1073,7 +1089,7 @@ function resolve(m: Battle, h: Contact, trade = false) {
 			meter(to, 7);
 			meter(from, power ? 0 : 4);
 		}
-		emit(m, 'block', to, x, y);
+		emit(m, 'block', to, x, y, false, key);
 		m.freeze = Math.max(m.freeze, 4);
 		return;
 	}
@@ -1177,7 +1193,7 @@ function resolve(m: Battle, h: Contact, trade = false) {
 		meter(to, power ? 18 : basic ? 7 : 10);
 	}
 	const heavy = !!end || !basic || key === 'uppercut' || key === 'roundhouse' || key === 'weapon';
-	emit(m, heavy ? 'heavy' : 'hit', from, x, y, h.punish);
+	emit(m, heavy ? 'heavy' : 'hit', from, x, y, h.punish, key);
 	m.freeze = Math.max(
 		m.freeze,
 		!last ? 4 : power ? 16 : h.weaponPerfect ? 12 : end ? 11 : heavy || h.punish ? 8 : 5

@@ -1,4 +1,4 @@
-import type { Move } from './moves';
+import type { Attack, Move } from './moves';
 import type { Bearing, Motion, Technique } from './techniques';
 
 export const ids = [
@@ -139,6 +139,8 @@ export type EventKind =
 export type GameEvent = {
 	type: EventKind;
 	action?: Action;
+	/** Original attack, even when the emitting actor is the guard or has traded hits. */
+	strike?: Attack;
 	side: Side;
 	x: number;
 	y: number;

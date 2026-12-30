@@ -1,3 +1,4 @@
+import { holdFrame, windTicks } from './game/weapon-charge';
 import { afterEach, expect, test, vi } from 'vitest';
 import { GameAudio, hasRecording, jawTrack, variants } from './audio';
 import { step, createMatch, FIRST_INTRO_FRAMES, FPS } from './game/combat';
@@ -1286,3 +1287,96 @@ test.each([true, false])(
 		audio.dispose();
 	}
 );
+
+test.each(ids)(
+	'%s aligns weapon contacts and guards with the simulation, including linked swings',
+	async (id) => {
+		const { audio, clock, effects, foley, characters } = recordings();
+		await audio.prepare(id, id);
+		audio.setScene('fight');
+		for (const mode of ['tap', 'full', 'link', 'guard', 'miss'] as const) {
+			const game = createMatch(id, id);
+			game.phase = 'fight';
+			const [a, b] = game.fighters;
+			a.x = -0.54;
+			b.x = mode === 'miss' ? 3.7 : 0.54;
+			audio.resetPractice();
+			characters.length = 0;
+			let contacts = 0;
+			for (let tick = -12; tick < 80; tick++) {
+				const attack = neutral(),
+					defend = neutral();
+				attack.weapon =
+					tick === 0 || (mode === 'full' && tick > 0 && tick < holdFrame(id) + windTicks(id));
+				attack.right = mode === 'link' && tick === 0;
+				defend.block = mode === 'guard';
+				// Several simulation updates may run within a single render.
+				clock.now += tick % 3 === 0 ? 3 / FPS : 0;
+				step(game, [attack, defend]);
+				const strokes = characters.length;
+				audio.motion(game);
+				for (const e of game.events) {
+					const fx = effects.length,
+						details = foley.length;
+					audio.play(e.type, e.x * 0.2, id, e.action);
+					if (e.type === 'weaponSwing') expect(characters).toHaveLength(strokes + 1);
+					if (e.type !== 'heavy' && e.type !== 'block' && e.type !== 'parry') continue;
+					expect(e.strike).toBe('weapon');
+					contacts++;
+					const layers = effects.slice(fx);
+					expect(layers.length).toBeGreaterThanOrEqual(mode === 'full' ? 3 : 2);
+					if (mode === 'guard') {
+						expect(e.type).toBe('block');
+						expect(foley[details].offset).toBe(0.59);
+					}
+					for (const part of [...layers, ...foley.slice(details)])
+						expect(part.start).toBe(clock.now);
+				}
+				if (mode === 'link' && characters.length > strokes)
+					expect(a.age).toBe(Math.floor(a.move!.startup / 2));
+				if (contacts) break;
+			}
+			expect(characters, mode).toHaveLength(1);
+			expect(contacts, mode).toBe(mode === 'miss' ? 0 : 1);
+		}
+		audio.dispose();
+	}
+);
+
+test('two heavy trades in a mirror match retain separate strike types and charge levels', async () => {
+	const { audio, clock, effects } = recordings();
+	await audio.prepare('kaveh', 'kaveh');
+	audio.setScene('fight');
+	const game = createMatch('kaveh', 'kaveh');
+	game.phase = 'fight';
+	game.fighters[1].weaponCharge = 1;
+	game.fighters[1].weaponPerfect = true;
+	game.events = [
+		{ type: 'heavy', action: 'hit', strike: 'uppercut', side: 0, x: 0.4, y: 1 },
+		{ type: 'heavy', action: 'hit', strike: 'weapon', side: 1, x: -0.4, y: 1 }
+	];
+	clock.now = 2;
+	audio.motion(game);
+	audio.play('heavy', 0.2, 'kaveh', 'hit');
+	expect(effects.map((e) => e.offset)).toEqual([2.184]);
+	audio.play('heavy', -0.2, 'kaveh', 'hit');
+	expect(effects.map((e) => e.offset)).toContainEqual(expect.closeTo(43.436));
+	expect(effects.every((e) => e.start === clock.now)).toBe(true);
+	audio.dispose();
+});
+
+test('a cold effects bank uses an immediate contact once, without replaying after decode', async () => {
+	const { audio, effects, clock } = recordings();
+	audio.unlock();
+	audio.setScene('fight');
+	clock.now = 0.17;
+	audio.play('heavy', 0, 'rostam', 'weapon');
+	expect(effects.map((e) => e.start)).toEqual([clock.now]);
+	await new Promise((resolve) => setTimeout(resolve, 0));
+	expect(effects).toHaveLength(1);
+	clock.now = 0.6;
+	audio.play('hit', 0, 'rostam', 'punch');
+	expect(effects).toHaveLength(2);
+	expect(effects[1].offset).toBeGreaterThan(0);
+	audio.dispose();
+});

@@ -6,8 +6,17 @@ import { sampleVoice, voiceTrack, type VoiceTrack } from './articulation';
 import { barbat } from './barbat';
 import { barbatScore } from './barbat-score';
 import { gestures } from './character-foley';
+import {
+	contact,
+	fallbackContact,
+	shapeEnvelope,
+	weaponAudio,
+	windUp,
+	type Envelope
+} from './contact-audio';
 import { weaponRing } from './weapon-ring';
 import { isSignature, moves, weapons } from './game/moves';
+import { windTicks } from './game/weapon-charge';
 import { FIRST_INTRO_FRAMES, FPS } from './game/combat';
 import { ArenaEcho, type Venue } from './echo';
 import { MenuAudio, type MenuSound } from './menu-audio';
@@ -68,6 +77,7 @@ type Scene = 'menu' | 'fight' | 'pause';
 type Sprite = 'efforts' | 'foley' | 'characters';
 type Bank = 'effects' | Sprite | 'battle' | 'menu';
 type Sound = EventKind | MenuSound;
+type LiveClip = { source: AudioBufferSourceNode; gain: GainNode };
 
 // Start and length in seconds in the gapless effects bank. Leave the silence
 // between samples out of the playback range so transients start on the tick.
@@ -187,26 +197,6 @@ const efforts = {
 		fall: [[7.9, 0.783]]
 	}
 } as const satisfies Record<string, Record<Effort, readonly Region[]>>;
-
-// Air rush on the swing, material response only on contact.
-const weaponSounds = {
-	rostam: ['arc', 'smite'],
-	zahak: ['swipe', 'steel'],
-	gordafarid: ['cross', 'clash'],
-	'ibn-sina': ['sleeve', 'shimmer'],
-	kaveh: ['chain', 'forge'],
-	anahita: ['spray', 'steel'],
-	'div-e-sepid': ['rush', 'frost'],
-	sudabeh: ['swipe', 'steel'],
-	jamshid: ['chain', 'gong'],
-	akvan: ['arc', 'brace'],
-	barbad: ['sleeve', 'blunt'],
-	'fatemeh-khanum': ['sleeve', 'whip'],
-	ezhdeha: ['ember', 'clash'],
-	rudabeh: ['whip', 'chain'],
-	simurgh: ['swipe', 'gale'],
-	manticore: ['rattle', 'hiss']
-} as const satisfies Record<FighterId, readonly [Cue, Cue]>;
 
 const profile = {
 	jamshid: {
@@ -402,13 +392,14 @@ export class GameAudio {
 	private bed?: GainNode;
 	private combat?: GainNode;
 	private clips = new Set<AudioBufferSourceNode>();
-	private winds: ({ source: AudioBufferSourceNode; gain: GainNode } | undefined)[] = [];
+	private winds: ({ low?: LiveClip; rise?: LiveClip } | undefined)[] = [];
 	private master?: GainNode;
 	private score?: GainNode;
 	private fighting = false;
 	private duckUntil = 0;
 	private duckLevel = 1;
-	private lastHeavy = -1;
+	private lastHeavy = [-Infinity, -Infinity];
+	private eventCursor = 0;
 	// A mirror match has two independent voices. A hit outranks a breath,
 	// and a fall outranks either, even on the same simulation tick.
 	private lungs = [0, 1].map(() => ({
@@ -416,7 +407,7 @@ export class GameAudio {
 		hurt: 0,
 		fall: 0,
 		takes: { attack: 0, hurt: 0, fall: 0 },
-		active: undefined as { source: AudioBufferSourceNode; gain: GainNode } | undefined
+		active: undefined as LiveClip | undefined
 	}));
 	private beats = [0, 1].map(() => ({ action: 'idle', frame: -1 }));
 	private steps = [0, 1].map(() => ({ air: false, action: 'idle', next: 0, slammed: false }));
@@ -714,7 +705,7 @@ export class GameAudio {
 	}
 	private resetFootsteps() {
 		this.resetEfforts();
-		this.lastHeavy = -1;
+		this.lastHeavy.fill(-Infinity);
 		for (const beat of this.beats) beat.frame = -1;
 		for (const step of this.steps) {
 			step.next = 0;
@@ -1062,7 +1053,19 @@ export class GameAudio {
 			const victory = action === 'victory' && match.phase === 'ko';
 			let frame = -1;
 			if (victory) frame = match.phaseFrame ?? match.frame;
-			else if (match.phase === 'fight' && isSignature(action)) {
+			else if (
+				match.phase === 'fight' &&
+				action === 'weapon' &&
+				move &&
+				match.fighters[i].weaponCharge === undefined
+			) {
+				// A linked weapon has no charge state or explicit release event.
+				// Wait until the fighter reaches the swing, so interruption still
+				// silences it and hitstop cannot repeat it.
+				frame =
+					Math.round(progress * (move.startup + move.active + move.recovery)) -
+					Math.floor(move.startup / 2);
+			} else if (match.phase === 'fight' && isSignature(action)) {
 				const { startup, active, recovery } = move ?? moves[id][action];
 				frame = Math.round(progress * (startup + active + recovery)) - startup;
 			}
@@ -1073,7 +1076,9 @@ export class GameAudio {
 			// Consume muted frames too. Unmuting in hit stop cannot replay a beat.
 			if (frame < 0 || !this.context || this.muted || document.hidden || this.scene !== 'fight')
 				continue;
-			if (id === 'barbad') {
+			if (action === 'weapon') {
+				if (!frame) this.weaponSwing(id, x * 0.21, 0, move?.startup);
+			} else if (id === 'barbad') {
 				const note = barbatScore[action]?.find(([tick]) => tick === frame);
 				// The oud is a quiet, sustained tone. Make room for its attack
 				// underneath the spoken line, which ducks the whole effects bus.
@@ -1116,6 +1121,7 @@ export class GameAudio {
 			const winner = match.winner === null ? undefined : match.fighters[match.winner];
 			if (winner && winner.wins >= 2) this.say(winner.id, 'win');
 		}
+		this.eventCursor = 0;
 		this.match = match;
 		this.phase = phase;
 		this.gestureFrames(match);
@@ -1134,20 +1140,30 @@ export class GameAudio {
 			// One continuous swell per raised weapon. Follow the simulation
 			// so a feint or interruption cannot leave a scheduled swing behind.
 			const time = this.context.currentTime;
+			const pendingWind = this.winds[i];
 			if (actor.weaponHolding) {
-				const wind = (this.winds[i] ??= this.clip('rumble', pan, 0.02, 0.8, 0, undefined, 0));
-				if (wind) {
-					const charge = actor.weaponCharge ?? 0;
-					wind.gain.gain.setTargetAtTime(0.04 + charge * 0.35, time, 0.024);
-					wind.source.playbackRate.value = 0.74 + 0.48 * charge;
+				// The pressure sample crests 1.27 seconds in. Fit its last
+				// rise to this weapon's remaining wind-up, then let the ring
+				// take over. Neither pressure nor bass survives a feint.
+				const charge = actor.weaponCharge ?? 0;
+				const tone = weaponAudio[actor.id].pitch;
+				const rate = 1.54 - tone * 0.51;
+				const trim = 1.27 - (rate * (1 - charge) * windTicks(actor.id)) / FPS;
+				const { low } = (this.winds[i] ??= {
+					low: this.clip('rumble', pan, 0.02, 0.8, 0, undefined, 0),
+					rise: this.detail('pressure', pan, 0.64, rate, { when: time, trim })
+				});
+				if (low) {
+					low.gain.gain.setTargetAtTime(0.04 + charge * charge * 0.12, time, 0.024);
+					low.source.playbackRate.value = (0.68 + 0.64 * charge) * (0.52 + tone * 0.48);
 				}
-			} else {
-				const wind = this.winds[i];
-				if (wind) {
+			} else if (pendingWind) {
+				for (const wind of [pendingWind.low, pendingWind.rise]) {
+					if (!wind) continue;
 					wind.gain.gain.setTargetAtTime(0, time, 0.008);
 					wind.source.stop(time + 0.04);
-					this.winds[i] = undefined;
 				}
+				this.winds[i] = undefined;
 			}
 			const changed = state.action !== actor.action,
 				down = actor.action === 'downed';
@@ -1168,11 +1184,12 @@ export class GameAudio {
 					slam ? 'drop' : 'grit',
 					pan,
 					slam ? 0.77 : 0.35,
-					profile[actor.id].pitch * variation()
+					profile[actor.id].pitch * variation(),
+					slam ? contact('drop', time, 0.48) : 0
 				);
 				if (slam) {
 					this.clip('grit', pan, 0.23, 0.82, 0.036);
-					this.detail('gravel', pan, 0.44, profile[actor.id].pitch, 0.014);
+					this.detail('gravel', pan, 0.44, profile[actor.id].pitch, 0.002);
 					if (phase === 'fight') this.effort(i, 'fall', 0.83, 0.048);
 				} else {
 					this.clip('boot', pan, 0.17, 0.79, 0.042);
@@ -1211,7 +1228,7 @@ export class GameAudio {
 						i,
 						thrown ? 'fall' : 'hurt',
 						thrown ? 0.86 : impact?.type === 'heavy' || actor.health <= 25 ? 0.84 : 0.71,
-						0.054
+						0.021
 					);
 				} else if (!this.line) {
 					const swing = match.events.find(
@@ -1342,10 +1359,23 @@ export class GameAudio {
 				this.duck(delay + 2.55, 0.29);
 			}
 		}
-		if (name === 'weaponSwing' && fighter && this.scene === 'fight')
-			this.gesture(fighter, pan, fighter === 'barbad' ? 0.73 : 0.54);
+
 		const bank = this.banks.get('effects');
 		if (!bank) {
+			if (
+				name === 'hit' ||
+				name === 'heavy' ||
+				name === 'block' ||
+				(name === 'parry' && move !== 'dash' && move !== 'jump')
+			) {
+				this.clip(
+					'fallback',
+					pan,
+					name === 'heavy' ? 0.9 : 0.63,
+					name === 'heavy' ? 0.81 : name === 'hit' ? 1.12 : 1.61
+				);
+				return;
+			}
 			if (
 				name === 'confirm' ||
 				name === 'select' ||
@@ -1364,12 +1394,24 @@ export class GameAudio {
 		const style = profile[id];
 		const speed = variation();
 		const game = this.match;
-		const actor = game?.fighters.find((f) => f.id === id);
-		// On a deciding hit the actor may already have transitioned to victory.
-		const event = game?.events.find((e) => e.type === name && game.fighters[e.side].id === id);
-		const action = move ?? event?.action ?? actor?.action;
+		// Consume events in simulation order. Fighter IDs are ambiguous in
+		// mirror matches, especially when two simultaneous blows trade.
+		const index =
+			game?.events.findIndex(
+				(e, i) => i >= this.eventCursor && e.type === name && game.fighters[e.side].id === id
+			) ?? -1;
+		const event = game?.events[index];
+		if (event) this.eventCursor = index + 1;
+		const side = event?.side ?? (game?.fighters[1].id === id ? 1 : 0);
+		const actor = game?.fighters[side];
+		const action =
+			(name === 'hit' || name === 'heavy' ? event?.strike : undefined) ??
+			move ??
+			event?.action ??
+			actor?.action;
 		const weight = speed * (0.49 + 0.51 * style.pitch);
-		if (event?.punish) this.clip('slam', pan, 0.53, 0.76 * weight, 0.015);
+		const at = this.context.currentTime;
+		if (event?.punish) this.strike('slam', pan, 0.44, 0.76 * weight, at, 0.21);
 		switch (name) {
 			case 'ready':
 				this.clip('gong', 0, 0.28, 1.15);
@@ -1391,35 +1433,29 @@ export class GameAudio {
 				this.clip('grit', pan, 0.29, weight);
 				this.clip('rush', pan, 0.17, 1.12 * weight);
 				break;
-			case 'weaponReady':
-				this.clip('ring', pan, 0.69, 1, 0, undefined, 0.36);
-				this.clip('clash', pan, 0.16, 1.19, 0, 0.17);
-				break;
-			case 'weaponSwing': {
-				const charge = actor?.weaponCharge ?? 0;
-				this.clip(
-					weaponSounds[id][0],
-					pan,
-					0.48 + 0.19 * charge,
-					weight * (1 - 0.13 * charge),
-					0,
-					0.49
-				);
-				if (charge) this.clip('rush', pan, 0.42 * charge, weight * 0.91);
+			case 'weaponReady': {
+				const tone = weaponAudio[id].pitch;
+				this.clip('ring', pan, 0.64, 0.48 + tone * 0.52, 0, undefined, 0.36);
+				this.clip('clash', pan, 0.18, 1.21 * tone, 0, 0.17);
 				break;
 			}
+			case 'weaponSwing':
+				this.weaponSwing(id, pan, actor?.weaponCharge ?? 0, actor?.move?.startup);
+				break;
 			case 'punch':
 			case 'kick': {
 				// Match the wind-up to each move's startup. A whiff has air and
 				// cloth, while all contact transients wait for an actual hit.
 				if (action === 'weapon') {
-					const lead = weapons[id].startup / FPS;
+					const lead = (actor?.move?.startup ?? weapons[id].startup) / FPS;
+					const tone = weaponAudio[id].pitch;
 					if (['zahak', 'gordafarid', 'sudabeh', 'anahita'].includes(id))
-						this.detail('draw', pan, 0.29, weight * 1.1);
-					if (id === 'rudabeh') this.detail('braid', pan, 0.49, weight);
-					this.clip('pull', pan, 0.21, weight, 0, lead);
-					if (actor?.weaponCharge === undefined)
-						this.clip(weaponSounds[id][0], pan, 0.48, weight, lead * 0.38, 0.49);
+						this.detail('draw', pan, 0.34, weight * 1.23);
+					else if (id === 'rudabeh') this.detail('braid', pan, 0.49, weight);
+					else this.detail('grip', pan, 0.36, 0.93 + 0.35 * tone);
+					this.clip('pull', pan, 0.29, weight * (0.55 + tone * 0.59), 0, lead);
+					if (!actor?.move && actor?.weaponCharge === undefined)
+						this.clip(weaponAudio[id].swing, pan, 0.48, weight, lead * 0.38, 0.49);
 					break;
 				}
 				const sweep = actor?.crouching && name === 'kick';
@@ -1447,21 +1483,32 @@ export class GameAudio {
 							? 'blunt'
 							: choose('impact', 'solid', 'impact');
 				const chain = Math.min(4, actor?.combo ?? 0);
-				this.clip(
+				this.strike(
 					cue,
 					pan,
 					id === 'barbad' && action === 'super' ? 0.37 : 0.82 + 0.035 * chain,
-					weight * (1.07 - 0.041 * chain)
+					weight * (1.07 - 0.041 * chain),
+					at,
+					0.23
 				);
-				if (action === 'cross' || chain > 1) this.detail('body', pan, 0.24 + 0.034 * chain, weight);
+				if (action === 'cross' || chain > 1)
+					this.detail('body', pan, 0.24 + 0.034 * chain, weight, {
+						when: at,
+						trim: 0,
+						decay: 0.22
+					});
 				this.duck(0.089, 0.52);
 				break;
 			}
 			case 'heavy': {
-				const repeat = this.context.currentTime - this.lastHeavy < 0.25;
-				this.lastHeavy = this.context.currentTime;
+				const frame = game?.frame ?? at * FPS;
+				const repeat = frame - this.lastHeavy[side] < FPS * 0.25;
+				this.lastHeavy[side] = frame;
+				const weapon = action === 'weapon' ? weaponAudio[id] : undefined;
+				const strength = weapon ? (actor?.weaponCharge ?? 0) : 0;
 				const cue =
-					action === 'uppercut'
+					weapon?.body ??
+					(action === 'uppercut'
 						? 'hook'
 						: action === 'roundhouse'
 							? 'heel'
@@ -1469,53 +1516,69 @@ export class GameAudio {
 								? 'blunt'
 								: repeat
 									? 'solid'
-									: choose('slam', 'hook', 'slam');
+									: choose('slam', 'hook', 'slam'));
 				const pluck = id === 'barbad' && action === 'super';
-				this.clip(
+				const weightScale = weapon ? (0.99 - 0.17 * strength) * (0.7 + weapon.pitch * 0.3) : 0.92;
+				this.strike(
 					cue,
 					pan,
-					pluck ? (repeat ? 0.25 : 0.48) : repeat ? 0.65 : 0.97,
-					weight * (repeat ? 1.14 : 0.92)
+					pluck ? (repeat ? 0.25 : 0.48) : repeat ? 0.72 : 0.98 + 0.16 * strength,
+					weight * (repeat ? 1.14 : weightScale),
+					at,
+					repeat ? 0.18 : 0.31 + 0.12 * strength
 				);
 				if (!repeat && (action === 'uppercut' || action === 'roundhouse' || action === 'throw'))
-					this.detail('body', pan, 0.46, 0.85 * weight);
-				if (action === 'weapon')
-					this.clip(weaponSounds[id][1], pan, repeat ? 0.24 : 0.54, weight, 0.012, 0.83);
-				const signature =
-					action === 'special' || action === 'down' || action === 'forward' || action === 'super';
-				if (signature)
-					this.clip(
+					this.detail('body', pan, 0.43, 0.85 * weight, { when: at, trim: 0, decay: 0.28 });
+				if (weapon) {
+					this.strike(
+						weapon.material,
+						pan,
+						(repeat ? 0.31 : 0.61) + strength * 0.22,
+						weapon.pitch * speed,
+						at,
+						0.43 + strength * 0.25
+					);
+				}
+				if (action && isSignature(action))
+					this.strike(
 						style.contact,
 						pan,
-						pluck ? 0.09 : repeat ? 0.17 : action === 'super' ? 0.6 : 0.34,
+						pluck ? 0.09 : repeat ? 0.18 : action === 'super' ? 0.58 : 0.41,
 						weight,
-						0.009,
-						repeat ? 0.33 : undefined
+						at,
+						repeat ? 0.22 : 0.62
 					);
-				if (!repeat && action === 'super') this.clip('gate', 0, pluck ? 0.24 : 0.72, 0.95, 0.02);
-				if (!repeat && action === 'weapon' && actor?.weaponPerfect) {
-					this.clip('drum', pan, 0.52, 0.81, 0.014, 0.83);
-					this.clip(style.contact, pan, 0.35, weight * 0.92, 0.038, 0.68);
+				if (!repeat && action === 'super')
+					this.strike('gate', 0, pluck ? 0.24 : 0.65, 0.95, at, 0.94);
+				if (!repeat && weapon && actor?.weaponPerfect) {
+					this.strike('drum', pan, 0.58, 0.84, at, 0.57);
+					if (weapon.material !== style.contact)
+						this.strike(style.contact, pan, 0.34, weight * 0.95, at, 0.53);
 					this.duck(0.4, 0.19);
 				} else this.duck(repeat ? 0.1 : 0.22, 0.38);
 				break;
 			}
-			case 'block':
-				this.clip(Math.random() < 0.5 ? 'brace' : 'guard', pan, 0.72, weight);
-				if (action === 'weapon') this.detail('bracer', pan, 0.52, weight, 0.008);
-				if (id === 'kaveh' || id === 'gordafarid')
-					this.clip('steel', pan, 0.23, weight, 0.025, 0.4);
+			case 'block': {
+				this.strike(Math.random() < 0.5 ? 'brace' : 'guard', pan, 0.76, weight, at, 0.19);
+				const attacker = game?.fighters[1 - side];
+				if (attacker && (event?.strike ?? attacker.action) === 'weapon') {
+					this.detail('bracer', pan, 0.65, weight, { when: at, trim: 0, decay: 0.25 });
+					const { material, pitch } = weaponAudio[attacker.id];
+					this.strike(material, pan, 0.36, pitch * 1.08, at, 0.24);
+				} else if (id === 'kaveh' || id === 'gordafarid')
+					this.strike('steel', pan, 0.24, weight, at, 0.24);
 				break;
+			}
 			case 'parry':
-				if (action === 'dash') {
+				if (action === 'dash' || action === 'jump') {
 					this.clip('swipe', pan, 0.63, 0.8);
 					this.clip('shimmer', -pan, 0.36, 1.18, 0.028, 0.49);
 					this.duck(0.24, 0.22);
 					break;
 				}
-				this.clip('parry', pan, 0.81, weight);
-				this.detail('bracer', pan, 0.42, 0.88 * weight, 0.014);
-				this.clip(style.contact, -pan, 0.36, weight, 0.06, 0.47);
+				this.strike('parry', pan, 0.89, weight, at, 0.43);
+				this.detail('bracer', pan, 0.48, 0.88 * weight, { when: at, trim: 0, decay: 0.21 });
+				this.strike(style.contact, pan, 0.31, weight, at, 0.38);
 				this.duck(0.27, 0.31);
 				break;
 			case 'perfect':
@@ -1576,17 +1639,37 @@ export class GameAudio {
 		this.combat = undefined;
 	}
 
-	private detail(cue: keyof typeof foley, pan: number, volume: number, rate: number, delay = 0) {
-		this.clip(foley[cue], pan, volume, rate, delay, undefined, 0, 'foley');
+	private weaponSwing(id: FighterId, pan: number, charge: number, startup = weapons[id].startup) {
+		if (!this.context) return;
+		const { swing, pitch } = weaponAudio[id];
+		const lead = Math.ceil(startup / 2) / FPS;
+		const speed = variation() * (0.52 + pitch * 0.48);
+		this.gesture(id, pan, id === 'barbad' ? 0.73 : 0.43, speed);
+		const rate = speed * (1 - charge * 0.09);
+		const at = this.context.currentTime;
+		this.clip(swing, pan, 0.51 + charge * 0.19, rate, windUp(swing, at, lead, rate), lead + 0.065);
+		if (charge) this.clip('rush', pan, 0.39 * charge, speed * 0.92, 0, lead + 0.05);
 	}
-	private clip(
-		cue: Cue | 'barbat' | 'ring' | Region,
+	private strike(cue: Cue, pan: number, volume: number, rate: number, at: number, decay: number) {
+		this.clip(cue, pan, volume, rate, contact(cue, at, decay));
+	}
+	private detail(
+		cue: keyof typeof foley,
 		pan: number,
 		volume: number,
 		rate: number,
-		delay = 0,
+		delay: number | Envelope = 0
+	) {
+		return this.clip(foley[cue], pan, volume, rate, delay, undefined, 0, 'foley');
+	}
+	private clip(
+		cue: Cue | 'barbat' | 'ring' | 'fallback' | Region,
+		pan: number,
+		volume: number,
+		rate: number,
+		delay: number | Envelope = 0,
 		tail?: number,
-		send = typeof cue !== 'string' || cue === 'ring'
+		send = typeof cue !== 'string' || cue === 'ring' || cue === 'fallback'
 			? 0
 			: cue === 'barbat'
 				? 0.6
@@ -1595,11 +1678,13 @@ export class GameAudio {
 	) {
 		const ctx = this.context;
 		const buffer =
-			ctx && cue === 'ring'
-				? weaponRing(ctx)
-				: ctx && cue === 'barbat'
-					? barbat(ctx)
-					: this.banks.get(typeof cue === 'string' ? 'effects' : sprite);
+			ctx && cue === 'fallback'
+				? fallbackContact(ctx)
+				: ctx && cue === 'ring'
+					? weaponRing(ctx)
+					: ctx && cue === 'barbat'
+						? barbat(ctx)
+						: this.banks.get(typeof cue === 'string' ? 'effects' : sprite);
 		if (!ctx || !buffer || !this.bed) return;
 		if (!this.combat) {
 			this.combat = ctx.createGain();
@@ -1624,13 +1709,21 @@ export class GameAudio {
 		const [start, length] =
 			typeof cue !== 'string'
 				? cue
-				: cue === 'ring'
-					? [0, 0.5]
-					: cue === 'barbat'
-						? [0, 1]
-						: cues[cue];
-		const when = ctx.currentTime + delay;
-		source.start(when, start, length);
+				: cue === 'fallback'
+					? [0, 0.18]
+					: cue === 'ring'
+						? [0, 0.5]
+						: cue === 'barbat'
+							? [0, 1]
+							: cues[cue];
+		const when = typeof delay === 'number' ? ctx.currentTime + delay : delay.when;
+		const skip = typeof delay === 'number' ? 0 : delay.trim;
+		if (typeof delay !== 'number') shapeEnvelope(gain.gain, volume, delay);
+		source.start(when, start + skip, length - skip);
+		// Release inaudible voices early during a long chain of spells.
+		if (typeof delay !== 'number' && delay.decay && delay.decay * 1.5 < (length - skip) / rate) {
+			source.stop(when + 1.5 * delay.decay);
+		}
 		if (tail && tail < length / rate) {
 			gain.gain.setValueAtTime(volume, when + tail * 0.52);
 			gain.gain.linearRampToValueAtTime(0, when + tail);
