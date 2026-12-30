@@ -1,0 +1,13 @@
+Rostam's motion capture
+
+Open Motion Project, Male 2 (BVH)
+ACCAD/The Ohio State University
+https://accad.osu.edu/research/motion-lab/mocap-system-and-data
+https://accad.osu.edu/sites/accad.osu.edu/files/Male2_bvh.zip
+
+The source motion is licensed under Creative Commons Attribution 3.0 Unported
+(CC BY 3.0). https://creativecommons.org/licenses/by/3.0/
+
+For Da'va, we selected and encoded frames from the original recordings,
+scaled and retargeted the motion to Rostam's rig, mirrored selected moves,
+and retimed them to match combat events.

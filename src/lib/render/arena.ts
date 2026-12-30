@@ -99,7 +99,8 @@ export function createArena(
 	shadow.position.y = 0.001;
 	shadow.receiveShadow = true;
 	scene.add(stage.root, shadow);
-	const fighter = (id: FighterId) => createFighter(id, costumes[id]);
+	const capture = new URLSearchParams(location.search).get('motion') !== 'classic';
+	const fighter = (id: FighterId) => createFighter(id, costumes[id], capture);
 	const actors = match.fighters.map((f) => {
 		const model = fighter(f.id);
 		const contact = new GroundShadow(plane);

@@ -164,11 +164,16 @@ export async function createAtelier(
 	// Use the same drivers as a match (including the moving vipers). Only
 	// the neutral study needs to override them with the mesh's bind pose.
 	let rest!: () => void;
-	const rigged = createFighter(id, (root) => {
-		const skin = costume(root);
-		rest = skin.rest;
-		return skin;
-	});
+	const capture = new URLSearchParams(location.search).get('motion') !== 'classic';
+	const rigged = createFighter(
+		id,
+		(root) => {
+			const skin = costume(root);
+			rest = skin.rest;
+			return skin;
+		},
+		capture
+	);
 	const original = createFighter(id);
 	const scene = new Scene();
 	const camera = new PerspectiveCamera(19, 1, 0.03, 30);

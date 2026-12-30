@@ -1,0 +1,102 @@
+import { expect, test } from 'vitest';
+import { createMatch, FPS } from '../game/combat';
+import { basics } from '../game/moves';
+import { createFighter, type Costume } from './fighter';
+
+const fitted: Costume = () => ({ sync() {}, dispose() {} });
+
+test.each([1, -1] as const)('Rostam keeps his forearms under his guard facing %i', (facing) => {
+	const model = createFighter('rostam', fitted);
+	const [f, opponent] = createMatch('rostam', 'zahak').fighters;
+	const joint = (name: string) => model.root.getObjectByName(name)!.position;
+	f.facing = facing;
+	f.x = 0;
+	opponent.x = facing * 1.28;
+	try {
+		for (let tick = 0; tick < 180; tick++) {
+			f.time = tick / FPS;
+			if (tick === 90) f.action = 'block';
+			model.pose(f, 1, opponent);
+			if (tick < 15 || (tick >= 90 && tick < 110)) continue;
+			for (const side of ['lead', 'rear']) {
+				const hand = joint(side + ' fist');
+				const elbow = joint(side + ' forearm');
+				expect(hand.y - elbow.y).toBeGreaterThan(6);
+				if (f.action === 'block') expect(joint('head').y - hand.y).toBeLessThan(32);
+			}
+		}
+	} finally {
+		model.dispose();
+	}
+});
+
+test('captured guard loops hold in hitstop and stay continuous over a long idle', () => {
+	const model = createFighter('rostam', fitted);
+	const original = createFighter('rostam', fitted, false);
+	const [f] = createMatch('rostam', 'zahak').fighters;
+	const hand = model.root.getObjectByName('lead fist')!;
+	const previous = hand.position.clone();
+	const rotation = hand.quaternion.clone();
+	let maxTravel = 0,
+		maxAngle = 0,
+		range = 0;
+	try {
+		for (let i = 0; i <= FPS * 12; i++) {
+			f.time = i / FPS;
+			model.pose(f);
+			if (!i) {
+				original.pose(f);
+				expect(
+					hand.position.distanceTo(original.root.getObjectByName('lead fist')!.position)
+				).toBeGreaterThan(9);
+			} else {
+				maxTravel = Math.max(maxTravel, hand.position.distanceTo(previous));
+				maxAngle = Math.max(maxAngle, hand.quaternion.angleTo(rotation));
+			}
+			range = Math.max(range, hand.position.y);
+			previous.copy(hand.position);
+			rotation.copy(hand.quaternion);
+			if (i % 17 === 0) {
+				model.pose(f);
+				expect(hand.position.distanceTo(previous)).toBeLessThan(0.0001);
+				expect(hand.quaternion.angleTo(rotation)).toBeLessThan(0.0001);
+			}
+		}
+		expect(range).toBeGreaterThan(125);
+		expect(maxTravel).toBeLessThan(4);
+		expect(maxAngle).toBeLessThan(0.25);
+	} finally {
+		model.dispose();
+		original.dispose();
+	}
+});
+
+test.each(['punch', 'cross', 'uppercut'] as const)(
+	'%s keeps the opposite hand clear of the coat during contact',
+	(action) => {
+		const model = createFighter('rostam', fitted);
+		const [f, other] = createMatch('rostam', 'zahak').fighters;
+		const hand = model.root.getObjectByName((action === 'cross' ? 'rear' : 'lead') + ' fist')!;
+		const hip = model.root.getObjectByName('torso')!;
+		f.x = 0;
+		other.x = 1.3;
+		const move = basics[action];
+		try {
+			for (let i = -10; i <= move.startup + move.active; i++) {
+				f.time += 1 / FPS;
+				if (i >= 0) {
+					f.action = action;
+					f.move = move;
+					f.progress = i / (move.startup + move.active + move.recovery);
+				}
+				model.pose(f, 1, other);
+				if (i < move.startup) continue;
+				expect(hand.position.y - hip.position.y).toBeGreaterThan(43);
+				expect(hand.position.x - hip.position.x).toBeGreaterThan(26);
+				expect(Math.abs(hand.position.z)).toBeGreaterThan(24);
+			}
+		} finally {
+			model.dispose();
+		}
+	}
+);

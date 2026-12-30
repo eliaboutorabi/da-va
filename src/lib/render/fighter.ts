@@ -1,3 +1,4 @@
+import { rostamMotion } from './capture';
 import { response } from './response';
 import { staffGuide } from './staff';
 import { barbatRig, barbatAccent } from './barbat-rig';
@@ -265,7 +266,7 @@ export type Costume = (root: Group) => {
 	vipers?: { move(side: number, ...args: Parameters<ReturnType<typeof details.serpent>>): void };
 };
 
-export function createFighter(id: FighterId, costume?: Costume) {
+export function createFighter(id: FighterId, costume?: Costume, useCapture = true) {
 	const stance = stances[id];
 	const steps = footwork(id);
 	const respond = response(id);
@@ -308,6 +309,7 @@ export function createFighter(id: FighterId, costume?: Costume) {
 		div = id === 'div-e-sepid' || trickster,
 		veilMage = id === 'sudabeh';
 	const queen = water || veilMage;
+	const sample = hero && costume && useCapture ? rostamMotion() : undefined;
 	// Match wrist and elbow clearance to the fitted silhouette. In particular, the
 	// White Div wears a deep mane and the two robes have flared sleeves.
 	const mane = costume && id === 'div-e-sepid';
@@ -984,6 +986,23 @@ export function createFighter(id: FighterId, costume?: Costume) {
 			lean = mix(lean, holdPose.lean, weight);
 			twist = mix(twist, holdPose.twist, weight);
 		}
+		const capture = sample?.(
+			state,
+			dt,
+			inside,
+			gait,
+			walkWeight,
+			guard,
+			crouch,
+			entry,
+			!!rival?.knocked
+		);
+		const bodyWeight = capture ? capture.weight * (1 - 0.92 * strike) : 0;
+		if (capture) {
+			hipY += Math.max(-3, Math.min(2, capture.lift * 0.45)) * bodyWeight;
+			lean = mix(lean, capture.lean, bodyWeight * 0.58 * (1 - 0.68 * low));
+			twist = mix(twist, capture.twist, bodyWeight * 0.8);
+		}
 		root.scale.set(facing * scale * 0.01, scale * 0.01, scale * 0.01);
 		body.rotation.set(
 			0,
@@ -1007,7 +1026,12 @@ export function createFighter(id: FighterId, costume?: Costume) {
 			rest * (stance.rest[1][1] - stance.rest[0][1]) * 0.00124 +
 			0.014 * rockWeight * Math.cos(cycle * 0.5 - 0.25);
 		torso.rotation.set(
-			-0.14 * (upper + cross) + 0.08 * step + slope + impactMotion.roll + (weight?.roll ?? 0),
+			-0.14 * (upper + cross) +
+				0.08 * step +
+				slope +
+				(capture?.roll ?? 0) * bodyWeight * 0.69 +
+				impactMotion.roll +
+				(weight?.roll ?? 0),
 			twist,
 			-lean,
 			'ZXY'
@@ -1709,6 +1733,14 @@ export function createFighter(id: FighterId, costume?: Costume) {
 				: trickster
 					? Math.max(unfurl, follow)
 					: clamp(unfurl + follow);
+			// Keep the game's target-height correction and full extension
+			// through active frames. Rejoin the recorded arc on withdrawal.
+			const amount = capture ? capture.weight * (1 - handStrike) * (1 - 0.24 * guard) : 0;
+			const spread = capture?.wrist(near, wrist, hipX, hipY, amount);
+			if (capture && hook && near) {
+				// Carry through the jaw with a bent elbow at the apex.
+				wrist.y -= 16 * ease((p - beat) / (lastImpact - beat)) * handStrike * capture.weight;
+			}
 			const dy = wrist.y - arm.start.y;
 			const inFront =
 				1 - Math.max(near ? counterSwing : 0, fall, entry * salute, hurt, win, freeArc);
@@ -1755,6 +1787,7 @@ export function createFighter(id: FighterId, costume?: Costume) {
 			arm.pole.y = overhead + (smith && near ? 0.86 * forge * (1 - arcUp) : 0);
 			arm.pole.z = 0.38 + 0.24 * guard + 0.23 * extension + (queen ? 0.6 : 0.38) * fall;
 			arm.pole.z += impactMotion.elbow * handStrike;
+			if (spread !== undefined) arm.pole.z = mix(arm.pole.z, spread, amount);
 			if (armed && near) {
 				arm.pole.z = mix(arm.pole.z, 0.93, swing);
 				arm.pole.z += (club ? 0.33 : 0.24) * weaponLift;
@@ -1767,7 +1800,7 @@ export function createFighter(id: FighterId, costume?: Costume) {
 				(flare ? 5 : mane ? 5 * Math.max(guard, dash) : 0) +
 				(near && princess ? 15 : mane || hero ? 7 : 0) * balance;
 			const sideClearance =
-				(26 + sleeve + extra + 6 * sideBehind - 6 * sideReach) *
+				(26 + sleeve * (1 - 0.58 * amount) + extra + 6 * sideBehind - 6 * sideReach) *
 				(1 - 0.26 * extension) *
 				build *
 				(1 - 0.36 * fall);
@@ -1790,6 +1823,7 @@ export function createFighter(id: FighterId, costume?: Costume) {
 			const turnHand = rest * (near ? 0.52 : 0.31);
 			const roll = near ? 0.47 + force * 0.9 - turnHand : Math.PI - 0.47 - force * 0.9 + turnHand;
 			hand.rotateY(roll - Math.PI);
+			if (capture) hand.rotateY(capture.pronation(hand.quaternion, s, handStrike) * capture.weight);
 			if (costume || hand.morphTargetInfluences) {
 				// Travel through a partially curled pose to keep finger length
 				// through a clench. Close before the active frame of a strike.

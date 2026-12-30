@@ -923,6 +923,7 @@
 		}
 		audio.setEcho(echo, place.id);
 		const params = new URLSearchParams(location.search);
+		training = params.get('practice') === '1';
 		const returning = ids.find((id) => id === params.get('fighter'));
 		if (returning) picks = [returning, returning === 'zahak' ? 'rostam' : 'zahak'];
 		const gallery = params.get('voices');

@@ -122,6 +122,21 @@ test('the Tech guide explains directional attacks, movement and throw escapes', 
 	}
 });
 
+test('the motion comparison links preselect a fighter and practice before the match', async ({
+	page
+}) => {
+	for (const mode of ['', '&motion=classic']) {
+		await page.goto('/?fighter=rostam&practice=1' + mode);
+		await page.locator('#svelte-announcer').waitFor({ state: 'attached' });
+		await expect(page.locator('.fighter.side0 .name')).toContainText('رستم');
+		await expect(page.getByRole('button', { name: 'تمرین', exact: true })).toHaveAttribute(
+			'aria-pressed',
+			'true'
+		);
+		await expect(page.getByRole('button', { name: 'نبرد', exact: true })).toBeVisible();
+	}
+});
+
 test('training skips the intro, shows a multi-hit super, then resets health and meter', async ({
 	page
 }) => {
