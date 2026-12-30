@@ -1,3 +1,4 @@
+import { Line3, Vector3 } from 'three';
 import { expect, test } from 'vitest';
 import { createMatch, FPS } from '../game/combat';
 import { basics } from '../game/moves';
@@ -97,6 +98,59 @@ test.each(['punch', 'cross', 'uppercut'] as const)(
 			}
 		} finally {
 			model.dispose();
+		}
+	}
+);
+
+test.each(['kick', 'roundhouse'] as const)(
+	'%s clears the knee and reconverges on the original contact point',
+	(action) => {
+		const model = createFighter('rostam', fitted);
+		const original = createFighter('rostam', fitted, false);
+		const [f, other] = createMatch('rostam', 'zahak').fighters;
+		const foot = model.root.getObjectByName('rear boot')!;
+		const target = original.root.getObjectByName('rear boot')!;
+		const hand = model.root.getObjectByName('rear fist')!;
+		const knee = model.root.getObjectByName('rear shin')!;
+		const shin = new Line3(knee.position, foot.position);
+		const fingers = new Vector3(),
+			nearest = new Vector3();
+		const move = basics[action];
+		const duration = move.startup + move.active + move.recovery;
+		try {
+			for (const distance of [1.18, 1.55, 2.56]) {
+				f.x = 0;
+				other.x = distance;
+				let difference = 0,
+					clearance = Infinity;
+				for (let i = -30; i < duration; i++) {
+					f.time += 1 / FPS;
+					f.move = i < 0 ? undefined : move;
+					f.action = i < 0 ? 'idle' : action;
+					f.progress = Math.max(0, i / duration);
+					model.pose(f, 1, other);
+					original.pose(f, 1, other);
+					if (i < 0) continue;
+					fingers.set(0, -11, 0).applyQuaternion(hand.quaternion).add(hand.position);
+					shin.closestPointToPoint(fingers, true, nearest);
+					clearance = Math.min(
+						clearance,
+						hand.position.distanceTo(knee.position),
+						nearest.distanceTo(fingers)
+					);
+					const travel = foot.position.distanceTo(target.position);
+					if (i < move.startup) difference = Math.max(difference, travel);
+					else if (i < move.startup + move.active) {
+						expect(travel).toBeLessThan(0.1);
+						expect(hand.userData.kickGuard).toBe(1);
+					}
+				}
+				expect(clearance).toBeGreaterThan(25);
+				expect(difference).toBeGreaterThan(8);
+			}
+		} finally {
+			model.dispose();
+			original.dispose();
 		}
 	}
 );

@@ -10,7 +10,7 @@ npx tsc --noEmit -p scripts/motion/tsconfig.json
 npx vitest run --project server src/lib/render/{capture,stance,striking,footwork}.spec.ts
 ```
 
-The [take list](../../src/lib/render/takes.ts) uses inclusive frame indices starting at zero. Each take runs at 30 Hz. The bake maps the performer’s forward direction to local +X, swaps left and right for opposite stances and rebuilds shoulder and wrist targets from joint directions using Rostam’s segment lengths. We keep relative hip height, shoulder orientation and elbow bend. The fighter’s world position and supporting foot stay under combat control.
+The [take list](../../src/lib/render/takes.ts) uses inclusive frame indices starting at zero. Each take runs at 30 Hz. The bake maps the performer’s forward direction to local +X, swaps left and right for opposite stances and rebuilds shoulder and wrist targets from joint directions using Rostam’s segment lengths. We keep relative hip height, shoulder orientation and elbow bend. The two kick takes also store the striking ankle’s displacement and the direction of the bent knee. Their headings are aligned to the arena before mirroring. The fighter’s world position and supporting foot stay under combat control.
 
 The [sampler](../../src/lib/render/capture.ts) interpolates between samples on the game clock. Each strike maps preparation, contact and recovery separately. Changing the simulation’s startup duration still places the contact frame on the first active tick. The fighter’s existing constraints take priority at the opponent’s actual height and around the lion skin. The recordings lack independent finger motion, so the articulated hands still close and relax with the action.
 

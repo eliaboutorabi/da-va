@@ -1331,6 +1331,7 @@ export function createFighter(id: FighterId, costume?: Costume, useCapture = tru
 				0.28 + heel + 0.46 * chamber,
 				-s * (near ? 1.28 - 0.8 * fall - 0.51 * heel : 0.24 + 0.62 * sweep - 0.5 * inside * facing)
 			);
+			if (near) capture?.leg(leg.start, leg.target, leg.pole, legStrike);
 			leg.solve(dt);
 			boot.rotation.set(
 				0.04 - leap * 0.34 + steps.ankle(near),
@@ -1735,7 +1736,12 @@ export function createFighter(id: FighterId, costume?: Costume, useCapture = tru
 					: clamp(unfurl + follow);
 			// Keep the game's target-height correction and full extension
 			// through active frames. Rejoin the recorded arc on withdrawal.
-			const amount = capture ? capture.weight * (1 - handStrike) * (1 - 0.24 * guard) : 0;
+			const amount = capture
+				? capture.weight *
+					(1 - handStrike) *
+					(1 - 0.24 * guard) *
+					(1 - (near ? 0.48 : 0.24) * counterSwing)
+				: 0;
 			const spread = capture?.wrist(near, wrist, hipX, hipY, amount);
 			if (capture && hook && near) {
 				// Carry through the jaw with a bent elbow at the apex.
@@ -1870,6 +1876,7 @@ export function createFighter(id: FighterId, costume?: Costume, useCapture = tru
 				} else {
 					hand.userData.gesture = gesture;
 					hand.userData.guard = ready;
+					if (sample) hand.userData.kickGuard = capture?.legWeight ?? 0;
 					hand.userData.openness = open;
 					hand.userData.castStep = armStep;
 					hand.userData.poseWeight = Math.max(palm ? windHand : 0, release ? hitHand : 0);

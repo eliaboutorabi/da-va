@@ -3,16 +3,23 @@ import { execFileSync } from 'node:child_process';
 import { writeFileSync } from 'node:fs';
 import { AnimationMixer, Euler, LoopOnce, Matrix4, Vector3 } from 'three';
 import { BVHLoader } from 'three/examples/jsm/loaders/BVHLoader.js';
-import { takes, channels } from '../../src/lib/render/takes.ts';
+import { takes, precision, stride, type Take } from '../../src/lib/render/takes.ts';
 
 const archive = process.argv[2];
 if (!archive) throw Error('Pass the path to Male2_bvh.zip');
 const result: number[] = [];
-for (const { source, start, end, mirror } of Object.values(takes)) {
+for (const name of Object.keys(takes) as Take[]) {
+	const take = takes[name];
+	const { source, start, end, mirror } = take;
+	const yaw = 'yaw' in take ? (take.yaw * Math.PI) / 180 : 0;
+	const vertical = new Vector3(0, 1, 0);
 	const file = execFileSync('unzip', ['-p', archive, 'Male2_' + source + '.bvh'], {
 		encoding: 'utf8'
 	});
 	const { skeleton, clip } = new BVHLoader().parse(file);
+	if (!clip.validate() || Math.abs(clip.tracks[0].times[1] - 1 / 30) > 1e-6) {
+		throw Error('Expected valid 30 Hz capture in ' + source);
+	}
 	const root = skeleton.bones[0];
 	const mixer = new AnimationMixer(root);
 	const action = mixer.clipAction(clip);
@@ -21,7 +28,9 @@ for (const { source, start, end, mirror } of Object.values(takes)) {
 	const points = (name: string, left: boolean) => {
 		const p = skeleton.getBoneByName((left !== mirror ? 'Left' : 'Right') + name);
 		if (!p) throw Error('Missing ' + name);
-		const { x, y, z } = new Vector3().setFromMatrixPosition(p.matrixWorld);
+		const { x, y, z } = new Vector3()
+			.setFromMatrixPosition(p.matrixWorld)
+			.applyAxisAngle(vertical, yaw);
 		return new Vector3(z, y, mirror ? x : -x);
 	};
 	const center = (name: string) => points(name, true).lerp(points(name, false), 0.5);
@@ -56,6 +65,17 @@ for (const { source, start, end, mirror } of Object.values(takes)) {
 			wrist.addScaledVector(lateral, -side * 28).addScaledVector(up, 49);
 			row.push(...wrist.toArray(), side * bend.dot(outward));
 		}
+		if (name === 'kick' || name === 'roundhouse') {
+			// Only the striking leg is sampled. The support foot uses the
+			// physical displacement of the fighter for its contact patch.
+			const knee = points('Leg', false);
+			const thigh = knee.clone().sub(points('UpLeg', false)).setLength(52);
+			const shin = points('Foot', false).sub(knee).setLength(50);
+			const ankle = thigh.clone().add(shin);
+			const axis = ankle.clone().normalize();
+			const pole = thigh.addScaledVector(axis, -thigh.dot(axis)).normalize();
+			row.push(...ankle.toArray(), ...pole.toArray());
+		}
 		frames.push(row);
 	}
 	// Translation along the floor comes from the game. Retain the
@@ -63,9 +83,9 @@ for (const { source, start, end, mirror } of Object.values(takes)) {
 	const reference = frames[0][0];
 	for (const row of frames) {
 		row[0] -= reference;
-		if (row.length !== channels) throw Error('Invalid row length');
+		if (row.length !== stride(name)) throw Error('Invalid row length');
 		row.forEach((v, i) => {
-			const encoded = Math.round(v * ((i >= 1 && i <= 3) || i === 7 || i === 11 ? 10000 : 100));
+			const encoded = Math.round(v * precision(i));
 			if (!Number.isFinite(encoded) || Math.abs(encoded) > 32767)
 				throw Error('Bad frame in ' + source);
 			result.push(encoded);

@@ -298,8 +298,11 @@ export function makeHands(id: FighterId, instance: Object3D, map?: Texture) {
 				twistGoal = rear ? 0.12 : -0.33;
 				bendGoal = 0;
 			} else if (action === 'kick' || action === 'roundhouse') {
-				goal = rear ? 0.78 : 0.59;
-				twistGoal += 0.26;
+				// The lead hand shields the cheek as the other arm
+				// swings for balance. Release the fingers with the landing.
+				const brace = Number(wrist.userData.kickGuard ?? 0);
+				goal = lerp(rear ? 0.78 : 0.59, rear ? 0.39 : 0.11, brace);
+				twistGoal += 0.26 * (1 - brace);
 			} else if (action === 'throw' || action === 'thrown') {
 				goal = openness;
 				shape = isClaw ? 'claw' : 'open';

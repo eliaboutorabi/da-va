@@ -1,12 +1,11 @@
 import { MathUtils, Vector3, type Quaternion } from 'three';
 import type { Pose } from '../game/types';
 import { basics } from '../game/moves';
-import { takes, channels } from './takes';
+import { takes, stride, precision, kickChannels, bodyChannels, type Take } from './takes';
 import packed from './rostam-motion.bin?url&inline';
 
 // Motion by ACCAD, The Ohio State University (CC BY 3.0).
 // See scripts/motion for the retargeting and static/motion.txt for credits.
-type Take = keyof typeof takes;
 const { lerp, smoothstep } = MathUtils;
 const data = Uint8Array.from(atob(packed.slice(packed.indexOf(',') + 1)), (c) => c.charCodeAt(0));
 const raw = new Int16Array(data.buffer);
@@ -15,22 +14,22 @@ const offsets = {} as Record<Take, number>;
 let offset = 0;
 for (const name of Object.keys(takes) as Take[]) {
 	const { start, end } = takes[name];
+	const channels = stride(name);
 	offsets[name] = offset;
 	const loop = name === 'advance' || name === 'retreat' || name === 'bounce';
 	const last = (end - start) * channels;
 	for (let i = 0; i < last + channels; i++) {
 		const c = i % channels;
-		const angular = (c >= 1 && c <= 3) || c === 7 || c === 11;
 		// Remove cycle drift over the take, not at the loop boundary.
 		const drift = loop ? (raw[offset + last + c] - raw[offset + c]) * ((i - c) / last) : 0;
-		frames[offset + i] = (raw[offset + i] - drift) / (angular ? 10000 : 100);
+		frames[offset + i] = (raw[offset + i] - drift) / precision(c);
 	}
 	offset += last + channels;
 }
 if (offset !== frames.length) throw Error('Motion data does not match take lengths');
 
 export function rostamMotion() {
-	const pose = new Float32Array(channels);
+	const pose = new Float32Array(kickChannels);
 	const palm = new Vector3(),
 		axis = new Vector3();
 	let strength = 0;
@@ -41,12 +40,14 @@ export function rostamMotion() {
 	function mix(name: Take, frame: number, weight: number) {
 		if (!weight) return;
 		const { start, end } = takes[name];
+		const channels = stride(name);
 		const f = Math.min(end - start, Math.max(0, frame - start));
 		const a = offsets[name] + Math.floor(f) * channels;
 		const b = offsets[name] + Math.ceil(f) * channels;
 		const fraction = f % 1;
 		for (let i = 0; i < channels; i++) {
-			pose[i] = lerp(pose[i], lerp(frames[a + i], frames[b + i], fraction), weight);
+			const value = lerp(frames[a + i], frames[b + i], fraction);
+			pose[i] = i < bodyChannels ? lerp(pose[i], value, weight) : value;
 		}
 	}
 
@@ -62,9 +63,14 @@ export function rostamMotion() {
 		juggle: boolean
 	) {
 		const { action, time, progress } = state;
-		const striking = action === 'punch' || action === 'cross' || action === 'uppercut';
+		const kicking = action === 'kick' || action === 'roundhouse';
+		const striking = kicking || action === 'punch' || action === 'cross' || action === 'uppercut';
 		const ground =
-			action === 'idle' || action === 'walk' || action === 'crouch' || action === 'block';
+			action === 'idle' ||
+			action === 'walk' ||
+			action === 'crouch' ||
+			action === 'block' ||
+			action === 'dash';
 		// The combat solver owns aerial targets, chains with different
 		// timing, weapons, holds, reactions, and magic.
 		const basic =
@@ -100,6 +106,13 @@ export function rostamMotion() {
 		pose[8] -= 4 + close * 13;
 		pose[9] += -5 + close * 22;
 		pose[10] -= 14 + close * 6;
+		if (low) mix('duck', 8 + 16 * low, low * (1 - guard) * 0.72);
+		if (action === 'dash') {
+			const take = state.moving < 0 ? 'slip' : 'surge';
+			const { start, end } = takes[take];
+			const momentum = smoothstep(progress, 0, 0.34) * (1 - smoothstep(progress, 0.59, 1));
+			mix(take, lerp(start, end, progress), momentum * 0.88);
+		}
 		if (guard) {
 			const hold = Math.min(1, blockTime * 2.6);
 			mix('high', 13 + guard * 6 + hold * 12, guard * 0.86);
@@ -110,6 +123,7 @@ export function rostamMotion() {
 			pose[10] -= 18 * guard;
 		}
 
+		result.legWeight = 0;
 		if (striking) {
 			const { start, contact, release, end } = takes[action];
 			const { startup, active, recovery } = basics[action];
@@ -126,6 +140,12 @@ export function rostamMotion() {
 			// frozen contact ticks. Blend back into the live guard on recovery.
 			const swing = smoothstep(windup, 0, 0.58) * (1 - smoothstep(recoil, 0.32, 1));
 			mix(action, source, swing);
+			if (kicking) {
+				result.legWeight = weight * swing;
+				// Keep the arm on the kicking side outside the rising knee.
+				pose[4] -= (action === 'roundhouse' ? 28 : 18) * swing;
+				pose[6] = Math.max(pose[6], 65 * swing);
+			}
 			// A glove drawn back to the ribs in the source disappears inside
 			// the wider coat. Check in front of the collar instead.
 			const cover = action === 'cross' ? 4 : 8;
@@ -145,6 +165,17 @@ export function rostamMotion() {
 		return MathUtils.clamp(pose[i + 3], 0.16, 0.8);
 	}
 
+	function leg(start: Vector3, target: Vector3, pole: Vector3, contact: number) {
+		if (!result.legWeight) return;
+		// Follow the ankle and knee during chamber/retraction. Keep the
+		// authored heel/instep target during all active ticks.
+		const follow = result.legWeight * (1 - contact);
+		axis.fromArray(pose, 12).add(start);
+		axis.y = Math.max(9.9, axis.y);
+		target.lerp(axis, follow * 0.71);
+		pole.normalize().lerp(axis.fromArray(pose, 15), follow * 0.53);
+	}
+
 	function pronation(q: Quaternion, side: number, strike: number) {
 		// The BVHs end at the wrist. Keep the fingers on the forearm
 		// axis, rotate only about that axis, and turn the palm down on reach.
@@ -155,6 +186,8 @@ export function rostamMotion() {
 	}
 	const result = {
 		weight: 0,
+		legWeight: 0,
+		leg,
 		get lift() {
 			return pose[0];
 		},
