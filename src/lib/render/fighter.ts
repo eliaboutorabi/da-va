@@ -579,9 +579,17 @@ export function createFighter(id: FighterId, costume?: Costume, useCapture = tru
 			: armed
 				? strike
 				: 0;
-		const followThrough = freeSwing
-			? envelope(p, lastImpact - 0.025, lastImpact + 0.125, lastImpact + 0.16, 0.855)
-			: 0;
+		// A guard sends the load back through the elbow. Start after the
+		// actual contact (which can be late in the active window) and hold
+		// still through hitstop. A thrust buckles along its axis, while a
+		// club lifts off the guard and a blade slides outside the shoulder.
+		const guardAt = armed ? state.weaponGuardAt : undefined;
+		const rebound =
+			guardAt === undefined ? 0 : envelope(p * duration - guardAt, 0, club ? 5 : 4, 6, 17);
+		const followThrough =
+			freeSwing && guardAt === undefined
+				? envelope(p, lastImpact - 0.025, lastImpact + 0.125, lastImpact + 0.16, 0.855)
+				: 0;
 		const weaponPose = freeSwing ? wield(p / beat, charge, cut, followThrough) : undefined;
 		// Sweep the contact point from shoulder to ribs during the active
 		// ticks. The handle reaches the strike plane a little before the tip.
@@ -1004,10 +1012,10 @@ export function createFighter(id: FighterId, costume?: Costume, useCapture = tru
 		if (weaponPose) {
 			// Brace the rear knee and draw back the shoulder, then plant the
 			// lead foot and turn through the blow, even on a miss.
-			hipX += weaponPose.shift;
+			hipX += weaponPose.shift - 5 * rebound;
 			hipY -= weaponPose.dip;
 			lean += weaponPose.lean;
-			twist += weaponPose.turn;
+			twist += weaponPose.turn - 0.13 * rebound;
 			hipX -= 17 * tight * cut;
 			lean -= 0.17 * tight * cut;
 		}
@@ -1764,6 +1772,11 @@ export function createFighter(id: FighterId, costume?: Costume, useCapture = tru
 			// Lower the wrist as well as the tip for leg cuts with longer blades.
 			if (near && technique === 'cut' && state.move?.height === 'low') arm.target.y -= 7 * swing;
 			if (technique) form.cover(arm, near, hipX, hipY, hero || mane || king || lion);
+			if (near && rebound) {
+				arm.target.x -= (thrust ? 24 : 13) * rebound;
+				arm.target.y += (club ? 13 : thrust ? 2 : 7) * rebound;
+				arm.target.z += (thrust ? 4 : 11) * rebound;
+			}
 			if (fold) arm.aim(impact.arms, near ? 18 : 45, hipY + (near ? 29 : 35), -s * 29);
 			else if (stagger) arm.aim(impact.arms, near ? -28 : 49, hipY + (near ? 15 : 29), -s * 47);
 			else if (buckle) arm.aim(impact.arms, near ? 14 : 61, hipY + (near ? 73 : 68), -s * 44);
@@ -2075,7 +2088,8 @@ export function createFighter(id: FighterId, costume?: Costume, useCapture = tru
 					tipAngle;
 				const arc = mix(drawAngle, contact, swing);
 				const exit = weaponPose ? weaponPose.finish[3] - tipAngle : arc;
-				const angle = mix(haft, mix(arc, exit, followThrough), draw);
+				const liftOff = (club ? 0.49 : thrust ? 0.09 : 0.32) * rebound;
+				const angle = mix(haft, mix(arc, exit, followThrough) + liftOff, draw);
 				// In recovery let the shaft turn more slowly than the wrist.
 				// This damps the roll as the blade crosses the forearm axis.
 				const rollStep = freeSwing ? armStep * (1 - 0.52 * withdraw) : armStep;

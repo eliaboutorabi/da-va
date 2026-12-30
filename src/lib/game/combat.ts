@@ -216,7 +216,7 @@ function change(f: Actor, action: Action, duration = 0) {
 	f.moving = 0;
 	f.crouching = false;
 	f.move = undefined;
-	f.weaponTicks = f.weaponCharge = undefined;
+	f.weaponTicks = f.weaponCharge = f.weaponGuardAt = undefined;
 	f.weaponPerfect = f.weaponHolding = f.releasedWeapon = false;
 	f.route = f.technique = f.chainStep = f.bearing = undefined;
 	f.reaction = undefined;
@@ -1079,6 +1079,7 @@ function resolve(m: Battle, h: Contact, trade = false) {
 	const last = pulse === pulses - 1;
 	if (key === 'down' && from.id === 'kaveh') from.heat = Math.min(2, from.heat + 1);
 	if (result === 'block') {
+		if (key === 'weapon') from.weaponGuardAt = from.age;
 		const low = to.crouching;
 		change(to, 'block', power ? 17 : basic ? 7 : 11);
 		to.crouching = low;

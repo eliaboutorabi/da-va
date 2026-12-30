@@ -77,6 +77,8 @@ export type Pose = {
 	weaponHolding?: boolean;
 	weaponCharge?: number;
 	weaponPerfect?: boolean;
+	/** Move-local frame at which the other fighter caught this weapon on guard. */
+	weaponGuardAt?: number;
 	move?: Move;
 	technique?: Motion;
 	chainStep?: 1 | 2 | 3;

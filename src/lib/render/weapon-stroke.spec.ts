@@ -57,3 +57,44 @@ test.each(ids)('%s lifts and plants the lead foot, then checks the weapon on a m
 		model.dispose();
 	}
 });
+
+test.each(ids)('%s checks the stroke on guard and only on guard', (id) => {
+	const m = createMatch(id, 'rostam');
+	const [a, b] = m.fighters;
+	a.x = -0.6;
+	b.x = 0.6;
+	m.phase = 'fight';
+	const models = [true, false].map(() => createFighter(id, () => ({ sync() {}, dispose() {} })));
+	const points = models.map(() => new Vector3());
+	let deflected = false;
+	let separation = 0;
+	try {
+		for (let t = -10; t < 60; t++) {
+			const c = neutral(),
+				d = neutral();
+			c.weapon = t === 0;
+			d.block = true;
+			step(m, [c, d]);
+			if (m.events.some((e) => e.type === 'block')) {
+				expect(a.weaponGuardAt).toBe(a.age);
+				deflected = true;
+			}
+			if (deflected && a.action !== 'weapon') break;
+			for (const [index, model] of models.entries()) {
+				// Compare the same actors and spacing, varying only the resistance.
+				model.root.position.set(a.x, a.y, 0);
+				model.pose(index ? { ...a, weaponGuardAt: undefined } : a, 1, b, 1, 0, m.freeze);
+				const blade = model.root.getObjectByName('weapon')!;
+				blade.localToWorld(points[index].fromArray(blade.userData.tip as number[]));
+			}
+			const gap = points[0].distanceTo(points[1]);
+			if (!deflected || a.age === a.weaponGuardAt) expect(gap).toBeCloseTo(0, 5);
+			else if (a.age - a.weaponGuardAt! <= 6) separation = Math.max(gap, separation);
+		}
+		expect(deflected).toBe(true);
+		expect(separation).toBeGreaterThan(0.12);
+		expect(a.weaponGuardAt).toBeUndefined();
+	} finally {
+		for (const model of models) model.dispose();
+	}
+});
