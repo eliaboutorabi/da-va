@@ -47,7 +47,18 @@ function press(f: FighterState) {
 // planted wind-up, leaving quick taps and combo strings at fighting range.
 function raisedWeapon(f: FighterState) {
 	if (!f.weaponCharge || f.action !== 'weapon') return 0;
-	return ease(f.weaponCharge * 2.5) * (1 - ease((f.progress - 0.22) / 0.19));
+	const high =
+		f.id === 'rostam' ||
+		f.id === 'kaveh' ||
+		f.id === 'div-e-sepid' ||
+		f.id === 'akvan' ||
+		f.id === 'rudabeh';
+	const clearance = high
+		? 1
+		: f.id === 'zahak' || f.id === 'ezhdeha' || f.id === 'barbad' || f.id === 'manticore'
+			? 0.47
+			: 0.12;
+	return clearance * ease(f.weaponCharge * 2.5) * (1 - ease((f.progress - 0.21) / 0.15));
 }
 
 // The combat lens stays on the audience side of the line between the
@@ -79,11 +90,16 @@ class DuelCamera {
 		// A strike moves the lens once along the line of force. Sample the
 		// return in simulation time so a pause or repeated draw is still.
 		if (e.type === 'parry' && e.action === 'dash') return;
+		const armed = e.strike === 'weapon';
 		const magnitude =
 			e.type === 'ko'
 				? 0.039
 				: e.type === 'heavy'
-					? 0.025
+					? armed
+						? striker.weaponPerfect
+							? 0.053
+							: 0.034
+						: 0.025
 					: e.type === 'hit'
 						? 0.011
 						: e.type === 'parry'
@@ -132,17 +148,24 @@ class DuelCamera {
 		this.swing = live ? mix(this.swing, drive, widen) : 0;
 		this.arc = live ? mix(this.arc, this.direction * drive, widen) : 0;
 		this.rise = live ? mix(this.rise, launch, widen) : 0;
+		// Lean into the loaded shoulder, then turn with the confirmed cut.
+		const focus = (f: FighterState) =>
+			f.action === 'weapon'
+				? ease(f.weaponCharge ?? 0) * (1 - ease((f.progress - 0.21) / 0.14))
+				: 0;
+		const tension = Math.max(focus(a), focus(b));
+		const shoulder = focus(a) * a.facing + focus(b) * b.facing;
 		const pressure = Math.max(-1, Math.min(1, press(a) + press(b)));
 		// The operator follows a committed step. Short changes of guard
 		// and single-frame inputs should not swing the horizon.
 		this.pressure = mix(this.pressure, live ? pressure : 0, orbit);
 		const flank = (m.round % 2 ? 0.19 : -0.19) - middle * 0.053 + this.pressure * 0.24;
-		const turn = flank * (1 - this.swing) + 0.65 * this.arc;
+		const turn = (flank - 0.33 * shoulder) * (1 - this.swing) + 0.65 * this.arc;
 		const angle = live ? Math.max(-0.61, Math.min(0.61, (0.4 + 0.6 * close) * turn)) : 0;
 		this.yaw = reduced ? 0 : mix(this.yaw, angle, orbit);
 		this.elevation = reduced
 			? 0.68
-			: mix(this.elevation, 0.68 - 0.65 * this.swing - 0.37 * this.rise, orbit);
+			: mix(this.elevation, 0.68 - 0.46 * tension - 0.65 * this.swing - 0.37 * this.rise, orbit);
 		const lift = Math.max(jump * 0.51, wind * 0.35);
 		this.lift = mix(this.lift, lift, lift > this.lift ? widen : track);
 		// A nearer fighter projects slightly wider. Track toward that side
@@ -161,7 +184,7 @@ class DuelCamera {
 		const controls =
 			touch && aspect > 1 ? Math.min(4.45, (span + 1.26) / Math.max(0.86, aspect - 0.84)) : 0;
 		const target = Math.max(
-			height - 0.32 * this.swing,
+			height - 0.32 * this.swing - (live ? 0.25 * tension * (1 - wind) : 0),
 			controls,
 			(span + 1.82 + 1.11 * wind + 0.64 * (fallA + fallB)) / aspect
 		);
@@ -197,7 +220,7 @@ class DuelCamera {
 		// Ease back in from the actual shot, avoiding a single-frame snap.
 		this.clearance = Math.max(minimum, mix(this.clearance, minimum, orbit));
 		const size = Math.max(this.field * (1 - push), this.clearance);
-		return { x, y, yaw, elevation, size, lift: this.lift };
+		return { x, y, yaw, elevation, size, lift: this.lift, tension: live ? tension : 0 };
 	}
 }
 

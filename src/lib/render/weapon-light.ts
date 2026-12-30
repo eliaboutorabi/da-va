@@ -44,7 +44,21 @@ export function weaponLight(
 	tick: number
 ) {
 	const q = f.weaponCharge ?? 0;
-	if (!q) return;
+	if (!q) {
+		// On a tap, a single moving reflection reveals the length of the
+		// steel as it leaves the hand. Stop before the actual hit flash.
+		if (tick >= 0 || tick <= -9 || fx.reducedMotion) return;
+		const sweep = ease((tick + 9) / 9);
+		center.lerpVectors(hilt, tip, 0.21 + 0.77 * sweep);
+		const gain = Math.sin(Math.PI * sweep);
+		fx.glow(tint, gain, center.x, center.y, center.z + 0.065, 0.17);
+		fx.curve('#fff0d4', gain, light, 9, (u, v) => {
+			v.lerpVectors(hilt, tip, sweep * 0.75 + u * 0.24);
+			v.z += 0.075;
+			return 0.014 * Math.sin(u * Math.PI);
+		});
+		return;
+	}
 	const power = q * (f.weaponHolding ? 1 : ease((3 - tick) / 6));
 	if (!power) return;
 	const style = styles[f.id];

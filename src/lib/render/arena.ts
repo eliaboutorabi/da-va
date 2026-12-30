@@ -21,6 +21,9 @@ import {
 import type { FighterId, GameEvent, Match } from '../game/types';
 import { ARENA_FOV, Director, lensDistance, unit as clampUnit } from './direction';
 import { terrace } from './terrace';
+import { contactLight } from './contact';
+import { strikingPoint } from './weapon-wake';
+import { roster } from '../game/roster';
 import { Effects } from './effects';
 import { createFighter, type Costume } from './fighter';
 import { chargeRadiance } from './radiance';
@@ -85,6 +88,7 @@ export function createArena(
 	const ambient = new HemisphereLight(place.sky, place.ground, 1.15);
 	ambient.color.lerp(new Color(0x92b9ef), 0.28);
 	const flare = new PointLight(0xffcf97, 0, 4.75, 1.8);
+	const warm = new Color('#ffbb74');
 	const sunset = new Color(place.rim);
 	const tallScenery = place.id === 'persepolis' || place.id === 'forge';
 	let director = new Director(tallScenery);
@@ -286,7 +290,7 @@ export function createArena(
 		const horiz = Math.sqrt(distance * distance - elevation * elevation);
 		camera.position.set(x + horiz * Math.sin(yaw), y + elevation, horiz * Math.cos(yaw));
 		camera.lookAt(x, y, 0);
-		const gain = shot.power + 0.42 * shot.magic;
+		const gain = shot.power + 0.42 * shot.magic + 0.29 * duel.tension;
 		const portrait = shot.opening;
 		// Mirror the key and rim for the reverse angle. Reuse the combat
 		// point light as a soft catchlight until the fighters face off.
@@ -308,13 +312,34 @@ export function createArena(
 		flare.position.set(
 			portrait ? shot.aimX : contactX(shot.lightX, m, actors),
 			portrait ? 1.9 : shot.lightY,
-			1.01 - 0.12 * clampUnit(shot.burst)
+			1.01
 		);
-		flare.intensity =
-			(shot.power * 1.75 + shot.magic * 1.39 + shot.burst * 1.29 + portrait * 0.49) *
-			(reduceMotion.matches ? 0.48 : 1);
+		// Share one physical light between the charge, the contact and the
+		// arena's magic. Keep both the core and the spill on the same point.
 		stage.draw(m);
-		effects.draw(m, shot, reduceMotion.matches, budget < 1000000, actors);
+		const hit = effects.draw(m, shot, reduceMotion.matches, budget < 1000000, actors);
+		flare.intensity = shot.power * 1.75 + shot.magic * 1.39 + portrait * 0.49;
+		if (hit && !portrait) {
+			const pulse = contactLight(hit, m.frame - hit.start);
+			flare.color.set(hit.tint).lerp(warm, hit.blocked ? 0 : hit.weapon ? 0.23 : 0.8);
+			flare.position.copy(hit.point);
+			flare.position.z += 0.34;
+			flare.intensity = Math.max(flare.intensity, 0.52 * pulse);
+		} else if (!portrait && !shot.power && !shot.magic) {
+			for (const [i, f] of m.fighters.entries()) {
+				const q = f.weaponCharge ?? 0;
+				if (f.action !== 'weapon' || !f.move) continue;
+				const { startup, active, recovery } = f.move;
+				const tick = f.progress * (startup + active + recovery) - startup;
+				const strength = (0.13 + 0.39 * q) * clampUnit((tick + startup) / 5) * clampUnit(-tick / 2);
+				if (strength <= flare.intensity) continue;
+				if (!strikingPoint(f, actors[i].model.root, flare.position)) continue;
+				flare.color.set(roster[f.id].color);
+				flare.position.z += 0.32;
+				flare.intensity = strength;
+			}
+		}
+		if (reduceMotion.matches) flare.intensity *= 0.42;
 		renderer.render(scene, camera);
 		// Distant scenery moves with the projected rear of the terrace.
 		// Preserve the reverse angle used in the entrance close-ups.

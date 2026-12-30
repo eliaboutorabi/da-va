@@ -291,6 +291,7 @@ export class Trails {
 	private start = 0;
 	private intensity = 1;
 	private density = 1;
+	frame = 0;
 	constructor() {
 		this.root.add(this.streams.mesh);
 	}
@@ -298,6 +299,7 @@ export class Trails {
 		return this.intensity < 1;
 	}
 	begin(time: number, reduced: boolean, compact: boolean) {
+		this.frame = Math.round(time * 60);
 		this.intensity = reduced ? 0.47 : 1;
 		this.density = reduced ? 0.35 : compact ? 0.61 : 1;
 		this.streams.begin(time);

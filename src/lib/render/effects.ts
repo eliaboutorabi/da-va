@@ -1,12 +1,10 @@
 import type { Arena } from '../game/arenas';
-import { type Group, Vector3 } from 'three';
+import type { Group } from 'three';
 import { Spells } from './spells';
-import { contactX } from './crossing';
+import { type Contact, contact, contactLight, placeContact, scatter } from './contact';
 import { rand } from './trails';
-import { roster } from '../game/roster';
-import type { FighterId, GameEvent, Match, Side } from '../game/types';
+import type { GameEvent, Match } from '../game/types';
 import { finishImpact } from './finish-impact';
-import { strikingPoint } from './weapon-wake';
 import { ease, unit, type Shot } from './direction';
 type Paint = CanvasRenderingContext2D;
 const gold = '#ff952b';
@@ -76,7 +74,7 @@ function atmosphere(c: Paint, m: Match, shot: Shot, reduced: boolean, venue: Are
 	}
 	c.globalCompositeOperation = 'lighter';
 	c.globalAlpha = strength;
-	if (shot.burst) bloom(c, w * 0.5, h * 0.6, w * 0.8, h * 0.7, shot.color, 0.145 * shot.burst);
+
 	const forge = venue === 'forge',
 		garden = venue === 'isfahan',
 		dust = venue === 'persepolis';
@@ -122,24 +120,9 @@ function atmosphere(c: Paint, m: Match, shot: Shot, reduced: boolean, venue: Are
 	}
 }
 
-type Burst = {
-	contact?: Side;
-	finisher?: FighterId;
-	start: number;
-	duration: number;
-	x: number;
-	y: number;
-	tint: string;
-	size: number;
-	dust: boolean;
-	dodge: boolean;
-	guard: boolean;
-	dir: number;
-};
 export class Effects extends Spells {
 	private ctx: Paint;
-	private point = new Vector3();
-	private bursts: Burst[] = [];
+	private bursts: Contact[] = [];
 	private current?: Match['fighters'];
 	constructor(
 		canvas: HTMLCanvasElement,
@@ -163,29 +146,8 @@ export class Effects extends Spells {
 	}
 	event(e: GameEvent, m: Match): void {
 		this.sync(m);
-		const f = m.fighters[e.side];
-		const dust = e.type === 'jump' || e.type === 'forward';
-		const defense = e.type === 'block' || e.type === 'parry';
-		const heavy = e.type === 'heavy' || e.type === 'ko' || e.type === 'parry' || e.punish;
-		if (!dust && !defense && !heavy && e.type !== 'hit' && e.type !== 'perfect') return;
-		const ko = e.type === 'ko';
-		const center = e.type === 'perfect' || ko;
-		const strike =
-			(f.technique || e.action === 'weapon') && (e.type === 'hit' || e.type === 'heavy');
-		this.bursts.push({
-			contact: e.type === 'hit' || e.type === 'heavy' ? e.side : undefined,
-			finisher: strike && (f.chainStep === 3 || f.weaponPerfect) ? f.id : undefined,
-			start: m.frame,
-			duration: heavy ? 24 : 15,
-			dir: f.facing,
-			x: center ? f.x : e.x,
-			y: dust ? 0 : center ? 0.72 : e.y,
-			tint: dust ? '#ffca81' : defense ? '#92eaff' : e.punish ? '#ffbc52' : roster[f.id].color,
-			guard: defense,
-			dodge: e.type === 'parry' && e.action === 'dash',
-			size: strike && f.weaponPerfect ? 1.23 : heavy ? 1.05 : e.type === 'perfect' ? 0.62 : 0.82,
-			dust
-		});
+		const b = contact(e, m);
+		if (b) this.bursts.push(b);
 	}
 	draw(
 		m: Match,
@@ -209,92 +171,36 @@ export class Effects extends Spells {
 			this.origin(f.x, f.facing);
 			this.cast(f, m.fighters[1 - i], shot, actors[i].model.root, i);
 		}
+		let light: Contact | undefined;
+		let peak = 0;
 		for (let i = this.bursts.length - 1; i >= 0; i--) {
 			const b = this.bursts[i],
-				age = (m.frame - b.start) / b.duration;
-			if (age >= 1 || age < 0) {
+				ticks = m.frame - b.start;
+			if (ticks < 0 || ticks >= b.duration) {
 				this.bursts.splice(i, 1);
 				continue;
 			}
-			// Input can advance several ticks between draws. Latch the
-			// first rendered contact, then let the sparks leave the limb.
-			if (b.contact !== undefined) {
-				const side = b.contact;
-				const f = m.fighters[side];
-				b.x = contactX(b.x, m, actors);
-				if (f.technique && strikingPoint(f, actors[side].model.root, this.point)) {
-					b.x += Math.max(-0.19, Math.min(0.19, this.point.x - b.x));
-					b.y = this.point.y;
+			placeContact(b, m, actors);
+			const { x, y } = b.point;
+			const age = ticks / b.duration;
+			this.origin(x, b.dir);
+			if (b.dust) {
+				const fade = (1 - age) ** 2;
+				this.glow('#ffca81', 0.35 * fade, 0, 0.04, 0, 0.47 + age, 0.11);
+				this.spray('#ffca81', 0.08 + 0.91 * age, 24, 0, 0.015, 0, 0.85, 0.56, -0.6, 0.98, 0.72);
+			} else if (b.perfect) {
+				this.glow(b.tint, 1 - age, 0, y, 0.3, 0.32 + age * 0.22);
+			} else {
+				const intensity = contactLight(b, ticks);
+				if (intensity > peak) {
+					light = b;
+					peak = intensity;
 				}
-				b.contact = undefined;
+				scatter(this, b, ticks, compact);
+				if (b.finisher && !reduced) finishImpact(this, b.finisher, b.tint, y, age);
 			}
-			this.origin(b.x, b.dir);
-			this.burst(b, age);
-			if (b.finisher && !reduced) finishImpact(this, b.finisher, b.tint, b.y, age);
 		}
 		this.end();
-	}
-	private burst({ dust, dodge, size, y, tint, guard }: Burst, p: number) {
-		const t = 0.08 + 0.91 * p,
-			fade = (1 - p) ** 2;
-		if (dust || dodge) {
-			this.glow(tint, 0.35 * fade, 0, 0.04, 0, 0.47 + p, 0.11);
-			this.spray(tint, t, 24, 0, 0.015, 0, 0.85, 0.56, -0.6, 0.98, 0.72);
-			return;
-		}
-		const w = size * fade;
-		// Keep the contact flash above the surface, then launch the sparks through
-		// the surrounding volume. Backward fragments disappear behind the body.
-		if (guard) {
-			for (const side of [-1, 1]) {
-				const r = size * (0.17 + 0.37 * p);
-				this.arc(
-					tint,
-					fade,
-					0.068,
-					side * 0.042,
-					y + r,
-					-0.24,
-					side * 0.042,
-					y - r,
-					0.33,
-					side * 0.048,
-					0.21
-				);
-				this.arc(
-					'#f1ffff',
-					fade,
-					0.031,
-					0,
-					y - r * 0.45,
-					0.23,
-					-0.39,
-					y + r * side,
-					0.18,
-					0.18 * side
-				);
-			}
-		} else {
-			for (let i = 0; i < 7; i++) {
-				const a = i * 2.4;
-				const r = (0.21 + rand(i + 7) * 0.31) * size;
-				const z = 0.37 * Math.cos(a * 3);
-				this.arc(
-					i % 2 ? tint : '#fff9cd',
-					fade * 0.77,
-					0.033,
-					0,
-					y,
-					0.26,
-					r * Math.cos(a),
-					y + r * Math.sin(a),
-					z
-				);
-			}
-		}
-		this.glow(tint, 1.09, 0, y, 0.28, w * 0.44);
-		this.glow('#fff8df', 1.9, 0, y, 0.33, w * 0.15);
-		this.spray(tint, t, Math.round(size * 46), 0, y, 0.22, 1.27 * size, 0.91, 0.42, 1.34, 1.32);
-		this.spray(guard ? '#92d6ff' : '#ffecc7', t, 12, 0, y, 0.28, 0.91, -0.54, 0.46, 0.8);
+		return light;
 	}
 }

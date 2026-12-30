@@ -135,3 +135,39 @@ test('charge follows mirrored steel, cues full draw once and stays still in redu
 		material.dispose();
 	}
 });
+
+test('a frozen blade fades with elapsed combat ticks but a pause holds the same frame', () => {
+	const fx = new Trails();
+	const material = new MeshPhongMaterial();
+	const wake = new WeaponWake();
+	const root = new Group();
+	const blade = weapon('kaveh', material);
+	root.add(blade);
+	const mesh = stream(fx);
+	const f = createMatch('kaveh', 'zahak').fighters[0];
+	f.action = 'weapon';
+	const { startup, active, recovery } = weapons.kaveh;
+	const draw = (frame: number, delta = 0) => {
+		f.progress = (startup + delta) / (startup + active + recovery);
+		blade.rotation.z = -1 - delta * 0.12;
+		fx.begin(frame / 60, false, false);
+		wake.draw(fx, f, root, '#f78830');
+		fx.end();
+		return mesh.visible ? mesh.geometry.getAttribute('tint').getW(0) : 0;
+	};
+	try {
+		draw(7, -2);
+		draw(8, -1);
+		const first = draw(9);
+		expect(first).toBeGreaterThan(0);
+		expect(draw(9)).toBe(first);
+		const middle = draw(13);
+		expect(middle).toBeLessThan(first);
+		expect(middle).toBeGreaterThan(0);
+		expect(draw(18)).toBe(0);
+	} finally {
+		fx.dispose();
+		blade.geometry.dispose();
+		material.dispose();
+	}
+});

@@ -46,12 +46,14 @@ export class WeaponWake {
 	private facing = 1;
 	private angle = 0;
 	private progress = -1;
+	private contactFrame = Infinity;
 	private count = 0;
 	private step?: number;
 	clear() {
 		this.actor = undefined;
 		this.count = 0;
 		this.progress = -1;
+		this.contactFrame = Infinity;
 	}
 	draw(fx: Trails, f: FighterState, root: Group, tint: string) {
 		const anchor = strikeAnchor(f, root, point);
@@ -94,10 +96,16 @@ export class WeaponWake {
 		const move = f.move ?? weapons[f.id];
 		const duration = move.startup + move.active + move.recovery;
 		const tick = p * duration - move.startup;
+		// The attacker's pose clock stops at contact. The released energy
+		// continues to travel in arena time; repeated draws stay identical.
+		if (tick >= -1e-5 && this.contactFrame === Infinity)
+			this.contactFrame = fx.frame - Math.max(0, tick);
+		const held = Math.max(0, fx.frame - this.contactFrame - tick);
+		const remaining = 1 - ease(held / (f.weaponPerfect ? 12 : 9));
 		fx.origin(0, 1);
 		if (blade) {
 			this.grips[0].setFromMatrixPosition(anchor.matrixWorld);
-			weaponLight(fx, f, anchor.matrixWorld, this.grips[0], point, tint, tick);
+			weaponLight(fx, f, anchor.matrixWorld, this.grips[0], point, tint, tick + held);
 			if (f.weaponHolding) {
 				// The held pose still breathes. Start the sweep at the last
 				// position before release, without a trail from the draw.
@@ -114,7 +122,7 @@ export class WeaponWake {
 					: 0.57
 				: 1;
 		const power = blade ? (f.weaponCharge ?? 0) : 0;
-		const a = intensity * ease((tick + 9) / 8) * ease((move.active + 7 - tick) / 8);
+		const a = remaining * intensity * ease((tick + 9) / 8) * ease((move.active + 7 - tick) / 8);
 		if (a < 0.01) return;
 		fx.glow(tint, a * 0.73, point.x, point.y, point.z, last ? 0.34 : 0.21 + 0.12 * power);
 		if (f.technique && f.move?.height === 'low') {
@@ -141,20 +149,20 @@ export class WeaponWake {
 			// trace loses energy sooner, so the tail closes to a point.
 			this.inner.points.length = this.count;
 			for (let i = 0; i < this.count; i++) this.inner.points[i] = this.grips[i];
-			const strands = power > 0.4 || last ? 5 : 3;
+			const strands = power > 0.4 || last ? 6 : 4;
 			for (let i = 1; i <= strands; i++) {
 				const along = i / strands;
 				const rim = i === strands && f.weaponPerfect;
-				const alpha = (1 - 0.55 * along) * (0.27 + 0.17 * power);
+				const alpha = (1 - 0.65 * along) * (0.42 + 0.2 * power);
 				fx.curve(
 					tint,
 					a * (rim ? 0.61 : alpha),
 					rim ? light : kind,
 					(this.count - 1) * 3,
 					(u, v) => {
-						const t = (1 - u) * (1 - 0.5 * along);
+						const t = remaining * (1 - u) * (1 - 0.5 * along);
 						this.inner.getPoint(t, grip);
-						this.path.getPoint(t, v).lerp(grip, along * (0.28 + 0.23 * power));
+						this.path.getPoint(t, v).lerp(grip, along * (0.43 + 0.18 * power));
 						return (rim ? 0.016 : 0.087) * Math.sqrt(u) * unit((1 - u) * 9);
 					}
 				);
@@ -162,7 +170,7 @@ export class WeaponWake {
 		}
 		for (const pass of [kind, light]) {
 			fx.curve(tint, a * (pass === light ? 0.72 : 0.49), pass, (this.count - 1) * 3, (u, v) => {
-				this.path.getPoint(1 - u, v);
+				this.path.getPoint((1 - u) * remaining, v);
 				return (
 					(pass === light ? 0.027 : 0.097) *
 					(last ? 1.45 : 1 + 0.58 * power) *
@@ -176,7 +184,7 @@ export class WeaponWake {
 		if (last && this.count >= 3) {
 			for (const side of [-1, 1])
 				fx.curve(tint, a * 0.72, light, 21, (u, v) => {
-					this.path.getPoint(1 - u, v);
+					this.path.getPoint((1 - u) * remaining, v);
 					const s = Math.sin(u * Math.PI);
 					const r = side * s * 0.16;
 					v.y += r * Math.sin(u * 4);
@@ -188,7 +196,7 @@ export class WeaponWake {
 			const old = this.history[4];
 			fx.spray(
 				tint,
-				unit((tick + 5) / 16),
+				unit((tick + held + 5) / 16),
 				11,
 				old.x,
 				old.y,
