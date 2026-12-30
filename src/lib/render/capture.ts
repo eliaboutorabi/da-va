@@ -159,16 +159,13 @@ export function capturedMotion(id: FighterId) {
 			pose[8] += 8 + 4 * breath;
 			pose[10] += 7 * extent;
 			pose[9] += 3 * breath - 10 * extent;
-			pose[4] -= 6;
+			pose[4] -= 6 + 7 * extent;
 			pose[5] -= 6 * breath;
-			pose[4] -= 7 * extent;
 		} else if (id === 'sudabeh') {
-			pose[4] -= 11;
+			pose[4] -= 11 + 6 * extent;
 			pose[5] -= 5;
-			pose[9] += 9;
+			pose[9] += 9 + 7 * extent;
 			pose[8] -= 6;
-			pose[9] += 7 * extent;
-			pose[4] -= 6 * extent;
 		} else if (id === 'fatemeh-khanum') {
 			pose[10] -= 18;
 			pose[9] -= 6;
@@ -191,6 +188,34 @@ export function capturedMotion(id: FighterId) {
 			pose[9] = lerp(pose[9], guard[9] - 19 * (1 - low), brace * 0.62);
 			pose[10] = lerp(pose[10], -24 - 10 * low, brace * 0.62);
 			pose[11] = lerp(pose[11], guard[11], brace * 0.42);
+			// The same deflection ends differently for each stance. Let the
+			// ward open as the wrist rises, then settle on the defence line.
+			const high = brace * (1 - low);
+			const arc = 4 * high * (1 - high);
+			if (id === 'anahita') {
+				pose[4] += 6 * brace;
+				pose[5] -= 15 * high;
+				pose[8] += (10 + 4 * breath) * brace;
+				pose[9] += 6 * high;
+				pose[10] -= 11 * arc;
+			} else if (id === 'sudabeh') {
+				pose[4] -= 5 * brace;
+				pose[5] -= 10 * brace;
+				pose[8] -= 6 * high;
+				pose[9] += 10 * high;
+				pose[10] -= 4 * brace;
+			} else if (id === 'rudabeh') {
+				pose[4] += 9 * high;
+				pose[5] -= 8 * high;
+				pose[6] -= 6 * brace;
+				pose[8] += 6 * brace;
+				pose[9] -= 8 * high;
+				pose[10] += 7 * high;
+			} else if (id === 'gordafarid') {
+				pose[5] += 6 * high;
+				pose[8] -= 4 * high;
+				pose[10] += 4 * high;
+			}
 		}
 	}
 	function sample(

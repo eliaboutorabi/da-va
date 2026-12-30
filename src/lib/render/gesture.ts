@@ -312,6 +312,16 @@ export function makeHands(id: FighterId, instance: Object3D, map?: Texture) {
 				shape = isClaw ? 'claw' : 'loose';
 				twistGoal = rear ? 0.12 : -0.33;
 				bendGoal = 0;
+				if (captured) {
+					if (id === 'gordafarid') goal = rear ? 0.08 : 0.21;
+					else if (fit.pose === 'silk') {
+						// Let the fingers follow the wrist in a soft parry.
+						shape = 'silk';
+						goal = rear ? 0.72 : id === 'anahita' ? 0.92 : 0.83;
+						bendGoal = rear ? -0.08 : 0.22;
+						twistGoal = rear ? 0.14 : id === 'anahita' ? 0.55 : 0.48;
+					}
+				}
 			} else if (action === 'kick' || action === 'roundhouse') {
 				// The lead hand shields the cheek as the other arm
 				// swings for balance. Release the fingers with the landing.
