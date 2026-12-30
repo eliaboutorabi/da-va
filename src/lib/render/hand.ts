@@ -1,10 +1,16 @@
 import {
+	Bone,
 	BufferAttribute,
 	BufferGeometry,
 	Color,
+	DetachedBindMode,
 	Float32BufferAttribute,
+	Matrix4,
 	Mesh,
+	Skeleton,
 	Uint8BufferAttribute,
+	Vector3,
+	type SkinnedMesh,
 	type MeshPhongMaterial
 } from 'three';
 import type { FighterId } from '../game/types';
@@ -118,6 +124,15 @@ export function handMesh(id: FighterId, hammer: boolean, material: MeshPhongMate
 // The reconstructed bodies use the same topology as the procedural hands.
 // Additional shapes keep the individual phalanges and signet on their arcs.
 const [seal, silk, claw, loose, coil] = [4, 5, 6, 7, 8].map(target);
+const jointCount = 15;
+const knots = new Int16Array(bytes.buffer, start + vertices * 6 * 9, 9 * jointCount * 3);
+const joints = knots.byteOffset + knots.byteLength;
+// These offsets describe the moving centre of each joint in each of
+// the existing shapes. Grip variants share the cylindrical grip pivots.
+const jointOffsets = Float32Array.from(
+	knots,
+	(value, i) => (value - knots[i % (jointCount * 3)]) / 1024
+);
 
 export function articulatedHand(id: FighterId, tint: string, trim: string) {
 	const talons = ['div-e-sepid', 'akvan', 'simurgh', 'ezhdeha', 'manticore'].includes(id);
@@ -180,6 +195,14 @@ export function articulatedHand(id: FighterId, tint: string, trim: string) {
 		)
 	);
 	shape.setAttribute('anatomy', new Float32BufferAttribute(features, 4));
+	shape.setAttribute(
+		'skinIndex',
+		new BufferAttribute(new Uint8Array(bytes.buffer, joints, size * 4), 4)
+	);
+	shape.setAttribute(
+		'skinWeight',
+		new BufferAttribute(new Uint8Array(bytes.buffer, joints + vertices * 4, size * 4), 4, true)
+	);
 	const gestures = [curl, open, grip, seal, silk, claw, loose, coil];
 	shape.morphAttributes.position = gestures.map((g) => select(g.position));
 	shape.morphAttributes.normal = gestures.map((g) => select(g.normal));
@@ -222,4 +245,53 @@ export function articulatedHand(id: FighterId, tint: string, trim: string) {
 	}
 	shape.computeBoundingSphere();
 	return shape;
+}
+
+// Skin after the morph targets. A bend rotates around the current
+// knuckle, even halfway between two poses. The detached skeleton is
+// local to the palm, so both the mirroring and the nonuniform width of
+// each character's hand apply equally to the nails, rings and fingers.
+export function fingerRig(hand: SkinnedMesh) {
+	const bones = Array.from({ length: jointCount + 1 }, () => new Bone());
+	const skeleton = new Skeleton(bones);
+	hand.bindMode = DetachedBindMode;
+	hand.bind(skeleton, new Matrix4());
+	hand.boundingSphere = hand.geometry.boundingSphere!.clone();
+	hand.boundingSphere.radius += 5;
+	const center = new Vector3(),
+		shift = new Vector3();
+	const pivot = new Float32Array(jointCount * 3);
+	const local = new Matrix4(),
+		turn = new Matrix4();
+	const weights = hand.morphTargetInfluences!;
+	function reset() {
+		for (const bone of bones) bone.matrixWorld.identity();
+	}
+	function flex(angles: Float32Array, fan: number) {
+		for (let j = 0; j < pivot.length; j++) pivot[j] = knots[j] / 1024;
+		for (let i = 0; i < weights.length; i++) {
+			if (!weights[i]) continue;
+			const offset = (i < 8 ? i + 1 : 3) * pivot.length;
+			for (let j = 0; j < pivot.length; j++) pivot[j] += weights[i] * jointOffsets[offset + j];
+		}
+		for (let i = 0; i < jointCount; i++) {
+			const finger = Math.floor(i / 3),
+				link = i % 3;
+			const parent = bones[link ? i : 0].matrixWorld;
+			const bend = angles[i];
+			// Flexion is toward the palm. The thumb opposes the
+			// fingers, rotating inwards across the heel of the hand.
+			if (!finger) local.makeRotationY(bend);
+			else local.makeRotationX(-bend);
+			if (!link) {
+				const spread = finger ? (finger - 2.25) * fan : -fan;
+				local.premultiply(turn.makeRotationZ(spread));
+			}
+			center.fromArray(pivot, i * 3);
+			shift.copy(center).applyMatrix4(local).negate().add(center);
+			local.setPosition(shift);
+			bones[i + 1].matrixWorld.multiplyMatrices(parent, local);
+		}
+	}
+	return { flex, reset, dispose: () => skeleton.dispose() };
 }

@@ -28,7 +28,12 @@ const point = (index: number) => toHand(joints[index].getWorldPosition(new Vecto
 const vectors = (start: number) => point(start + 1).sub(point(start));
 const intoPalm = new Vector3(0, 0, 1);
 const digits = [6, 11, 16, 21];
-const fingertips = [3, ...digits.map((i) => i + 2)];
+const roots = [1, ...digits];
+const fingertips = roots.map((i) => i + 2);
+// Keep only the palm and the three articulating joints of each digit.
+// Skin indices and weights fit in eight bytes per surviving vertex.
+const nodes = roots.flatMap((i) => [i, i + 1, i + 2]);
+const pivots: number[] = [];
 
 // Weld UV seams before deriving normals. Keep the source index of each
 // surviving point so the same skin weights drive every target.
@@ -85,6 +90,28 @@ const bevel = [0.92, 1.17, 1.21, 1.17, 0.92];
 tube(bevel.length, facets, 4);
 const signet = indices.length;
 for (let finger = 0; finger < fingertips.length; finger++) tube(rings, slices, 3);
+
+const skinIndex = new Uint8Array(tags.length * 4);
+const skinWeight = new Uint8Array(tags.length * 4);
+for (const [v, source] of kept.entries()) {
+	let total = 0;
+	for (let k = 0; k < 4; k++) {
+		const bone = geo.attributes.skinIndex.getComponent(source, k);
+		// Each terminal marker follows its distal joint. Palm, wrist
+		// and the four fixed metacarpals remain on the rigid base.
+		const slot = nodes.indexOf(fingertips.includes(bone - 1) ? bone - 1 : bone) + 1;
+		skinIndex[4 * v + k] = slot;
+		const before = Math.round(total * 255);
+		total += geo.attributes.skinWeight.getComponent(source, k);
+		skinWeight[4 * v + k] = Math.round(total * 255) - before;
+	}
+	if (Math.round(total * 255) !== 255) throw Error('Incomplete finger weights');
+}
+for (let v = kept.length; v < tags.length; v++) {
+	const talon = Math.floor((v - kept.length - bevel.length * facets) / (rings * slices));
+	skinIndex[4 * v] = nodes.indexOf(talon < 0 ? 16 : fingertips[talon]) + 1;
+	skinWeight[4 * v] = 255;
+}
 
 function aim(index: number, direction: Vector3) {
 	const bone = joints[index];
@@ -229,6 +256,8 @@ function pose(name: keyof typeof poses) {
 	}
 	const out = new Int16Array(tags.length * 3);
 	const size = new Vector3(1.23, 1.04, 1.23);
+	for (const i of nodes)
+		pivots.push(...point(i).multiply(size).multiplyScalar(1024).round().toArray());
 	for (const [i, source] of kept.entries()) {
 		const p = new Vector3().fromBufferAttribute(position, source);
 		hand.applyBoneTransform(source, p);
@@ -298,7 +327,8 @@ function pose(name: keyof typeof poses) {
 	return out;
 }
 
-// Four counts, shared index buffer, material labels and 1/1024 cm positions.
+// Four counts, shared indices, labels, positions and pivots (1/1024 cm),
+// then the shared joint indices and weights.
 const blocks = [
 	new Uint16Array([tags.length, indices.length, bare, signet]),
 	Uint16Array.from(indices),
@@ -311,7 +341,10 @@ const blocks = [
 	pose('silk'),
 	pose('claw'),
 	pose('loose'),
-	pose('coil')
+	pose('coil'),
+	Int16Array.from(pivots),
+	skinIndex,
+	skinWeight
 ];
 const data = Buffer.concat(blocks.map((block) => Buffer.from(block.buffer)));
 writeFileSync(new URL('../../src/lib/render/hand.bin', import.meta.url), data);
