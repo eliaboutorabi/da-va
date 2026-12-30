@@ -10,6 +10,7 @@ import { royalBraid } from './royalBraid';
 import { clinch } from './clinch';
 import { striking } from './striking';
 import { techniqueRig } from './technique';
+import { weaponStroke } from './weapon-stroke';
 import { weapon } from './armory';
 import { salutations } from './victory';
 import { drapeSkirt } from './skirt';
@@ -422,6 +423,7 @@ export function createFighter(id: FighterId, costume?: Costume, useCapture = tru
 	const club = hero || div || smith;
 	const [gripX, gripY, gripZ, incline, leadX, leadY] = chambers[id];
 	const thrust = warrior || scholar || sovereign;
+	const wield = weaponStroke(id);
 	const staff = thrust ? staffGuide(id, blade, limbs[0].hand) : undefined;
 	const restingWrist = new Quaternion();
 	const plait = costume && braid ? royalBraid(body, head, torso) : null;
@@ -580,6 +582,7 @@ export function createFighter(id: FighterId, costume?: Costume, useCapture = tru
 		const followThrough = freeSwing
 			? envelope(p, lastImpact - 0.025, lastImpact + 0.125, lastImpact + 0.16, 0.855)
 			: 0;
+		const weaponPose = freeSwing ? wield(p / beat, charge, cut, followThrough) : undefined;
 		// Sweep the contact point from shoulder to ribs during the active
 		// ticks. The handle reaches the strike plane a little before the tip.
 		const swing = armed
@@ -998,13 +1001,13 @@ export function createFighter(id: FighterId, costume?: Costume, useCapture = tru
 		hipY -= impactMotion.dip;
 		twist += impactMotion.twist;
 		lean += impactMotion.lean;
-		if (freeSwing) {
+		if (weaponPose) {
 			// Brace the rear knee and draw back the shoulder, then plant the
 			// lead foot and turn through the blow, even on a miss.
-			hipX -= 6 * weaponLift + 7 * coil - 4 * followThrough;
-			hipY -= (club ? 3 : 2) * weaponLift + 5 * coil + 5 * followThrough;
-			lean += (thrust ? 0.08 : -0.07) * weaponLift + 0.11 * followThrough;
-			twist -= 0.18 * weaponLift + 0.19 * coil - 0.26 * followThrough;
+			hipX += weaponPose.shift;
+			hipY -= weaponPose.dip;
+			lean += weaponPose.lean;
+			twist += weaponPose.turn;
 			hipX -= 17 * tight * cut;
 			lean -= 0.17 * tight * cut;
 		}
@@ -1110,7 +1113,8 @@ export function createFighter(id: FighterId, costume?: Costume, useCapture = tru
 					bodyWeight *
 					0.69 +
 				impactMotion.roll +
-				(weight?.roll ?? 0),
+				(weight?.roll ?? 0) +
+				(weaponPose?.roll ?? 0),
 			twist,
 			-lean,
 			'ZXY'
@@ -1314,9 +1318,9 @@ export function createFighter(id: FighterId, costume?: Costume, useCapture = tru
 				9.9 + stepHeight + (near ? 28 : 39) * leap,
 				-s * (16 + 12 * low)
 			);
-			if (freeSwing && !near) {
-				leg.target.x += (thrust ? 14 : 8) * cut;
-				leg.target.y += 5 * envelope(p, beat * 0.5, beat * 0.68, beat * 0.74, beat * 0.96);
+			if (weaponPose && !near) {
+				leg.target.x += weaponPose.stride;
+				leg.target.y += weaponPose.heel;
 			}
 			leg.aim(entry, s * 32, 9.9);
 			leg.aim(win, near ? -25 : 27, 9.9);
@@ -1399,7 +1403,7 @@ export function createFighter(id: FighterId, costume?: Costume, useCapture = tru
 			}
 			// Offset the two lead boots in depth, so both feet have a
 			// separate place to plant at point-blank range.
-			const pivotYaw = 1.62 - (round ? 1.98 : 0.94) * legStrike;
+			const pivotYaw = 1.62 - (round ? 1.98 : 0.94) * legStrike + (weaponPose?.pivot ?? 0);
 			if (!near) {
 				leg.target.z += (3 + 10 * inside) * facing * (1 - fall) * (1 - flight);
 				stroke.pivot(state, leg.target, pivotYaw, reachStep);
@@ -1735,7 +1739,12 @@ export function createFighter(id: FighterId, costume?: Costume, useCapture = tru
 						(thrust ? 10 : 16 - 8 * arcCut + (costume && lion ? 7 * lowTarget * (1 - arcCut) : 0)) +
 							(warrior || king || lion ? 52 : thrust || div || dragon || braid ? 43 : 34) * tight
 					);
-					arm.aim(followThrough, thrust ? 72 : 48, hipY + (thrust ? 22 : 12), mane ? 48 : 28);
+					if (weaponPose) {
+						arm.target.y += weaponPose.lift;
+						arm.target.z += weaponPose.outside;
+						const [x, y, z] = weaponPose.finish;
+						arm.aim(followThrough, x, hipY + y, z);
+					}
 				} else if (costume && (hero || mane)) {
 					// Let the free shoulder open as the heavy mace accelerates.
 					// Keep the wrist outside the lion pelt or the Div's mane.
@@ -2065,12 +2074,16 @@ export function createFighter(id: FighterId, costume?: Costume, useCapture = tru
 					Math.asin(Math.max(-0.63, Math.min(0.63, (aim - hand.position.y) / tipRadius))) -
 					tipAngle;
 				const arc = mix(drawAngle, contact, swing);
-				const angle = mix(haft, mix(arc, (thrust ? -0.18 : -0.51) - tipAngle, followThrough), draw);
+				const exit = weaponPose ? weaponPose.finish[3] - tipAngle : arc;
+				const angle = mix(haft, mix(arc, exit, followThrough), draw);
+				// In recovery let the shaft turn more slowly than the wrist.
+				// This damps the roll as the blade crosses the forearm axis.
+				const rollStep = freeSwing ? armStep * (1 - 0.52 * withdraw) : armStep;
 				restingWrist.copy(hand.quaternion);
 				hold(
 					hand,
 					angle,
-					unsheathe ? Infinity : armStep,
+					unsheathe ? Infinity : rollStep,
 					swing,
 					armed ? tipRadius : 0,
 					carryHammer,
