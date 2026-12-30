@@ -230,18 +230,22 @@ type Limb = {
 
 // Reused per fighter. All inputs belong to the pose clock, so hitstop and
 // duplicate draws cannot advance a step or replay a landing.
-export function footwork(id: FighterId) {
-	const style = styles[id],
-		stance = stances[id];
+export function footwork(id: FighterId, stance = stances[id]) {
+	const style = styles[id];
 	const [charge, pitch, turn, swing, dip] = style.drive;
 	const [stride, height] = stance.feet;
 	const cm = 100 / stature(id);
-	const width = Math.min(59 - stride, 29 + 0.14 * stance.stride);
+	// A smaller travelling stance reduces splay without changing the
+	// displacement of the planted foot. Keep its centre close to rest.
+	const glideStep = 'glide' in stance && stance.glide;
+	const width = glideStep
+		? 22.5 + 0.07 * stance.stride
+		: Math.min(59 - stride, 29 + 0.14 * stance.stride);
 	// A stance foot stays fixed relative to the ground. During the other
 	// half of the stride the ankle accelerates, passes the body and brakes
 	// into contact. The plateau is long enough for a quick, low shuffle.
 	function pass(u: number) {
-		const edge = 0.22;
+		const edge = glideStep ? 0.16 : 0.22;
 		const t = Math.min(u, 1 - u);
 		const reach = (t < edge ? (t * t) / (2 * edge) : t - edge / 2) / (1 - edge);
 		return u < 0.5 ? reach : 1 - reach;
@@ -261,7 +265,7 @@ export function footwork(id: FighterId) {
 	let stridePhase = 0;
 	let active = false;
 	let close = 0;
-	let reversing = false;
+	let toeDirection = 1;
 	const gait = { step: 0, gait: 0, footSpan: stance.stride, walkGuard: 0, walkWeight: 0 };
 	const torso = { shift: 0, rise: 0, lean: 0, turn: 0 };
 	let previousX: number | undefined;
@@ -286,7 +290,10 @@ export function footwork(id: FighterId) {
 		const walking = state.action === 'walk';
 		const ticks = dt < 0 ? Infinity : dt * FPS;
 		const back = state.moving < 0;
-		reversing = back;
+		// Roll through neutral if the moving foot changes direction in air.
+		const direction = back ? -1 : 1;
+		toeDirection +=
+			(direction - toeDirection) * (glideStep && striding && dt >= 0 ? 1 - Math.exp(-dt * 19) : 1);
 		const elapsed = dt > 0 && dt < 0.25;
 		const ground =
 			x !== undefined && previousX !== undefined && elapsed
@@ -445,7 +452,9 @@ export function footwork(id: FighterId) {
 			const arc = 16 * u * u * (1 - u) * (1 - u);
 			foot.at = sign * gait.footSpan + (foot.moving ? started * 4 * stride * (pass(u) - u) : 0);
 			foot.up = foot.moving ? arc * height * (1.15 - 0.3 * u) * travel : 0;
-			foot.roll = foot.moving ? (reversing ? -1 : 1) * (0.5 - u) * arc * 0.95 * travel : 0;
+			foot.roll = foot.moving
+				? toeDirection * (0.5 - u) * arc * (glideStep ? 0.56 : 0.95) * travel
+				: 0;
 			limb.target.x = foot.at;
 			limb.target.y = 9.9 + foot.up;
 		} else if (active && stopping) {
@@ -454,7 +463,7 @@ export function footwork(id: FighterId) {
 			foot.at = foot.from + ease(u) * distance;
 			foot.up =
 				(1 - ease(u)) * foot.lift +
-				Math.min(5, Math.abs(distance) * 0.23) * 16 * u * u * (1 - u) * (1 - u);
+				Math.min(glideStep ? 3.3 : 5, Math.abs(distance) * 0.23) * 16 * u * u * (1 - u) * (1 - u);
 			limb.target.x = foot.at;
 			limb.target.y = 9.9 + foot.up;
 		} else if (active) {

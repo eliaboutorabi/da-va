@@ -1,10 +1,10 @@
-import { rostamMotion } from './capture';
+import { capturedMotion } from './capture';
 import { response } from './response';
 import { staffGuide } from './staff';
 import { barbatRig, barbatAccent } from './barbat-rig';
 import { signatures } from './signature';
 import { finales } from './finale';
-import { stances } from './stance';
+import { motionStance } from './movement';
 import { footwork } from './footwork';
 import { royalBraid } from './royalBraid';
 import { clinch } from './clinch';
@@ -267,8 +267,8 @@ export type Costume = (root: Group) => {
 };
 
 export function createFighter(id: FighterId, costume?: Costume, useCapture = true) {
-	const stance = stances[id];
-	const steps = footwork(id);
+	const stance = motionStance(id, !!costume && useCapture);
+	const steps = footwork(id, stance);
 	const respond = response(id);
 	const ceremony = salutations[id];
 	const stroke = striking(id);
@@ -309,7 +309,7 @@ export function createFighter(id: FighterId, costume?: Costume, useCapture = tru
 		div = id === 'div-e-sepid' || trickster,
 		veilMage = id === 'sudabeh';
 	const queen = water || veilMage;
-	const sample = hero && costume && useCapture ? rostamMotion() : undefined;
+	const sample = costume && useCapture ? capturedMotion(id) : undefined;
 	// Match wrist and elbow clearance to the fitted silhouette. In particular, the
 	// White Div wears a deep mane and the two robes have flared sleeves.
 	const mane = costume && id === 'div-e-sepid';
@@ -1002,11 +1002,28 @@ export function createFighter(id: FighterId, costume?: Costume, useCapture = tru
 			entry,
 			attackingAirborneTarget
 		);
-		const bodyWeight = capture ? capture.weight * (1 - 0.92 * strike) : 0;
+		const bodyWeight = capture ? capture.weight * capture.body * (1 - 0.92 * strike) : 0;
+		const balanceWeight = capture?.feminine ? bodyWeight : 0;
+		let hipDepth = balanceWeight * (capture?.depth ?? 0);
 		if (capture) {
+			hipX += (capture.shift - 8 * crouch) * balanceWeight;
+			hipY += (13 * crouch - 1.25 * walkWeight) * balanceWeight;
 			hipY += Math.max(-3, Math.min(2, capture.lift * 0.45)) * bodyWeight;
 			lean = mix(lean, capture.lean, bodyWeight * 0.58 * (1 - 0.68 * low));
 			twist = mix(twist, capture.twist, bodyWeight * 0.8);
+			if (capture.gliding) {
+				// Keep a long line through the spine through a passing step.
+				// The game still owns root travel, strike and contact times.
+				hipY += (1 - low) * ((2.6 + 0.48 * (stance.hips - 95)) * walkWeight + 1.4 * (1 - guard));
+				// Leave flexion in both knees before weight reaches the heel.
+				// A locked rear leg otherwise pops straight on the first step.
+				hipY = Math.min(101, hipY);
+				hipDepth = capture.settle(14, hipDepth, 30);
+				hipX = capture.settle(0, hipX, 31);
+				hipY = capture.settle(1, hipY, 34);
+				lean = capture.settle(2, lean, 33);
+				twist = capture.settle(3, twist, 32);
+			}
 		}
 		root.scale.set(facing * scale * 0.01, scale * 0.01, scale * 0.01);
 		body.rotation.set(
@@ -1025,7 +1042,7 @@ export function createFighter(id: FighterId, costume?: Costume, useCapture = tru
 				4.5 * impact.rebound,
 			0
 		);
-		torso.position.set(hipX, hipY, 0);
+		torso.position.set(hipX, hipY, hipDepth);
 		// The relaxed shoulder follows the hand that hangs lower.
 		const slope =
 			rest * (stance.rest[1][1] - stance.rest[0][1]) * 0.00124 +
@@ -1034,7 +1051,9 @@ export function createFighter(id: FighterId, costume?: Costume, useCapture = tru
 			-0.14 * (upper + cross) +
 				0.08 * step +
 				slope +
-				(capture?.roll ?? 0) * bodyWeight * 0.69 +
+				(capture?.gliding ? capture.settle(15, capture.roll, 30) : (capture?.roll ?? 0)) *
+					bodyWeight *
+					0.69 +
 				impactMotion.roll +
 				(weight?.roll ?? 0),
 			twist,
@@ -1229,7 +1248,7 @@ export function createFighter(id: FighterId, costume?: Costume, useCapture = tru
 			leg.start.set(
 				torso.position.x + s * 10,
 				torso.position.y,
-				-s * 10 * build + (near ? 0 : 4 * facing)
+				hipDepth - s * 10 * build + (near ? 0 : 4 * facing)
 			);
 			leg.target.set(
 				s * footSpan +
@@ -1336,6 +1355,12 @@ export function createFighter(id: FighterId, costume?: Costume, useCapture = tru
 				0.28 + heel + 0.46 * chamber,
 				-s * (near ? 1.28 - 0.8 * fall - 0.51 * heel : 0.24 + 0.62 * sweep - 0.5 * inside * facing)
 			);
+			// Let the trailing knee fold forward below the hip. At full
+			// contact the strike and its support-foot pivot own both legs.
+			if (balanceWeight && near) {
+				leg.pole.x = mix(leg.pole.x, 1, balanceWeight);
+				leg.pole.z = mix(leg.pole.z, 0.54 + 0.24 * low, balanceWeight);
+			}
 			if (near) capture?.leg(leg.start, leg.target, leg.pole, legStrike);
 			leg.solve(dt);
 			boot.rotation.set(
@@ -1741,14 +1766,10 @@ export function createFighter(id: FighterId, costume?: Costume, useCapture = tru
 					: clamp(unfurl + follow);
 			// Keep the game's target-height correction and full extension
 			// through active frames. Rejoin the recorded arc on withdrawal.
-			const amount = capture
-				? capture.weight *
-					(1 - handStrike) *
-					(1 - 0.24 * guard) *
-					(1 - (near ? 0.48 : 0.24) * counterSwing)
-				: 0;
+			const armWeight = capture?.armWeight(near, counterSwing, guard) ?? 0;
+			const amount = armWeight * (1 - handStrike);
 			const spread = capture?.wrist(near, wrist, hipX, hipY, amount);
-			if (capture && hook && near) {
+			if (capture && hero && hook && near) {
 				// Carry through the jaw with a bent elbow at the apex.
 				wrist.y -= 16 * ease((p - beat) / (lastImpact - beat)) * handStrike * capture.weight;
 			}
@@ -1834,7 +1855,11 @@ export function createFighter(id: FighterId, costume?: Costume, useCapture = tru
 			const turnHand = rest * (near ? 0.52 : 0.31);
 			const roll = near ? 0.47 + force * 0.9 - turnHand : Math.PI - 0.47 - force * 0.9 + turnHand;
 			hand.rotateY(roll - Math.PI);
-			if (capture) hand.rotateY(capture.pronation(hand.quaternion, s, handStrike) * capture.weight);
+			if (capture)
+				hand.rotateY(
+					capture.pronation(hand.quaternion, s, handStrike) *
+						(capture.feminine ? amount : armWeight)
+				);
 			if (costume || hand.morphTargetInfluences) {
 				// Travel through a partially curled pose to keep finger length
 				// through a clench. Close before the active frame of a strike.
@@ -1881,7 +1906,10 @@ export function createFighter(id: FighterId, costume?: Costume, useCapture = tru
 				} else {
 					hand.userData.gesture = gesture;
 					hand.userData.guard = ready;
-					if (sample) hand.userData.kickGuard = capture?.legWeight ?? 0;
+					if (sample) {
+						hand.userData.kickGuard = capture?.legWeight ?? 0;
+						hand.userData.capturedGuard = capture?.feminine ? amount : 0;
+					}
 					hand.userData.openness = open;
 					hand.userData.castStep = armStep;
 					hand.userData.poseWeight = Math.max(palm ? windHand : 0, release ? hitHand : 0);

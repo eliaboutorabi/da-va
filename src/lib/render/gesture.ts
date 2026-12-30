@@ -269,11 +269,26 @@ export function makeHands(id: FighterId, instance: Object3D, map?: Texture) {
 			const openness = Number(wrist.userData.openness ?? rest);
 			let goal = rest + (0.05 + 0.12 * rest) * (pulse - 0.5);
 			goal *= 1 - close * (isClaw ? 0.14 : rear ? 0.63 : 0.43);
+			const captured = Number(wrist.userData.capturedGuard ?? 0);
+			// Protect the knuckles without making every gesture a fist.
+			if (captured && id === 'gordafarid') {
+				const relaxed = (rear ? 0.48 : 0.74) + 0.12 * (pulse - 0.5);
+				goal = lerp(goal, relaxed * (1 - 0.76 * close), captured);
+			}
+			if (captured && id === 'rudabeh') goal *= 1 - captured * (rear ? 0.22 : 0.11);
 			let shape = fit.pose;
 			if (id === 'ibn-sina' && !rear) shape = 'open';
 			if (id === 'barbad' && rear) shape = 'seal';
 			let bendGoal = flex * (0.83 + 0.36 * pulse),
 				twistGoal = twist;
+			if (captured && (action === 'idle' || action === 'walk')) {
+				// Relax the fingers as the wrist curves away from the body.
+				const flexion = Math.sin(time * (id === 'gordafarid' ? 2.15 : 1.69) - (rear ? 1.3 : 0.72));
+				const ripple = captured * (1 - close);
+				bendGoal += ripple * (rear ? -0.11 : 0.13) * flexion;
+				twistGoal += ripple * 0.21 * flexion;
+				goal -= ripple * 0.068 * flexion;
+			}
 			const punch = action === 'punch' || action === 'uppercut';
 			const impact =
 				Number(wrist.userData.strike ?? 0) > 0.08 ||

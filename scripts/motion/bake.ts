@@ -1,24 +1,38 @@
 // Run with Node 24 and the original archive. See README.md for attribution.
 import { execFileSync } from 'node:child_process';
-import { writeFileSync } from 'node:fs';
+import { readFileSync, writeFileSync } from 'node:fs';
 import { AnimationMixer, Euler, LoopOnce, Matrix4, Vector3 } from 'three';
 import { BVHLoader } from 'three/examples/jsm/loaders/BVHLoader.js';
-import { takes, precision, stride, type Take } from '../../src/lib/render/takes.ts';
+import {
+	takes,
+	original,
+	women,
+	bodyChannels,
+	precision,
+	stride,
+	type Take
+} from '../../src/lib/render/takes.ts';
 
-const archive = process.argv[2];
-if (!archive) throw Error('Pass the path to Male2_bvh.zip');
+const [, , archive, cmu] = process.argv;
+if (!archive) throw Error('Pass Male2_bvh.zip or Female1_bvh.zip and the CMU 144 directory');
+const library = cmu ? women : original;
 const result: number[] = [];
-for (const name of Object.keys(takes) as Take[]) {
+for (const name of Object.keys(library) as Take[]) {
 	const take = takes[name];
-	const { source, start, end, mirror } = take;
+	const { source, start, end } = take;
+	const mirror = 'mirror' in take && take.mirror;
+	const carnegie = source.startsWith('144_');
 	const yaw = 'yaw' in take ? (take.yaw * Math.PI) / 180 : 0;
 	const vertical = new Vector3(0, 1, 0);
-	const file = execFileSync('unzip', ['-p', archive, 'Male2_' + source + '.bvh'], {
-		encoding: 'utf8'
-	});
+	const file = carnegie
+		? readFileSync(cmu + '/' + source + '.bvh', 'utf8')
+		: execFileSync('unzip', ['-p', archive, (cmu ? 'Female1_' : 'Male2_') + source + '.bvh'], {
+				maxBuffer: 12 * 1024 * 1024,
+				encoding: 'utf8'
+			});
 	const { skeleton, clip } = new BVHLoader().parse(file);
-	if (!clip.validate() || Math.abs(clip.tracks[0].times[1] - 1 / 30) > 1e-6) {
-		throw Error('Expected valid 30 Hz capture in ' + source);
+	if (!clip.validate() || Math.abs(clip.tracks[0].times[1] - 1 / (carnegie ? 120 : 30)) > 1e-6) {
+		throw Error('Unexpected sample rate or invalid capture in ' + source);
 	}
 	const root = skeleton.bones[0];
 	const mixer = new AnimationMixer(root);
@@ -31,12 +45,12 @@ for (const name of Object.keys(takes) as Take[]) {
 		const { x, y, z } = new Vector3()
 			.setFromMatrixPosition(p.matrixWorld)
 			.applyAxisAngle(vertical, yaw);
-		return new Vector3(z, y, mirror ? x : -x);
+		return new Vector3(z, y, mirror ? x : -x).multiplyScalar(carnegie ? 6.35 : 1);
 	};
 	const center = (name: string) => points(name, true).lerp(points(name, false), 0.5);
 	const frames: number[][] = [];
 	for (let f = start; f <= end; f++) {
-		const time = clip.tracks[0].times[f];
+		const time = clip.tracks[0].times[carnegie ? 1 + 4 * f : f];
 		if (!Number.isFinite(time)) throw Error('Missing frame in ' + source);
 		mixer.setTime(time);
 		root.updateMatrixWorld(true);
@@ -65,7 +79,8 @@ for (const name of Object.keys(takes) as Take[]) {
 			wrist.addScaledVector(lateral, -side * 28).addScaledVector(up, 49);
 			row.push(...wrist.toArray(), side * bend.dot(outward));
 		}
-		if (name === 'kick' || name === 'roundhouse') {
+		if (stride(name) === bodyChannels + 1) row.push(hip.z);
+		if (name === 'kick' || name === 'roundhouse' || name === 'front' || name === 'highKick') {
 			// Only the striking leg is sampled. The support foot uses the
 			// physical displacement of the fighter for its contact patch.
 			const knee = points('Leg', false);
@@ -81,8 +96,10 @@ for (const name of Object.keys(takes) as Take[]) {
 	// Translation along the floor comes from the game. Retain the
 	// vertical displacement relative to this take's own neutral height.
 	const reference = frames[0][0];
+	const lateralStart = frames[0][bodyChannels];
 	for (const row of frames) {
 		row[0] -= reference;
+		if (row.length === bodyChannels + 1) row[bodyChannels] -= lateralStart;
 		if (row.length !== stride(name)) throw Error('Invalid row length');
 		row.forEach((v, i) => {
 			const encoded = Math.round(v * precision(i));
@@ -93,6 +110,6 @@ for (const name of Object.keys(takes) as Take[]) {
 	}
 }
 writeFileSync(
-	new URL('../../src/lib/render/rostam-motion.bin', import.meta.url),
+	new URL('../../src/lib/render/' + (cmu ? 'women' : 'rostam') + '-motion.bin', import.meta.url),
 	new Int16Array(result)
 );

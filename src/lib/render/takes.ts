@@ -1,6 +1,6 @@
 // ACCAD Male 2, 30 Hz. End frames are inclusive. The lead foot must
 // match the in-game stance. Mirroring swaps limbs as well as coordinates.
-export const takes = {
+export const original = {
 	ready: { source: 'D1_StandToReady', start: 11, end: 88, mirror: true },
 	bounce: { source: 'E8_Bounce', start: 77, end: 149, mirror: true },
 	advance: { source: 'E3_Advance', start: 28, end: 58, mirror: true },
@@ -39,12 +39,34 @@ export const takes = {
 		mirror: true
 	}
 } as const;
+// The CMU takes are indexed here after removing the calibration frame
+// and sampling every fourth frame (120 Hz -> 30 Hz). Source +Z faces
+// the opponent. Rotate the diagonal walks before measuring the balance.
+export const women = {
+	transfer: { source: 'A02_Sway', start: 68, end: 188, yaw: 0 },
+	step: { source: 'B03_Walk1', start: 110, end: 147, yaw: -133 },
+	back: { source: 'B05_WalkBackwards', start: 84, end: 124, yaw: 43 },
+	stance: { source: '144_06', start: 84, end: 142, yaw: 0 },
+	lunge: { source: '144_11', start: 40, end: 72, yaw: 0 },
+	parry: { source: '144_07', start: 503, end: 527, yaw: 2 },
+	deflect: { source: '144_07', start: 286, end: 311, yaw: -18 },
+	right: { source: '144_20', start: 56, contact: 65, release: 66, end: 74, yaw: 4 },
+	left: { source: '144_13', start: 84, contact: 93, release: 94, end: 101, yaw: 0 },
+	body: { source: '144_20', start: 282, contact: 292, release: 293, end: 301, yaw: 4 },
+	front: { source: '144_05', start: 66, contact: 90, release: 92, end: 109, yaw: 3 },
+	highKick: { source: '144_05', start: 121, contact: 145, release: 147, end: 165, yaw: 4 }
+} as const;
+export const takes = { ...original, ...women };
 export type Take = keyof typeof takes;
 export const bodyChannels = 12;
 export const kickChannels = bodyChannels + 6;
 
 export function stride(name: Take) {
-	return name === 'kick' || name === 'roundhouse' ? kickChannels : bodyChannels;
+	if (name === 'kick' || name === 'roundhouse' || name === 'front' || name === 'highKick')
+		return kickChannels;
+	return name === 'transfer' || name === 'step' || name === 'back'
+		? bodyChannels + 1
+		: bodyChannels;
 }
 
 // Centimetres for distances, radians for angles and unit-vector projections.
