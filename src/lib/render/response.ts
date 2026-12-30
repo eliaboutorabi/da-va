@@ -83,9 +83,15 @@ export function response(id: FighterId) {
 		const bounce = unit(((time - landed) * FPS) / 10);
 		pose.rebound = Math.sin(Math.PI * bounce) * (1 - bounce) * weight;
 		pose.curl = knocked && airborne ? ease(((state.y ?? 0) - 0.03) / 0.77) : 0;
-		// Tuck the knees as the landing settles, before
-		// pushing off the ground. The game still controls wake-up timing.
-		const rise = down ? 0.22 * ease((p - 0.48) / 0.52) : lift ? 0.22 + 0.78 * p : 0;
+		// Match the two slopes at the change from the 15-tick knockdown
+		// to the 12-tick rise. The knees tuck, the soles take the weight,
+		// then the shoulders follow without a second impulse.
+		const gather = unit((p - 0.48) / 0.52);
+		const rise = down
+			? 0.22 * gather * gather * (1.6 - 0.6 * gather)
+			: lift
+				? 0.22 + 0.78 * p * (0.61 + p * (1.03 - 0.64 * p))
+				: 0;
 		pose.rise = down || lift ? 1 - ease(rise) : 0;
 		pose.planted = ease(rise / 0.33);
 		pose.step = ease((rise - 0.15) / 0.57);

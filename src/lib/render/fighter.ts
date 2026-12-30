@@ -463,6 +463,7 @@ export function createFighter(id: FighterId, costume?: Costume, useCapture = tru
 	let returning = false;
 	let attackingAirborneTarget = false;
 	let previousCharge = 0;
+	let catchFrames = 0;
 	let gaze = 0,
 		distanceBlend = 0,
 		transition = -Infinity,
@@ -596,10 +597,15 @@ export function createFighter(id: FighterId, costume?: Costume, useCapture = tru
 		// The game pauses the action clock for a super. Use the director's
 		// normalized close-up time to wind up during that pause.
 		const charging = superMove && p === 0 ? clamp(superCharge) : 1;
+		// The throw has its own short contact hold. The defender's shoulders
+		// move into the hands over that hold, before the lift begins.
+		const catchStep =
+			action === 'thrown' && !p && dt === 0 ? Math.max(0, catchFrames - freeze) / FPS : 0;
+		catchFrames = action === 'thrown' ? freeze : 0;
 		const armStep =
 			dt === 0 && superMove && p === 0
 				? (Math.max(0, charging - previousCharge) * SUPER_FREEZE) / FPS
-				: dt || impact.armStep;
+				: dt || impact.armStep || catchStep;
 		previousCharge = charging;
 		const tableau = superMove ? finales[id] : undefined;
 		// The pelvis settles first. Bring the arms through a wider path on
@@ -648,7 +654,7 @@ export function createFighter(id: FighterId, costume?: Costume, useCapture = tru
 				(move ||
 					action === 'thrown' ||
 					action === 'hit' ||
-					(action === 'block' && previousAction !== 'idle') ||
+					action === 'block' ||
 					action === 'victory' ||
 					action === 'ko');
 			transition =
@@ -680,7 +686,7 @@ export function createFighter(id: FighterId, costume?: Costume, useCapture = tru
 		previousAttack = !!move;
 		const carryRate =
 			holdPose && !holdPose.attack
-				? 52
+				? 52 - 9 * Math.min(3, catchFrames)
 				: action === 'hit' || action === 'jump' || action === 'victory' || action === 'ko'
 					? 12
 					: 15;
@@ -983,7 +989,7 @@ export function createFighter(id: FighterId, costume?: Costume, useCapture = tru
 		// under the falling hip instead of punching toward a standing chin.
 		const scoop =
 			hook && rival?.knocked
-				? ease((tumble(rival) - 0.2) / 0.44) * (1 - ease((p - beat) / 0.17))
+				? ease((tumble(rival) - 0.2) / 0.44) * (1 - ease((p - beat) / 0.28))
 				: 0;
 		hipX += 5 * scoop * drive;
 		hipY -= 13 * scoop * drive;
@@ -1415,6 +1421,24 @@ export function createFighter(id: FighterId, costume?: Costume, useCapture = tru
 			if (carry) {
 				leg.pole.lerp(lastKnee, carry);
 				leg.target.lerp(leg.previous, carry);
+			}
+			if (
+				near &&
+				action === 'kick' &&
+				!technique &&
+				!crouching &&
+				!airborne &&
+				p < beat &&
+				Number.isFinite(age)
+			) {
+				// Lift early when leaving a planted stance. Otherwise the pose
+				// blend and the chamber both delay the boot until half startup.
+				const phase = p / beat;
+				const lift = ease(phase);
+				chamberFoot.set((div ? 104 : 109) - 19 * inside, stroke.heel, 13);
+				chamberFoot.lerp(leg.previous, 1 - lift);
+				chamberFoot.z += 20 * Math.sin(phase * Math.PI);
+				leg.target.lerp(chamberFoot, 0.72 * (1 - ease((phase - 0.68) / 0.32)));
 			}
 			if (near && repeatKick && p < 0.83 * beat && Number.isFinite(age)) {
 				// A second kick folds the heel back under the raised knee. It
