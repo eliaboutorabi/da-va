@@ -61,22 +61,23 @@ export class GroundShadow extends Mesh<PlaneGeometry, ShaderMaterial> {
 			this.rear = root.getObjectByName('rear boot');
 		}
 		this.position.x = x;
+		this.position.z = root.position.z;
 		const { left, right, weight } = this.contact;
 		weight.value.set(
-			plant(this.lead, x, left.value),
-			plant(this.rear, x, right.value),
+			plant(this.lead, x, this.position.z, left.value),
+			plant(this.rear, x, this.position.z, right.value),
 			1 / (1 + lift * 1.89)
 		);
 	}
 }
 
-function plant(boot: Object3D | undefined, x: number, pose: Vector4) {
+function plant(boot: Object3D | undefined, x: number, z: number, pose: Vector4) {
 	if (!boot) return 0;
 	boot.updateWorldMatrix(true, false);
 	const e = boot.matrixWorld.elements;
 	const length = Math.hypot(e[8], e[10]) || 1;
 	// A boot faces its own +Z. Place the centre between heel and toe.
-	pose.set(e[12] - x + e[8] * 4.5, e[14] + e[10] * 4.5, e[8] / length, e[10] / length);
+	pose.set(e[12] - x + e[8] * 4.5, e[14] - z + e[10] * 4.5, e[8] / length, e[10] / length);
 	const rise = Math.max(0, e[13] - 0.11);
 	return 1 / (1 + rise * 8 + rise * rise * 63);
 }

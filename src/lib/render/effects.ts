@@ -1,6 +1,7 @@
 import type { Arena } from '../game/arenas';
 import { type Group, Vector3 } from 'three';
 import { Spells } from './spells';
+import { contactX } from './crossing';
 import { rand } from './trails';
 import { roster } from '../game/roster';
 import type { FighterId, GameEvent, Match, Side } from '../game/types';
@@ -172,7 +173,7 @@ export class Effects extends Spells {
 		const strike =
 			(f.technique || e.action === 'weapon') && (e.type === 'hit' || e.type === 'heavy');
 		this.bursts.push({
-			contact: strike ? e.side : undefined,
+			contact: e.type === 'hit' || e.type === 'heavy' ? e.side : undefined,
 			finisher: strike && (f.chainStep === 3 || f.weaponPerfect) ? f.id : undefined,
 			start: m.frame,
 			duration: heavy ? 24 : 15,
@@ -220,6 +221,7 @@ export class Effects extends Spells {
 			if (b.contact !== undefined) {
 				const side = b.contact;
 				const f = m.fighters[side];
+				b.x = contactX(b.x, m, actors);
 				if (f.technique && strikingPoint(f, actors[side].model.root, this.point)) {
 					b.x += Math.max(-0.19, Math.min(0.19, this.point.x - b.x));
 					b.y = this.point.y;

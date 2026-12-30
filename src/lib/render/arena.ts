@@ -1,3 +1,4 @@
+import { Crossing, contactX } from './crossing';
 import { GroundShadow } from './ground-shadow';
 import type { Articulation } from '../articulation';
 import { VICTORY_FRAMES, type Battle } from '../game/combat';
@@ -106,7 +107,14 @@ export function createArena(
 		const contact = new GroundShadow(plane);
 		scene.add(model.root, contact);
 		const glow = chargeRadiance(f.id, model.root);
-		return { model, contact, id: f.id, glow, fade: portraitFade(model.root, contact) };
+		return {
+			model,
+			contact,
+			id: f.id,
+			crossing: new Crossing(),
+			glow,
+			fade: portraitFade(model.root, contact)
+		};
 	});
 	const effects = new Effects(fx, place.id);
 	scene.add(effects.root);
@@ -185,6 +193,7 @@ export function createArena(
 				actor.glow.dispose();
 				actor.model.dispose();
 				actor.id = f.id;
+				actor.crossing.reset();
 				actor.model = fighter(f.id);
 				actor.glow = chargeRadiance(f.id, actor.model.root);
 				actor.fade = portraitFade(actor.model.root, actor.contact);
@@ -200,13 +209,16 @@ export function createArena(
 				shot.dodge,
 				m.freeze
 			);
+			const portrait =
+				shot.zoom && shot.caster === i ? shot.zoom : m.winner === i ? shot.weight : 0;
+			actor.crossing.place(actor.model.root, m, i, portrait);
 			actor.model.animateFace(m, shot, i, speech?.id === f.id ? speech : undefined);
 			actor.glow.draw(
 				m.phase === 'fight' && f.meter >= 100 && f.action !== 'super',
 				paused ? 0 : ms,
 				reduceMotion.matches
 			);
-			if (visible) actor.contact.track(actor.model.root, f.x, f.y);
+			if (visible) actor.contact.track(actor.model.root, actor.model.root.position.x, f.y);
 			actor.fade(visible);
 		}
 
@@ -294,7 +306,7 @@ export function createArena(
 		flare.color.set(portrait ? place.sun : shot.color);
 		rim.color.copy(sunset).lerp(flare.color, clampUnit(gain) * 0.33);
 		flare.position.set(
-			portrait ? shot.aimX : shot.lightX,
+			portrait ? shot.aimX : contactX(shot.lightX, m, actors),
 			portrait ? 1.9 : shot.lightY,
 			1.01 - 0.12 * clampUnit(shot.burst)
 		);
@@ -346,7 +358,10 @@ export function createArena(
 	function reset() {
 		director = new Director(tallScenery);
 		effects.reset();
-		for (const actor of actors) actor.glow.reset();
+		for (const actor of actors) {
+			actor.glow.reset();
+			actor.crossing.reset();
+		}
 	}
 	function dispose() {
 		observer.disconnect();

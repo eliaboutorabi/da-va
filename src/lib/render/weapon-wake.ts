@@ -25,7 +25,11 @@ function strikeAnchor(f: FighterState, root: Group, out: Vector3) {
 	const limb = root.getObjectByName(kick ? 'rear boot' : lead ? 'lead fist' : 'rear fist');
 	if (!limb) return;
 	limb.getWorldPosition(out);
-	out.x += f.facing * (kick ? 0.08 : 0.065);
+	// Extend the contact along the rendered attack axis, including turns.
+	const e = root.matrixWorld.elements;
+	const offset = (kick ? 0.08 : 0.065) / (Math.hypot(e[0], e[2]) || 1);
+	out.x += e[0] * offset;
+	out.z += e[2] * offset;
 	return limb;
 }
 
@@ -40,6 +44,7 @@ export class WeaponWake {
 	private actor?: FighterState;
 	private lastX = 0;
 	private facing = 1;
+	private angle = 0;
 	private progress = -1;
 	private count = 0;
 	private step?: number;
@@ -62,20 +67,22 @@ export class WeaponWake {
 			this.clear();
 		this.actor = f;
 		this.step = f.chainStep;
-		// On a side-switch finisher the actor and weapon are reflected in
-		// one tick. Carry the arc with them, avoiding a streak across both faces.
-		if (blade && f.facing !== this.facing) {
-			const sum = f.x + this.lastX;
+		// Classic previews can still mirror the skeleton instantly. In the
+		// arena a physical pivot moves the tip even while combat time holds.
+		const facing = Math.sign(root.scale.x);
+		if (blade && facing !== this.facing) {
+			const sum = root.position.x + this.lastX;
 			for (let i = 0; i < this.count; i++) {
 				this.history[i].x = sum - this.history[i].x;
 				this.grips[i].x = sum - this.grips[i].x;
 			}
 		}
-		this.facing = f.facing;
-		this.lastX = f.x;
+		this.facing = facing;
+		this.lastX = root.position.x;
 		// A redraw during a pause or hitstop keeps the path, with no duplicate
 		// samples. A new attack cannot inherit the previous recovery.
-		if (p !== this.progress) {
+		if (p !== this.progress || this.angle !== root.rotation.y) {
+			this.angle = root.rotation.y;
 			this.count = Math.min(samples, this.count + 1);
 			for (let i = this.count - 1; i > 0; i--) {
 				this.history[i].copy(this.history[i - 1]);
