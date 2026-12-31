@@ -2,9 +2,55 @@ import { Vector3 } from 'three';
 import { expect, test } from 'vitest';
 import { createMatch, step } from '../game/combat';
 import { ids, neutral } from '../game/types';
+import { holdFrame, windTicks } from '../game/weapon-charge';
 import { createFighter, type Costume } from './fighter';
 
 const fitted: Costume = () => ({ sync() {}, dispose() {} });
+
+test.each(ids)('%s falls through the arc, lands on the back and recoils at the feet', (id) => {
+	const actor = createFighter(id, fitted);
+	const head = actor.root.getObjectByName('head')!;
+	const boot = actor.root.getObjectByName('lead boot')!;
+	const m = createMatch('kaveh', id);
+	m.phase = 'fight';
+	const [a, b] = m.fighters;
+	a.x = -0.85;
+	b.x = 0.85;
+	const full = holdFrame(a.id) + windTicks(a.id);
+	const point = new Vector3(),
+		last = new Vector3();
+	let peak = 0,
+		landing = 0,
+		lift = 0,
+		grounded = false;
+	try {
+		for (let t = -8; t < full + 66; t++) {
+			const c = neutral();
+			c.weapon = t >= 0 && t < full;
+			step(m, [c, neutral()]);
+			actor.root.position.set(b.x, b.y, 0);
+			actor.pose(b, 1, a, 1, 0, m.freeze);
+			head.getWorldPosition(point);
+			if (b.weaponFall) {
+				peak = Math.max(peak, last.distanceTo(point));
+				if (b.progress === 1) {
+					expect(b.y).toBe(0);
+					expect(point.y).toBeLessThan(0.5);
+					grounded = true;
+					landing = boot.getWorldPosition(last).y;
+				}
+			} else if (b.action === 'downed' && b.age < 7) {
+				lift = Math.max(lift, boot.getWorldPosition(last).y - landing);
+			}
+			last.copy(point);
+		}
+		expect(grounded).toBe(true);
+		expect(peak).toBeLessThan(0.34);
+		expect(lift).toBeGreaterThan(0.05);
+	} finally {
+		actor.dispose();
+	}
+});
 
 test.each(ids)('%s takes the impact while the combat clock is stopped', (id) => {
 	const actor = createFighter(id, fitted);
@@ -87,6 +133,37 @@ test.each(ids)('%s plants the front foot while the rear leg steps underneath', (
 		expect(planted).toBeGreaterThan(6);
 		expect(slip).toBeLessThan(0.01);
 		expect(lift).toBeGreaterThan(0.09);
+	} finally {
+		actor.dispose();
+	}
+});
+
+test.each(ids)('%s catches a jab on the rear foot before moving the lead boot', (id) => {
+	const actor = createFighter(id, fitted);
+	const m = createMatch('rostam', id);
+	m.phase = 'fight';
+	const [a, b] = m.fighters;
+	a.x = -0.47;
+	b.x = 0.47;
+	const lead = actor.root.getObjectByName('lead boot')!;
+	const rear = actor.root.getObjectByName('rear boot')!;
+	const point = new Vector3();
+	let stepBack = 0,
+		follow = 0;
+	try {
+		for (let t = -8; t < 34; t++) {
+			const c = neutral();
+			c.punch = t === 0;
+			step(m, [c, neutral()]);
+			actor.root.position.set(b.x, b.y, 0);
+			actor.pose(b, 1, a, 1, 0, m.freeze);
+			if (b.action !== 'hit') continue;
+			const height = rear.getWorldPosition(point).y - lead.getWorldPosition(point).y;
+			if (b.progress < 0.3) stepBack = Math.max(stepBack, height);
+			else follow = Math.max(follow, -height);
+		}
+		expect(stepBack).toBeGreaterThan(0.02);
+		expect(follow).toBeGreaterThan(0.02);
 	} finally {
 		actor.dispose();
 	}

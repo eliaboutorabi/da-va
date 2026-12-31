@@ -1,4 +1,5 @@
 import type { Vector3 } from 'three';
+import { RUN_STRIDE, STEP_TICKS, STEP_REACH } from '../game/footwork';
 import { FPS } from '../game/combat';
 import { speeds } from '../game/moves';
 import type { FighterId, Pose } from '../game/types';
@@ -282,10 +283,15 @@ export function footwork(id: FighterId, stance = stances[id]) {
 		walked = 0,
 		remaining = 0,
 		launch = 0;
+	let chase = 0,
+		cycleRun = 0,
+		lateral = 0,
+		sideAge = 0,
+		stateDepth = 0;
 	let wasDash = false,
 		backwards = false;
 	function advance(state: Pose, dt: number, x?: number) {
-		if (state.action !== 'dash') wasDash = false;
+		if (state.action !== 'dash' || state.running) wasDash = false;
 		if (dt === 0) return gait;
 		const walking = state.action === 'walk';
 		const ticks = dt < 0 ? Infinity : dt * FPS;
@@ -355,7 +361,7 @@ export function footwork(id: FighterId, stance = stances[id]) {
 		}
 		const rhythm = Math.sin(gait.gait * Math.PI * 0.5);
 		gait.step = 0.21 * gait.walkWeight * rhythm;
-		if (state.action === 'dash') {
+		if (state.action === 'dash' && !state.running) {
 			backwards = back;
 			const p = state.progress;
 			const sign = back ? -1 : 1;
@@ -385,6 +391,11 @@ export function footwork(id: FighterId, stance = stances[id]) {
 
 	function pose(state: Pose, dash: number, jump: number, evade: number, entry: number, inside = 0) {
 		const { action, progress: p } = state;
+		chase = state.runWeight ?? 0;
+		cycleRun = state.runPhase ?? 0;
+		sideAge = p * STEP_TICKS + 1;
+		lateral = state.depthStep ?? 0;
+		stateDepth = (state.z ?? 0) * lateral;
 		const walking = action === 'walk' || action === 'idle' ? 1 - entry : 0;
 		travel = gait.walkWeight * walking;
 		guard = retreat * walking;
@@ -437,6 +448,19 @@ export function footwork(id: FighterId, stance = stances[id]) {
 			0.0036 * swing * lift -
 			0.055 * guard +
 			0.033 * motion * Math.sin(0.81 * breathing - 0.56);
+		if (chase) {
+			const angle = cycleRun * Math.PI * 2;
+			torso.rise -= chase * (5 + 3.2 * Math.cos(2 * angle - 1.55));
+			torso.lean += chase * (0.1 + 0.038 * Math.cos(2 * angle - 1));
+			torso.turn += chase * 0.19 * Math.sin(angle + 0.8);
+		}
+		if (lateral) {
+			const load = Math.sin(Math.PI * unit(sideAge / STEP_TICKS));
+			torso.rise -= load * (9 + 1.5 * Math.cos(sideAge * 0.76));
+			torso.turn += lateral * load * 0.31;
+			torso.lean += load * 0.114;
+			torso.shift -= load * 6;
+		}
 		return torso;
 	}
 
@@ -480,6 +504,30 @@ export function footwork(id: FighterId, stance = stances[id]) {
 				-sign * (19 + dip)
 			);
 		}
+		if (lateral) {
+			// Open with the foot on the travel side, then bring the other
+			// underneath to brake and start the return to the fighting line.
+			const first = near === lateral > 0;
+			const at = (sideAge - (first ? 0 : 3)) / 9;
+			const back = (sideAge - (first ? 14 : 10)) / 7;
+			const lift = Math.sin(Math.PI * unit(at)) + Math.sin(Math.PI * unit(back));
+			const open = ease(at) - ease(back);
+			limb.target.z += lateral * (open * STEP_REACH - stateDepth) * cm;
+			limb.target.x -= (first ? 1 : -1) * lateral * 8 * lift;
+			limb.target.y += lift * (first ? 12 : 9);
+			foot.roll = 0.18 * lift;
+		}
+		if (chase) {
+			// One cycle spans a full left/right stride. During support the
+			// ankle travels backwards by precisely the root's displacement.
+			const u = (cycleRun + (near ? 0 : 0.51)) % 1;
+			const flight = unit((u - 0.31) / 0.69);
+			const arc = Math.sin(flight * Math.PI);
+			const travel = (0.155 - u + ease(flight)) * RUN_STRIDE * cm;
+			const height = arc * (32 + 9 * Math.cos(Math.PI * flight));
+			limb.aim(chase, travel, 9.9 + height, near ? 16 : -13);
+			foot.roll = chase * arc * (0.76 - 1.05 * flight);
+		}
 		if (!wasDash) return;
 		const first = backwards ? near : !near;
 		const push = ease((phase - 0.07) / 0.47);
@@ -516,6 +564,27 @@ export function footwork(id: FighterId, stance = stances[id]) {
 			const [forward, high, width] = stance.block[side];
 			const w = backwards ? Math.max(0.46 * guard, 0.87 * burst) : 0.46 * guard;
 			limb.aim(w, x + forward - (near ? 6 : 1), y + high - (near ? 0 : 5), sign * (width + 4));
+		}
+		if (chase) {
+			const [forward, high, width] = style.run[side];
+			const pumping = sign * Math.cos(cycleRun * Math.PI * 2 + 0.77);
+			const dx = occupied ? forward : 18 + 0.25 * forward - (27 + swing) * pumping;
+			limb.aim(
+				chase,
+				x + dx,
+				y + high * 0.56 + 19 - (occupied ? 3 : 13) * pumping,
+				sign * (width * 0.38 + 23)
+			);
+		}
+		if (lateral) {
+			const slip = Math.sin(Math.PI * unit(sideAge / STEP_TICKS));
+			const [forward, high, width] = stance.block[side];
+			limb.aim(
+				slip * (occupied ? 0.28 : 0.71),
+				x + forward + sign * 8 * lateral,
+				y + high - 9,
+				sign * (width + 11) - lateral * 9
+			);
 		}
 		if (burst && !backwards) {
 			const [forward, high, width] = style.run[side];

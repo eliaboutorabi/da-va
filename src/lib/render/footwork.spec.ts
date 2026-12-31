@@ -54,7 +54,7 @@ test.each(ids)(
 					m.phase = 'fight';
 					const f = m.fighters[side],
 						other = m.fighters[1 - side];
-					f.x = side ? 1.65 : -1.65;
+					f.x = side ? 1.28 : -1.28;
 					const first = actor.root.getObjectByName((backward ? 'rear' : 'lead') + ' boot')!;
 					const second = actor.root.getObjectByName((backward ? 'lead' : 'rear') + ' boot')!;
 					const head = actor.root.getObjectByName('head')!.position;
@@ -74,6 +74,7 @@ test.each(ids)(
 						previous.copy(head);
 						if (i < 0) continue;
 						expect(f.action).toBe('dash');
+						expect(f.running).toBe(false);
 						apex = Math.max(apex, Math.min(first.position.y, second.position.y));
 						const x = first.position.x * actor.root.scale.x + f.x;
 						if (i === 10) landing = x;
@@ -172,6 +173,42 @@ test.each(ids)('%s transfers weight one support at a time when stopping', (id) =
 		// the stop, even if the other foot still has a full step to take.
 		expect(drift).toBeLessThan(0.001);
 		expect(bob).toBeLessThan(2.5);
+	} finally {
+		actor.dispose();
+	}
+});
+
+test.each(ids)('%s alternates planted feet at sprint speed without sliding', (id) => {
+	const actor = createFighter(id, () => ({ sync() {}, dispose() {} }));
+	const m = createMatch(id, 'zahak');
+	m.phase = 'fight';
+	const [runner, defender] = m.fighters;
+	runner.x = -3.55;
+	defender.x = 3.55;
+	const feet = ['rear', 'lead'].map((side) => ({
+		boot: actor.root.getObjectByName(side + ' boot')!,
+		last: NaN,
+		planted: 0
+	}));
+	try {
+		for (let i = -6; i < 39; i++) {
+			const c = neutral();
+			c.right = i === 0 || i === 3;
+			step(m, [c, neutral()]);
+			actor.pose(runner, 1, defender);
+			if (i < 11) continue;
+			expect(runner.running).toBe(true);
+			for (const foot of feet) {
+				const p = foot.boot.position;
+				const x = p.y <= 9.90001 ? runner.x + p.x * actor.root.scale.x : NaN;
+				if (Number.isFinite(x + foot.last)) {
+					expect(Math.abs(x - foot.last)).toBeLessThan(0.004);
+					foot.planted++;
+				}
+				foot.last = x;
+			}
+		}
+		for (const foot of feet) expect(foot.planted).toBeGreaterThan(3);
 	} finally {
 		actor.dispose();
 	}

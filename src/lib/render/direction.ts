@@ -160,12 +160,18 @@ class DuelCamera {
 		// and single-frame inputs should not swing the horizon.
 		this.pressure = mix(this.pressure, live ? pressure : 0, orbit);
 		const flank = (m.round % 2 ? 0.19 : -0.19) - middle * 0.053 + this.pressure * 0.24;
-		const turn = (flank - 0.33 * shoulder) * (1 - this.swing) + 0.65 * this.arc;
+		const step = (a.z ?? 0) * a.facing + (b.z ?? 0) * b.facing;
+		const depth = Math.max(Math.abs(a.z ?? 0), Math.abs(b.z ?? 0));
+		const turn = (flank - 0.33 * shoulder) * (1 - this.swing) + 0.65 * this.arc - 0.44 * step;
 		const angle = live ? Math.max(-0.61, Math.min(0.61, (0.4 + 0.6 * close) * turn)) : 0;
 		this.yaw = reduced ? 0 : mix(this.yaw, angle, orbit);
 		this.elevation = reduced
 			? 0.68
-			: mix(this.elevation, 0.68 - 0.46 * tension - 0.65 * this.swing - 0.37 * this.rise, orbit);
+			: mix(
+					this.elevation,
+					0.68 + depth * 1.65 - 0.46 * tension - 0.65 * this.swing - 0.37 * this.rise,
+					orbit
+				);
 		const lift = Math.max(jump * 0.51, wind * 0.35);
 		this.lift = mix(this.lift, lift, lift > this.lift ? widen : track);
 		// A nearer fighter projects slightly wider. Track toward that side
@@ -205,9 +211,11 @@ class DuelCamera {
 			cosine = Math.cos(yaw);
 		for (const f of m.fighters) {
 			const dx = f.x - x;
-			const depth = dx * sine + 0.39;
+			const z = f.z ?? 0;
+			const depth = dx * sine + z * cosine + 0.39;
 			const fall = f === a ? fallA : fallB;
-			const across = (Math.abs(dx) + 0.74 + 0.62 * fall) * cosine + 0.37 * Math.abs(sine);
+			const across =
+				Math.abs(dx * cosine - z * sine) + (0.74 + 0.62 * fall) * cosine + 0.37 * Math.abs(sine);
 			const up = f.y + 2.09 * stature(f.id) - y;
 			minimum = Math.max(
 				minimum,

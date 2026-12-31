@@ -17,6 +17,7 @@ import {
 import { weaponRing } from './weapon-ring';
 import { isSignature, moves, weapons } from './game/moves';
 import { windTicks } from './game/weapon-charge';
+import { STEP_TICKS } from './game/footwork';
 import { FIRST_INTRO_FRAMES, FPS } from './game/combat';
 import { ArenaEcho, type Venue } from './echo';
 import { MenuAudio, type MenuSound } from './menu-audio';
@@ -410,7 +411,13 @@ export class GameAudio {
 		active: undefined as LiveClip | undefined
 	}));
 	private beats = [0, 1].map(() => ({ action: 'idle', frame: -1 }));
-	private steps = [0, 1].map(() => ({ air: false, action: 'idle', next: 0, slammed: false }));
+	private steps = [0, 1].map(() => ({
+		air: false,
+		action: 'idle',
+		next: 0,
+		slammed: false,
+		plant: -1
+	}));
 	private track?: { bank: Bank; source: AudioBufferSourceNode; volume: GainNode };
 	private banks = new Map<Bank, AudioBuffer>();
 	private scene: Scene = 'menu';
@@ -709,6 +716,7 @@ export class GameAudio {
 		for (const beat of this.beats) beat.frame = -1;
 		for (const step of this.steps) {
 			step.next = 0;
+			step.plant = -1;
 			step.air = false;
 			step.slammed = false;
 			step.action = 'idle';
@@ -1167,9 +1175,10 @@ export class GameAudio {
 			}
 			const changed = state.action !== actor.action,
 				down = actor.action === 'downed';
-			// Physical touchdown can precede the recovery pose by several
-			// ticks. Play exactly one body drop for that knockdown.
-			const landed = state.air && !actor.airborne;
+			if (changed || !(actor.running || actor.action === 'sidestep')) state.plant = -1;
+			// A double-up step cancels the jump gather before take-off.
+			// The catch at the end of that step is a foot plant, not a landing.
+			const landed = state.air && !actor.airborne && actor.action !== 'sidestep';
 			const slam =
 				(landed && (actor.knocked || actor.action === 'ko' || actor.action === 'thrown' || down)) ||
 				(down && changed && !state.slammed);
@@ -1180,22 +1189,56 @@ export class GameAudio {
 				state.slammed = false;
 			if (slam) state.slammed = true;
 			if (landed || slam) {
+				const heavy = slam && actor.weaponFall;
+				const tone = profile[actor.id].pitch;
 				this.clip(
 					slam ? 'drop' : 'grit',
 					pan,
-					slam ? 0.77 : 0.35,
-					profile[actor.id].pitch * variation(),
-					slam ? contact('drop', time, 0.48) : 0
+					slam ? (heavy ? 0.91 : 0.69) : 0.31,
+					tone * variation() * (heavy ? 0.82 : 1),
+					slam ? contact('drop', time, heavy ? 0.64 : 0.43) : 0
 				);
 				if (slam) {
+					// The torso arrives first. The fabric and the stone under
+					// the shoulders keep moving for a fraction of a second.
+					if (heavy) {
+						this.body(time, pan, tone, 1.05);
+						this.duck(0.23, 0.31);
+					}
 					this.clip('grit', pan, 0.23, 0.82, 0.036);
-					this.detail('gravel', pan, 0.44, profile[actor.id].pitch, 0.002);
+					this.detail('gravel', pan, heavy ? 0.78 : 0.44, tone, 0.002);
 					if (phase === 'fight') this.effort(i, 'fall', 0.83, 0.048);
 				} else {
 					this.clip('boot', pan, 0.17, 0.79, 0.042);
 					this.effort(i, 'attack', 0.22, 0.012);
 				}
 				state.next = now + 0.2;
+			} else if (actor.action === 'sidestep') {
+				// Push off the outside edge, catch the body at maximum
+				// depth, then bring the trailing foot back under the hips.
+				const age = actor.progress * STEP_TICKS + 1;
+				const plant = age < 9 ? 0 : age < 17 ? 1 : 2;
+				if (plant !== state.plant) {
+					const level = actor.depthStep === 1 ? 1.05 : 0.85;
+					const tone = profile[actor.id].pitch * variation();
+					if (!plant) {
+						this.clip('scuff', pan, 0.17 * level, tone, { when: time, trim: 0.01, cutoff: 3000 });
+						this.detail('cloth', pan, 0.21 * level, tone, { when: time, trim: 0.04 });
+					} else this.foot(time, pan, tone, plant === 1, level * (plant === 1 ? 0.85 : 0.55));
+					state.plant = plant;
+					state.next = now + 0.15;
+				}
+			} else if (actor.running) {
+				// Trigger from distance travelled by the rig, not wall time.
+				// A pause, hitstop or a short chase can't leave footsteps playing.
+				const plant = (actor.runPhase ?? 0) < 0.5 ? 0 : 1;
+				if (plant !== state.plant) {
+					const tone = profile[actor.id].pitch * variation();
+					if (state.plant < 0) this.detail('cloth', pan, 0.27, tone);
+					this.foot(time, pan, tone, plant === 0, 1);
+					state.plant = plant;
+					state.next = now + 0.15;
+				}
 			} else if (changed && actor.action === 'dash') {
 				this.detail('cloth', pan, 0.185, profile[actor.id].pitch * variation());
 				this.clip('pull', pan, 0.23, profile[actor.id].pitch);
@@ -1227,7 +1270,7 @@ export class GameAudio {
 					this.effort(
 						i,
 						thrown ? 'fall' : 'hurt',
-						thrown ? 0.86 : impact?.type === 'heavy' || actor.health <= 25 ? 0.84 : 0.71,
+						thrown ? 0.86 : impact?.type === 'heavy' || actor.health <= 25 ? 0.84 : 0.57,
 						0.021
 					);
 				} else if (!this.line) {
@@ -1435,8 +1478,8 @@ export class GameAudio {
 				break;
 			case 'weaponReady': {
 				const tone = weaponAudio[id].pitch;
-				this.clip('ring', pan, 0.64, 0.48 + tone * 0.52, 0, undefined, 0.36);
-				this.clip('clash', pan, 0.18, 1.21 * tone, 0, 0.17);
+				this.clip('ring', pan, 0.41, 0.39 + tone * 0.49, 0, undefined, 0.28);
+				this.clip('clash', pan, 0.11, 1.08 * tone, 0, 0.15);
 				break;
 			}
 			case 'weaponSwing':
@@ -1470,7 +1513,11 @@ export class GameAudio {
 								: action === 'cross'
 									? 'cross'
 									: 'jab';
-				this.clip(cue, pan, arc ? 0.38 : 0.3, weight * (sweep ? 1.17 : 1));
+				this.clip(cue, pan, arc ? 0.27 : 0.19, weight * (sweep ? 1.17 : 1), {
+					when: at,
+					trim: 0,
+					cutoff: 2900
+				});
 				if (sweep) this.clip('scuff', pan, 0.19, 0.86 * speed, 0.076);
 				if (actor?.airborne) this.clip('whip', pan, 0.17, 1.28 * speed);
 				break;
@@ -1486,26 +1533,38 @@ export class GameAudio {
 				this.strike(
 					cue,
 					pan,
-					id === 'barbad' && action === 'super' ? 0.37 : 0.82 + 0.035 * chain,
+					id === 'barbad' && action === 'super' ? 0.37 : 0.68 + 0.035 * chain,
 					weight * (1.07 - 0.041 * chain),
 					at,
 					0.23
 				);
-				if (action === 'cross' || chain > 1)
-					this.detail('body', pan, 0.24 + 0.034 * chain, weight, {
-						when: at,
-						trim: 0,
-						decay: 0.22
-					});
+				if (action === 'punch' || action === 'kick' || action === 'cross')
+					this.body(
+						at,
+						pan,
+						weight,
+						(actor?.runningStrike ? 0.79 : action === 'punch' ? 0.32 : 0.51) + 0.035 * chain
+					);
 				this.duck(0.089, 0.52);
 				break;
 			}
 			case 'heavy': {
+				const target = game?.fighters[1 - side];
+				if (event && !event.strike && target?.weaponFall) {
+					// A wall collision can occur mid-swing. The attacker is
+					// still armed, but only the body hits the stone this time.
+					this.strike('blunt', pan, 0.58, 0.78 * weight, at, 0.46);
+					this.body(at, pan, profile[target.id].pitch, 0.79);
+					this.detail('gravel', pan, 0.47, 1.14, { when: at, trim: 0.02 });
+					break;
+				}
 				const frame = game?.frame ?? at * FPS;
 				const repeat = frame - this.lastHeavy[side] < FPS * 0.25;
 				this.lastHeavy[side] = frame;
 				const weapon = action === 'weapon' ? weaponAudio[id] : undefined;
-				const strength = weapon ? (actor?.weaponCharge ?? 0) : 0;
+				// KO and simultaneous hits can replace the attacker's pose
+				// before event dispatch. The falling body still carries the force.
+				const strength = weapon ? (actor?.weaponCharge ?? (target?.weaponFall ? 1 : 0)) : 0;
 				const cue =
 					weapon?.body ??
 					(action === 'uppercut'
@@ -1522,21 +1581,32 @@ export class GameAudio {
 				this.strike(
 					cue,
 					pan,
-					pluck ? (repeat ? 0.25 : 0.48) : repeat ? 0.72 : 0.98 + 0.16 * strength,
+					pluck ? (repeat ? 0.25 : 0.48) : repeat ? 0.62 : 0.83 + 0.11 * strength,
 					weight * (repeat ? 1.14 : weightScale),
 					at,
 					repeat ? 0.18 : 0.31 + 0.12 * strength
 				);
-				if (!repeat && (action === 'uppercut' || action === 'roundhouse' || action === 'throw'))
-					this.detail('body', pan, 0.43, 0.85 * weight, { when: at, trim: 0, decay: 0.28 });
+				if (
+					weapon ||
+					actor?.runningStrike ||
+					action === 'uppercut' ||
+					action === 'roundhouse' ||
+					action === 'throw'
+				)
+					this.body(
+						at,
+						pan,
+						weight,
+						(repeat ? 0.4 : actor?.runningStrike ? 0.96 : 0.72) + 0.51 * strength
+					);
 				if (weapon) {
 					this.strike(
 						weapon.material,
 						pan,
-						(repeat ? 0.31 : 0.61) + strength * 0.22,
+						(repeat ? 0.21 : 0.37) + strength * 0.075,
 						weapon.pitch * speed,
 						at,
-						0.43 + strength * 0.25
+						0.29 + strength * 0.11
 					);
 				}
 				if (action && isSignature(action))
@@ -1550,23 +1620,26 @@ export class GameAudio {
 					);
 				if (!repeat && action === 'super')
 					this.strike('gate', 0, pluck ? 0.24 : 0.65, 0.95, at, 0.94);
-				if (!repeat && weapon && actor?.weaponPerfect) {
-					this.strike('drum', pan, 0.58, 0.84, at, 0.57);
-					if (weapon.material !== style.contact)
-						this.strike(style.contact, pan, 0.34, weight * 0.95, at, 0.53);
+				if (!repeat && weapon && strength === 1) {
+					this.strike('drum', pan, 0.43, 0.77, at, 0.6);
+					if (actor?.weaponPerfect && weapon.material !== style.contact)
+						this.strike(style.contact, pan, 0.22, weight * 0.95, at, 0.4);
 					this.duck(0.4, 0.19);
 				} else this.duck(repeat ? 0.1 : 0.22, 0.38);
 				break;
 			}
 			case 'block': {
-				this.strike(Math.random() < 0.5 ? 'brace' : 'guard', pan, 0.76, weight, at, 0.19);
 				const attacker = game?.fighters[1 - side];
-				if (attacker && (event?.strike ?? attacker.action) === 'weapon') {
-					this.detail('bracer', pan, 0.65, weight, { when: at, trim: 0, decay: 0.25 });
+				const armed = attacker && (event?.strike ?? attacker.action) === 'weapon';
+				const force = armed ? (attacker.weaponCharge ?? 0) : 0;
+				this.strike(Math.random() < 0.5 ? 'brace' : 'guard', pan, 0.62, weight, at, 0.19);
+				if (armed) {
+					this.detail('bracer', pan, 0.5, weight, { when: at, trim: 0, decay: 0.25 });
 					const { material, pitch } = weaponAudio[attacker.id];
-					this.strike(material, pan, 0.36, pitch * 1.08, at, 0.24);
+					this.strike(material, pan, 0.29, pitch * (1.08 - 0.14 * force), at, 0.24);
 				} else if (id === 'kaveh' || id === 'gordafarid')
-					this.strike('steel', pan, 0.24, weight, at, 0.24);
+					this.strike('steel', pan, 0.15, weight, at, 0.24);
+				this.body(at, pan, weight, armed ? 0.39 + 0.48 * force : 0.22);
 				break;
 			}
 			case 'parry':
@@ -1644,11 +1717,39 @@ export class GameAudio {
 		const { swing, pitch } = weaponAudio[id];
 		const lead = Math.ceil(startup / 2) / FPS;
 		const speed = variation() * (0.52 + pitch * 0.48);
-		this.gesture(id, pan, id === 'barbad' ? 0.73 : 0.43, speed);
+		this.gesture(id, pan, id === 'barbad' ? 0.73 : 0.37, speed);
 		const rate = speed * (1 - charge * 0.09);
 		const at = this.context.currentTime;
-		this.clip(swing, pan, 0.51 + charge * 0.19, rate, windUp(swing, at, lead, rate), lead + 0.065);
-		if (charge) this.clip('rush', pan, 0.39 * charge, speed * 0.92, 0, lead + 0.05);
+		this.clip(swing, pan, 0.36 + charge * 0.16, rate, windUp(swing, at, lead, rate), lead + 0.045);
+		if (charge) this.clip('rush', pan, 0.29 * charge, speed * 0.92, 0, lead + 0.05);
+	}
+	private foot(when: number, pan: number, tone: number, lead: boolean, level: number) {
+		// Alternate two separate transients from the same boot recording.
+		this.clip(
+			'boot',
+			pan,
+			0.23 * level,
+			tone,
+			{ when, trim: lead ? 0.018 : 0.087, cutoff: 3300 },
+			0.063
+		);
+		this.detail('gravel', pan, (lead ? 0.32 : 0.25) * level, tone, {
+			when,
+			trim: 0.021,
+			decay: 0.17
+		});
+	}
+	private body(at: number, pan: number, tone: number, force: number) {
+		// A short recorded flesh impact supplies the initial compression.
+		// The lower, longer sound of clothing turning over is already quiet
+		// on the first frame, so its crest can follow without another click.
+		const rate = (0.6 + 0.4 * tone) * (1.18 - 0.37 * force);
+		this.detail('body', pan, 0.35 + 0.61 * force, rate, {
+			when: at,
+			trim: 0,
+			decay: 0.16 + 0.27 * force
+		});
+		if (force > 0.4) this.detail('cloth', pan, 0.45 * force, rate, { when: at, trim: 0.032 });
 	}
 	private strike(cue: Cue, pan: number, volume: number, rate: number, at: number, decay: number) {
 		this.clip(cue, pan, volume, rate, contact(cue, at, decay));
@@ -1697,7 +1798,13 @@ export class GameAudio {
 		source.buffer = buffer;
 		source.playbackRate.value = rate;
 		gain.gain.value = volume;
-		source.connect(gain);
+		if (typeof delay !== 'number' && delay.cutoff) {
+			const damp = ctx.createBiquadFilter();
+			damp.type = 'lowpass';
+			damp.frequency.value = delay.cutoff;
+			damp.Q.value = -3;
+			source.connect(damp).connect(gain);
+		} else source.connect(gain);
 		if (send && this.scene === 'fight') this.echo?.accent(gain, this.bed, send);
 		if (pan) {
 			const spatial = ctx.createStereoPanner();

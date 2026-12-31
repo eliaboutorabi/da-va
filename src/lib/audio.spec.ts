@@ -1380,3 +1380,171 @@ test('a cold effects bank uses an immediate contact once, without replaying afte
 	expect(effects[1].offset).toBeGreaterThan(0);
 	audio.dispose();
 });
+
+test.each(ids)('%s sounds the loaded strike and the physical touchdown separately', async (id) => {
+	const { audio, effects, foley, clock } = recordings();
+	await audio.prepare(id, 'akvan');
+	audio.setScene('fight');
+	try {
+		for (const mode of ['hold', 'timed', 'guard', 'ko'] as const) {
+			audio.resetPractice();
+			effects.length = foley.length = 0;
+			const game = createMatch(id, 'akvan');
+			const [a, b] = game.fighters;
+			game.phase = 'fight';
+			a.x = -0.66;
+			b.x = 0.66;
+			if (mode === 'ko') b.health = 1;
+			let strike: number | undefined, land: number | undefined;
+			for (let i = 0; i < 138; i++) {
+				clock.now += 1 / FPS;
+				const air = b.airborne;
+				step(game, [
+					{ ...neutral(), weapon: mode === 'hold' || i < holdFrame(id) + windTicks(id) },
+					{ ...neutral(), block: mode === 'guard' }
+				]);
+				if (air && !b.airborne) land = clock.now;
+				audio.motion(game);
+				for (const e of game.events) {
+					if (e.strike === 'weapon') strike = clock.now;
+					audio.play(e.type, e.x * 0.2, game.fighters[e.side].id, e.action);
+				}
+			}
+			expect(strike).toBeDefined();
+			const thuds = foley.filter((c) => c.offset === 2.06).map((c) => c.start);
+			const drops = effects.filter((c) => c.offset === 4.474).map((c) => c.start);
+			const charged = effects
+				.filter((c) => Math.abs((c.offset ?? 0) - 43.436) < 0.001)
+				.map((c) => c.start);
+			if (mode === 'guard') {
+				expect(thuds).toEqual([strike]);
+				expect(drops).toEqual([]);
+				expect(charged).toEqual([]);
+			} else {
+				expect(land).toBeGreaterThan(strike!);
+				expect(thuds).toEqual([strike, land]);
+				expect(charged).toEqual([strike]);
+				expect(drops).toEqual([land]);
+			}
+		}
+	} finally {
+		audio.dispose();
+	}
+});
+
+test('a corner impact sounds the wall without replaying the charged weapon', async () => {
+	const { audio, effects, foley, clock } = recordings();
+	await audio.prepare('rostam', 'zahak');
+	audio.setScene('fight');
+	const game = createMatch('rostam', 'zahak');
+	game.phase = 'fight';
+	game.fighters[0].x = 1.25;
+	game.fighters[1].x = 3.37;
+	const hits: number[] = [];
+	for (let i = 0; i < 132; i++) {
+		clock.now += 1 / FPS;
+		step(game, [
+			{ ...neutral(), weapon: i < holdFrame('rostam') + windTicks('rostam') },
+			neutral()
+		]);
+		audio.motion(game);
+		for (const e of game.events) {
+			if (e.type === 'heavy') hits.push(clock.now);
+			audio.play(e.type, e.x * 0.2, game.fighters[e.side].id, e.action);
+		}
+	}
+	expect(hits).toHaveLength(2);
+	const strikes = effects.filter((c) => c.offset === 13.351).map((c) => c.start);
+	expect(strikes).toEqual([hits[0]]);
+	expect(foley.some((c) => c.start === hits[1] && c.offset === 2.06)).toBe(true);
+	expect(effects.filter((c) => c.offset === 4.474)).toHaveLength(1);
+	audio.dispose();
+});
+
+test.each(['up', 'down'] as const)(
+	'double %s scuffs once and plants twice without a jump or a grunted landing',
+	async (direction) => {
+		const { audio, effects, foley, efforts, clock } = recordings();
+		await audio.prepare('rostam', 'zahak');
+		audio.setScene('fight');
+		const game = createMatch('rostam', 'zahak');
+		game.phase = 'fight';
+		for (let i = 0; i < 33; i++) {
+			clock.now += 1 / FPS;
+			step(game, [{ ...neutral(), [direction]: i === 0 || i === 4 }, neutral()]);
+			audio.motion(game);
+			audio.motion(game);
+			for (const e of game.events)
+				audio.play(e.type, e.x * 0.2, game.fighters[e.side].id, e.action);
+		}
+		expect(effects).toHaveLength(3);
+		expect(effects[0].offset).toBeCloseTo(19.494);
+		expect((effects[1].start - effects[0].start) * FPS).toBeCloseTo(8);
+		expect((effects[2].start - effects[0].start) * FPS).toBeCloseTo(16);
+		expect(effects.slice(1).map((c) => c.start)).toEqual(foley.slice(1).map((c) => c.start));
+		expect(efforts).toHaveLength(0);
+		audio.dispose();
+	}
+);
+
+test('running plants alternate with the stride and stop on a cancelled run', async () => {
+	const { audio, effects, clock } = recordings();
+	await audio.prepare('rostam', 'zahak');
+	audio.setScene('fight');
+	const game = createMatch('rostam', 'zahak');
+	game.phase = 'fight';
+	const [runner, target] = game.fighters;
+	runner.x = -3.4;
+	target.x = 3.4;
+	const plants: number[] = [];
+	let foot = -1;
+	for (let i = 0; i < 64; i++) {
+		clock.now += 1 / FPS;
+		step(game, [{ ...neutral(), right: i === 0 || i === 4, block: i >= 36 }, neutral()]);
+		if (runner.running) {
+			const now = runner.runPhase! < 0.5 ? 0 : 1;
+			if (foot !== now) plants.push(clock.now);
+			foot = now;
+		}
+		audio.motion(game);
+		audio.motion(game);
+	}
+	// The first tap may already play the untrimmed walking cue at 19.038.
+	const boots = effects.filter((c) => c.offset! > 19.038 && c.offset! < 19.4);
+	expect(plants.length).toBeGreaterThan(2);
+	expect(boots.map((c) => c.start)).toEqual(plants);
+	expect(boots[0].offset).not.toBe(boots[1].offset);
+	expect(boots[0].offset).toBe(boots[2].offset);
+	audio.dispose();
+});
+
+test.each(['punch', 'kick', 'weapon', 'special'] as const)(
+	'a running %s carries body weight only on contact',
+	async (button) => {
+		const { audio, foley, clock } = recordings();
+		await audio.prepare('rostam', 'zahak');
+		audio.setScene('fight');
+		const game = createMatch('rostam', 'zahak');
+		game.phase = 'fight';
+		const [runner, target] = game.fighters;
+		runner.x = -3.35;
+		target.x = 3.35;
+		let impact: number | undefined;
+		for (let i = 0; i < 80 && !impact; i++) {
+			clock.now += 1 / FPS;
+			const strike = runner.running && target.x - runner.x < 1.86;
+			step(game, [{ ...neutral(), right: i === 0 || i === 4, [button]: strike }, neutral()]);
+			audio.motion(game);
+			for (const e of game.events) {
+				if (e.type === 'hit' || e.type === 'heavy') {
+					expect(runner.runningStrike).toBe(true);
+					impact = clock.now;
+				}
+				audio.play(e.type, e.x * 0.2, game.fighters[e.side].id, e.action);
+			}
+		}
+		expect(impact).toBeDefined();
+		expect(foley.filter((c) => c.offset === 2.06).map((c) => c.start)).toEqual([impact]);
+		audio.dispose();
+	}
+);

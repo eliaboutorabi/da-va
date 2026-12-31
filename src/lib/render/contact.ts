@@ -85,6 +85,7 @@ export function placeContact(b: Contact, m: Match, actors: Actors) {
 	if (b.dust || b.perfect) return;
 	const from = actors[b.side].model.root;
 	const to = actors[1 - b.side].model.root;
+	p.z += to.position.z;
 	const f = m.fighters[b.side];
 	p.x = contactX(p.x, m, actors);
 	b.dir = Math.sign(to.position.x - from.position.x) || b.dir;
@@ -116,7 +117,7 @@ export function placeContact(b: Contact, m: Match, actors: Actors) {
 	}
 	p.x += clamp(edge.x - p.x, -0.22, 0.22);
 	p.y += clamp(edge.y - p.y, -0.44, 0.44);
-	p.z = clamp(edge.z + 0.1, 0.23, 0.48);
+	p.z = clamp(edge.z + 0.1, to.position.z + 0.23, to.position.z + 0.48);
 }
 
 export function contactLight(b: Contact, ticks: number) {

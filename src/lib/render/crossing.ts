@@ -57,10 +57,14 @@ export class Crossing {
 		this.angle = this.from + (goal - this.from) * travel;
 		this.x = f.x + this.offset * (0.5 + 0.5 * Math.cos(Math.PI * travel));
 		const z = t === 1 ? 0 : this.mirror * this.radius * Math.sin(Math.PI * travel);
-		root.position.set(this.x, f.y, z);
+		root.position.set(this.x, f.y, z + f.z);
 		root.scale.x = this.mirror * Math.abs(root.scale.x);
 		// After turning, keep the near shoulder open to the portrait lens.
-		root.rotation.y = this.angle - f.facing * portrait * (this.angle / Math.PI);
+		const rival = m.fighters[1 - index];
+		const aim = f.aimDepth ?? rival.z;
+		const turn = -f.facing * Math.atan2(aim - f.z, Math.max(1.18, Math.abs(f.x - rival.x)));
+		root.rotation.y =
+			this.angle - f.facing * portrait * (this.angle / Math.PI) + turn * (1 - portrait);
 	}
 }
 

@@ -217,9 +217,13 @@ export function striking(id: FighterId) {
 		knee: 0,
 		elbow: 0,
 		haft: 0,
-		kneeLift: 1
+		kneeLift: 1,
+		press: 0,
+		anchor: 0
 	};
-	let footStep = 0;
+	let footStep = 0,
+		entryX = 0,
+		lastPunch = Infinity;
 	let physical = false;
 	let load = 0,
 		release = 0,
@@ -237,7 +241,7 @@ export function striking(id: FighterId) {
 		anchor = 0,
 		plantedAt = -1;
 	function prepare(
-		state: Pose,
+		state: Pose & { x?: number },
 		beat: number,
 		contactEnd: number,
 		strike: number,
@@ -312,6 +316,9 @@ export function striking(id: FighterId) {
 		// wrist and the vessel clear of the open hand's path.
 		if (cup && (jab || upper)) body.twist -= (upper ? 1.12 : 0.98) * strike;
 		body.roll = 0.006 * lift * (load - returnArc) * slope + 0.32 * sway - 0.007 * follow * absorb;
+		body.press = 0;
+		body.anchor = 0;
+		if (!physical || !fist) lastPunch = Infinity;
 		if (physical) {
 			// Settle over the rear foot, unwind through the shoulders, then
 			// let the weight travel a little further before taking it back.
@@ -324,6 +331,23 @@ export function striking(id: FighterId) {
 			body.twist += rotate * (set - 0.55 * settle);
 			body.lean += pitch * (set - 0.36 * settle);
 			if (fist) {
+				// Drive from the ball of the rear foot. Rotate the hips
+				// first and let the lead knee compress a little later.
+				// The uppercut comes up through the loading knee.
+				const phase = progress / beat;
+				const power = jab ? 0.54 : 1;
+				const press = power * ease((phase - 0.31) / 0.65) * (1 - release);
+				const compress = ease((phase - 0.68) / 0.55);
+				body.shift += (div ? 1.7 : 4.6) * press;
+				body.dip += (upper ? 3 * (1 - compress) : 4.7 * compress) * press;
+				body.twist += (cross || cup ? -1 : 1) * (div ? 0.035 : 0.09) * press;
+				body.lean += (upper || div ? 0 : 0.051) * press;
+				const x = state.x ?? 0;
+				if (progress < lastPunch) entryX = x;
+				lastPunch = progress;
+				const travel = ((x - entryX) * state.facing * 100) / scale;
+				body.press = press;
+				body.anchor = Math.min(27, Math.max(0, travel)) * (1 - release);
 				body.roll += rotate * (0.44 * set - 0.38 * extend);
 				body.lean += (hammer || div || id === 'manticore' ? 0 : 0.45) * pitch * extend;
 			} else {
@@ -360,6 +384,7 @@ export function striking(id: FighterId) {
 				side * cover[2]
 			);
 			arm.target.z += side * guardRoom * Math.max(hold, load, returnArc);
+			if (cross && !div) arm.target.x -= 4.6 * body.press;
 			return 0;
 		}
 		const reach = cross ? (div ? 102 : 108) : div ? 87 : 92;

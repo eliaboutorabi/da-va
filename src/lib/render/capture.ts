@@ -246,7 +246,7 @@ export function capturedMotion(id: FighterId) {
 			feminine && ground && action !== 'dash' && !state.airborne && !state.technique && !entry;
 		elapsed = follow && tracking && dt >= 0 && dt < 0.15 ? dt : -1;
 		tracking = follow;
-		if (state.airborne || state.technique || !(ground || basic)) {
+		if (state.airborne || state.running || state.technique || !(ground || basic)) {
 			strength = 0;
 			blockTime = 0;
 			return;

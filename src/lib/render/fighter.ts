@@ -423,9 +423,12 @@ export function createFighter(id: FighterId, costume?: Costume, useCapture = tru
 	const club = hero || div || smith;
 	const [gripX, gripY, gripZ, incline, leadX, leadY] = chambers[id];
 	const thrust = warrior || scholar || sovereign;
-	const wield = weaponStroke(id);
+	const wield = weaponStroke(id, tipRadius);
 	const staff = thrust ? staffGuide(id, blade, limbs[0].hand) : undefined;
 	const restingWrist = new Quaternion();
+	const relativeGrip = new Quaternion(),
+		twistGrip = new Quaternion();
+	let wristTurn = 0;
 	const plait = costume && braid ? royalBraid(body, head, torso) : null;
 	const hair = gear.hair ? part(gear.hair, 'hair') : null;
 	const train =
@@ -565,36 +568,48 @@ export function createFighter(id: FighterId, costume?: Costume, useCapture = tru
 		// Inside the reach of the haft, keep weight on the back leg and
 		// bring the elbow out. The head can reach the near shoulder without
 		// pushing the fist into the chest or passing through the opponent.
-		const tight = freeSwing ? ease((1.77 - gap) / 0.55) : 0;
+		const insideReach = freeSwing ? ease((1.77 - gap) / 0.55) : 0;
 		const charge = freeSwing ? (state.weaponCharge ?? 0) : 0;
 		// The simulation holds the movement clock halfway through startup.
 		// Draw early, then keep the head of the weapon back while the hips
 		// initiate the release. A tap travels through the very same pose.
-		const draw = armed ? envelope(p, 0, beat * (technique ? 0.54 : 0.46), lastImpact + 0.22, 1) : 0;
+		const draw = armed
+			? envelope(
+					p,
+					0,
+					beat * (technique ? 0.54 : 0.46),
+					freeSwing ? 0.72 + 0.045 * charge : lastImpact + 0.22,
+					1
+				)
+			: 0;
 		const weaponLift = freeSwing ? envelope(p, 0, beat * 0.48, beat * 0.53, beat * 0.92) : 0;
 		const coil = weaponLift * charge;
 		const support = staff ? ease((weaponLift - 0.18) / 0.74) : 0;
 		const cut = freeSwing
-			? envelope(p, beat * 0.48, beat * 0.97, lastImpact, 0.9)
+			? envelope(p, beat * 0.41, beat * 0.92, lastImpact, 0.9)
 			: armed
 				? strike
 				: 0;
+		const weaponPose = freeSwing
+			? wield(state, beat, lastImpact, cut, insideReach, freeze)
+			: undefined;
 		// A guard sends the load back through the elbow. Start after the
 		// actual contact (which can be late in the active window) and hold
 		// still through hitstop. A thrust buckles along its axis, while a
 		// club lifts off the guard and a blade slides outside the shoulder.
 		const guardAt = armed ? state.weaponGuardAt : undefined;
 		const rebound =
-			guardAt === undefined ? 0 : envelope(p * duration - guardAt, 0, club ? 5 : 4, 6, 17);
-		const followThrough =
-			freeSwing && guardAt === undefined
-				? envelope(p, lastImpact - 0.025, lastImpact + 0.125, lastImpact + 0.16, 0.855)
-				: 0;
-		const weaponPose = freeSwing ? wield(p / beat, charge, cut, followThrough) : undefined;
+			guardAt === undefined
+				? 0
+				: envelope(p * duration - guardAt, 0, club ? 5 : 4, 6, 17) *
+					(1 + 0.52 * (weaponPose?.mass ?? 0));
+		const tight = weaponPose?.close ?? 0;
+		const followThrough = weaponPose?.carry ?? 0;
 		// Sweep the contact point from shoulder to ribs during the active
 		// ticks. The handle reaches the strike plane a little before the tip.
 		const swing = armed
-			? envelope(p, beat * (freeSwing ? 0.46 : 0.16), beat, lastImpact + 0.025, 0.88)
+			? envelope(p, beat * (freeSwing ? 0.46 : 0.16), beat, lastImpact + 0.025, 0.88) -
+				(weaponPose?.wristLag ?? 0)
 			: 0;
 		const withdraw = armed ? ease(((p - lastImpact) * duration + 1) / 8) : 0;
 		const arcCut = armed
@@ -652,18 +667,25 @@ export function createFighter(id: FighterId, costume?: Costume, useCapture = tru
 		if (sample && (action !== previousAction || p < previousProgress || dt < 0))
 			attackingAirborneTarget = !!rival?.knocked;
 		if (action !== previousAction || dt < 0 || restarted) {
-			linked = previousAttack && !!move && !superMove;
+			linked =
+				(previousAttack || previousAction === 'sidestep' || previousAction === 'dash') &&
+				!!move &&
+				!superMove;
 			repeatKick = linked && previousAction === 'kick' && round && !technique;
 			returning =
 				(action === 'idle' || action === 'walk') &&
 				(previousAttack ||
 					previousAction === 'hit' ||
 					previousAction === 'rise' ||
+					previousAction === 'dash' ||
+					previousAction === 'sidestep' ||
 					previousAction === 'block');
 			const entering =
 				p < 0.15 &&
 				(move ||
 					action === 'thrown' ||
+					action === 'sidestep' ||
+					action === 'dash' ||
 					action === 'hit' ||
 					action === 'block' ||
 					action === 'victory' ||
@@ -779,7 +801,11 @@ export function createFighter(id: FighterId, costume?: Costume, useCapture = tru
 		const lift = caster && superMove ? strike : 0;
 		const grab = grappling ? envelope(p, 0, beat, 0.43, 0.63) : 0;
 		const toss = grappling ? envelope(p, 0.385, 0.62, 0.67, 0.99) : 0;
-		const dash = action === 'dash' ? envelope(p, 0, 0.395, 0.52, 1) : 0;
+		const dash = state.running
+			? 0.77 * (state.runWeight ?? 0)
+			: action === 'dash'
+				? envelope(p, 0, 0.395, 0.52, 1)
+				: 0;
 		const sprint = dash * walkSign;
 		// The evasion freeze can happen on the very first dash frame.
 		// Keep the eyes on the attacker while slipping behind the rear shoulder.
@@ -1012,9 +1038,9 @@ export function createFighter(id: FighterId, costume?: Costume, useCapture = tru
 		if (weaponPose) {
 			// Brace the rear knee and draw back the shoulder, then plant the
 			// lead foot and turn through the blow, even on a miss.
-			hipX += weaponPose.shift - 5 * rebound;
-			hipY -= weaponPose.dip;
-			lean += weaponPose.lean;
+			hipX += weaponPose.shift - 7 * rebound;
+			hipY -= weaponPose.dip + 2.5 * rebound;
+			lean += weaponPose.lean - 0.058 * rebound;
 			twist += weaponPose.turn - 0.13 * rebound;
 			hipX -= 17 * tight * cut;
 			lean -= 0.17 * tight * cut;
@@ -1065,7 +1091,9 @@ export function createFighter(id: FighterId, costume?: Costume, useCapture = tru
 		);
 		const bodyWeight = capture ? capture.weight * capture.body * (1 - 0.92 * strike) : 0;
 		const balanceWeight = capture?.feminine ? bodyWeight : 0;
-		let hipDepth = balanceWeight * (capture?.depth ?? 0);
+		const lateralLean = (state.depthStep ?? 0) * Math.sin(p * Math.PI * 2);
+		let hipDepth = balanceWeight * (capture?.depth ?? 0) + 4.5 * lateralLean;
+		if (action === 'jump' && !p && airborne) hipY -= 6;
 		if (capture) {
 			hipX += (capture.shift - 8 * crouch) * balanceWeight;
 			hipY += (13 * crouch - 1.25 * walkWeight) * balanceWeight;
@@ -1116,6 +1144,7 @@ export function createFighter(id: FighterId, costume?: Costume, useCapture = tru
 		torso.rotation.set(
 			-0.14 * (upper + cross) +
 				0.08 * step +
+				0.14 * lateralLean +
 				slope +
 				(capture?.gliding ? capture.settle(15, capture.roll, 30) : (capture?.roll ?? 0)) *
 					bodyWeight *
@@ -1397,6 +1426,10 @@ export function createFighter(id: FighterId, costume?: Costume, useCapture = tru
 					);
 			}
 			leg.aim(fall, near ? -10 : 5, near ? 2 : 34);
+			// During a stagger the rear boot receives the load before the
+			// planted lead boot steps back to restore fighting distance.
+			if (!near) leg.target.x += (impact.plant * facing * 100) / scale;
+			leg.target.y += near ? 5.3 * impact.catchStep : 4.5 * impact.stepThrough;
 			leg.target.x += fall * (near ? 17 : 28) * (impact.curl + impact.rebound);
 			leg.target.y += fall * (near ? 18 : 10) * impact.curl;
 			if (recovering) {
@@ -1417,6 +1450,10 @@ export function createFighter(id: FighterId, costume?: Costume, useCapture = tru
 				stroke.pivot(state, leg.target, pivotYaw, reachStep);
 			}
 			if (near && !legStrike) leg.target.x -= reachStep;
+			if (near) {
+				leg.target.x -= impactMotion.anchor + (weaponPose?.trail ?? 0);
+				leg.target.y += impactMotion.press * 3.3 + (weaponPose?.push ?? 0) * 4.7;
+			}
 
 			leg.pole.set(
 				near ? 0.38 + 0.57 * rest + fall + 0.2 * chamber - 0.31 * heel : 1,
@@ -1430,6 +1467,10 @@ export function createFighter(id: FighterId, costume?: Costume, useCapture = tru
 				leg.pole.z = mix(leg.pole.z, 0.54 + 0.24 * low, balanceWeight);
 			}
 			if (near) capture?.leg(leg.start, leg.target, leg.pole, legStrike);
+			if (state.running) {
+				leg.pole.x = 1.55;
+				leg.pole.z = -s * 0.38;
+			}
 			if (carry) {
 				leg.pole.lerp(lastKnee, carry);
 				leg.target.lerp(leg.previous, carry);
@@ -1461,7 +1502,10 @@ export function createFighter(id: FighterId, costume?: Costume, useCapture = tru
 			}
 			leg.solve(dt);
 			boot.rotation.set(
-				0.04 - leap * 0.34 + steps.ankle(near),
+				0.04 -
+					leap * 0.34 +
+					steps.ankle(near) +
+					(near ? 0.29 * (weaponPose?.push ?? 0) + 0.19 * impactMotion.press : 0),
 				near ? 0.67 + 0.87 * sweep - 0.2 * fall : pivotYaw,
 				(near ? -0.05 * sweep : 0) - 0.11 * ankleSwing - planted * body.rotation.z,
 				'ZXY'
@@ -1751,7 +1795,8 @@ export function createFighter(id: FighterId, costume?: Costume, useCapture = tru
 						arm.target.y += weaponPose.lift;
 						arm.target.z += weaponPose.outside;
 						const [x, y, z] = weaponPose.finish;
-						arm.aim(followThrough, x, hipY + y, z);
+						const folded = tight * (thrust ? 1 : 0.56);
+						arm.aim(followThrough, x - 15 * folded, hipY + y, z + 23 * folded);
 					}
 				} else if (costume && (hero || mane)) {
 					// Let the free shoulder open as the heavy mace accelerates.
@@ -1830,6 +1875,14 @@ export function createFighter(id: FighterId, costume?: Costume, useCapture = tru
 				);
 			}
 			arm.aim(fall, near ? (queen ? 14 : -6) : 0, hipY + (near ? 6 : queen ? 70 : 98), -s * 31);
+			// The lead hand trails the blow while the other arm flings
+			// outward. Tie the release to rotation, including wall bounces.
+			if (state.weaponFall && airborne) {
+				const trail = near ? 0.12 : 0;
+				const fling = ease((fall - trail) / 0.37) * (1 - ease((fall - 0.45 - trail) / 0.41));
+				arm.aim(fling, near ? 19 : 30, hipY + (near ? 47 : 82), -s * (near ? 58 : 44));
+			}
+			arm.target.x += (near ? 14 : 7) * impact.rebound;
 			arm.aim(tuck, near ? -4 : 45, hipY + (near ? 18 : 51), -s * 29);
 			if (near && smith && recovering) {
 				const swing = action === 'rise' ? ease((p - 0.42) / 0.43) : 0;
@@ -2086,13 +2139,15 @@ export function createFighter(id: FighterId, costume?: Costume, useCapture = tru
 				const contact =
 					Math.asin(Math.max(-0.63, Math.min(0.63, (aim - hand.position.y) / tipRadius))) -
 					tipAngle;
-				const arc = mix(drawAngle, contact, swing);
+				const arc = mix(drawAngle, contact, swing - (weaponPose?.haftLag ?? 0));
 				const exit = weaponPose ? weaponPose.finish[3] - tipAngle : arc;
 				const liftOff = (club ? 0.49 : thrust ? 0.09 : 0.32) * rebound;
 				const angle = mix(haft, mix(arc, exit, followThrough) + liftOff, draw);
 				// In recovery let the shaft turn more slowly than the wrist.
 				// This damps the roll as the blade crosses the forearm axis.
-				const rollStep = freeSwing ? armStep * (1 - 0.52 * withdraw) : armStep;
+				const folding = tight * ease((p - beat) / 0.14);
+				const braking = mix(0.52 * withdraw, thrust ? 0.79 : 0.63, folding);
+				const rollStep = freeSwing ? armStep * (1 - braking) : armStep;
 				restingWrist.copy(hand.quaternion);
 				hold(
 					hand,
@@ -2104,7 +2159,23 @@ export function createFighter(id: FighterId, costume?: Costume, useCapture = tru
 					support * (warrior ? 1 : 0.58)
 				);
 				if (!smith) {
-					hand.quaternion.slerp(restingWrist, 1 - draw);
+					if (freeSwing && p > 0.6) {
+						// Interpolate wrist bend and pronation separately. A returning hilt
+						// can pass the half-turn midway through a release. Stay on the same
+						// branch instead of changing roll direction across the thumb.
+						relativeGrip.copy(restingWrist).invert().multiply(hand.quaternion);
+						const turn = 2 * Math.atan2(relativeGrip.y, relativeGrip.w);
+						const delta = turn - wristTurn;
+						wristTurn += Math.atan2(Math.sin(delta), Math.cos(delta));
+						twistGrip.setFromAxisAngle(worldUp, -wristTurn);
+						relativeGrip.premultiply(twistGrip);
+						twistGrip.setFromAxisAngle(worldUp, wristTurn * draw);
+						hand.quaternion.copy(restingWrist).multiply(twistGrip);
+						hand.quaternion.multiply(twistGrip.identity().slerp(relativeGrip, draw));
+					} else {
+						wristTurn = 0;
+						hand.quaternion.slerp(restingWrist, 1 - draw);
+					}
 					blade.scale.setScalar(draw);
 				}
 			}

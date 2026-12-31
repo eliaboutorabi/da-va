@@ -13,6 +13,9 @@ export function response(id: FighterId) {
 		settle: 0,
 		carry: 0,
 		drag: 0,
+		plant: 0,
+		catchStep: 0,
+		stepThrough: 0,
 		armStep: 0,
 		rise: 0,
 		tuck: 0,
@@ -29,10 +32,12 @@ export function response(id: FighterId) {
 	let contactX = 0;
 	let landed = -Infinity,
 		flying = false,
+		hardLanding = false,
 		previous = -Infinity;
 	return (state: Pose & { x?: number; y?: number }, freeze: number) => {
 		const { action, time, progress: p, airborne, knocked, reaction } = state;
 		const hit = action === 'hit';
+		const forced = !!state.weaponFall;
 		const down = action === 'downed';
 		const lift = action === 'rise';
 		const fresh = time < previous;
@@ -54,35 +59,53 @@ export function response(id: FighterId) {
 		elapsed = now;
 		// Finish compressing during the pause, so releasing it doesn't
 		// apply the remaining blend and the full knockback on one frame.
-		pose.carry = held ? 0.145 + 0.655 * unit(elapsed / Math.min(6, held)) : 0;
-		// Compress the first few centimetres of horizontal recoil. The
-		// rig catches up with the simulation over the following six ticks.
+		const pause = held ? unit(elapsed / held) : 0;
+		const drive = forced ? pause * (1.48 - 0.48 * pause) : unit(elapsed / Math.min(6, held || 1));
+		pose.carry = held ? 0.145 + 0.655 * drive : 0;
+		// The upper body gives first; the back foot catches the moving
+		// weight and only then does the front foot come off its mark.
 		const since = (time - at) * FPS;
 		const travel = contactX - (state.x ?? 0);
+		const lag = forced ? 0.31 : 0.18;
 		pose.drag =
-			held && since < 7 && Math.abs(travel) < 1
-				? 0.73 * Math.max(-0.18, Math.min(0.18, travel)) * (1 - ease(since / 7))
+			held && since < 7
+				? (0.73 * Math.max(-lag, Math.min(lag, travel)) -
+						state.facing * (forced ? 0.089 : 0.024) * ease(pause)) *
+					(1 - ease(since / 7))
 				: 0;
+		const grounded = hit && !airborne && !knocked && held && reaction !== 'sweep';
+		pose.plant = grounded
+			? Math.max(-0.21, Math.min(0.21, travel - pose.drag)) * (1 - ease((p - 0.28) / 0.56))
+			: 0;
+		pose.catchStep = grounded ? Math.sin(Math.PI * unit((p + pause * 0.065) / 0.43)) : 0;
+		pose.stepThrough = grounded ? Math.sin(Math.PI * unit((p - 0.28) / 0.56)) : 0;
 		const force = weight * (0.76 + 0.24 * ease((held - 3) / 10));
-		const impact = held ? force * (0.28 + 0.48 * ease(elapsed / Math.min(held, 6))) : 0;
+		const impact = held ? force * (0.28 + (forced ? 0.68 : 0.48) * ease(drive)) : 0;
 		const through = impact + (1 - impact) * ease((p + 0.025) / 0.27);
 		const roll = held ? 0.94 * weight : 1;
 		pose.hurt = hit ? roll * through * (1 - ease((p - 0.29) / 0.67)) : 0;
 		// A high hit turns the head immediately. On a body hit the
 		// chin comes down a beat later and the hands close over the ribs.
 		const high = reaction === 'high' || reaction === 'cross' || reaction === 'rising';
-		const shock = impact * (high ? 1.09 : 0.53);
+		const shock = Math.min(
+			1,
+			impact * (high ? 1.09 : 0.53) + (high ? 0.22 : 0) * Math.sin(Math.PI * pause)
+		);
 		pose.snap = hit ? (shock + (1 - shock) * ease(p / 0.28)) * (1 - ease((p - 0.34) / 0.63)) : 0;
-		pose.arms = pose.hurt * (0.72 + 0.28 * ease((p + 0.08 * impact) / 0.22));
+		pose.arms = pose.hurt * (0.64 + 0.36 * ease((p + 0.18 * impact * pause) / 0.22));
 		pose.settle = hit && !knocked ? ease((p - 0.55) / 0.19) * (1 - ease((p - 0.78) / 0.2)) : 0;
-		if (fresh || (!down && !(hit && knocked))) landed = -Infinity;
-		else if (!airborne && (flying || (!Number.isFinite(landed) && down))) landed = time;
+		if (fresh || (!down && !(hit && knocked) && action !== 'ko')) landed = -Infinity;
+		else if (!airborne && (flying || (!Number.isFinite(landed) && down))) {
+			landed = time;
+			hardLanding = forced;
+		}
 		flying = airborne;
 		// The knees draw up during the fall. Let the soles recoil once
 		// on landing while the weight stays on the back and shoulders.
 		const bounce = unit(((time - landed) * FPS) / 10);
-		pose.rebound = Math.sin(Math.PI * bounce) * (1 - bounce) * weight;
-		pose.curl = knocked && airborne ? ease(((state.y ?? 0) - 0.03) / 0.77) : 0;
+		pose.rebound = Math.sin(Math.PI * bounce) * (1 - bounce) * weight * (hardLanding ? 1.56 : 1);
+		const tuck = forced ? 0.8 * ease((p - 0.05) / 0.41) * (1 - ease((p - 0.45) / 0.55)) : 0;
+		pose.curl = knocked && airborne ? Math.max(tuck, ease(((state.y ?? 0) - 0.03) / 0.77)) : 0;
 		// Match the two slopes at the change from the 15-tick knockdown
 		// to the 12-tick rise. The knees tuck, the soles take the weight,
 		// then the shoulders follow without a second impulse.

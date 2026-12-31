@@ -43,7 +43,7 @@ const attacks: Partial<Record<Cue, number>> = {
 	drum: 0.013
 };
 
-export type Envelope = { when: number; trim: number; decay?: number };
+export type Envelope = { when: number; trim: number; decay?: number; cutoff?: number };
 
 // The last few ticks of a swing need the air rush, not the full lead-in
 // of a slow cloth sample. Place its crest just before contact even for
@@ -60,8 +60,21 @@ export function windUp(cue: Cue, when: number, lead: number, rate: number): Enve
 	return { when, trim: Math.max(0, (windCrest[cue] ?? 0) - lead * 0.7 * rate) };
 }
 
+// Take the brittle edge off the recorded body strikes. The shorter
+// material accent above this band still identifies the striking object.
+const cutoffs: Partial<Record<Cue, number>> = {
+	drop: 1450,
+	slam: 1450,
+	impact: 2300,
+	blunt: 2300,
+	solid: 2300,
+	heel: 2300,
+	hook: 2300,
+	brace: 3400,
+	guard: 3400
+};
 export function contact(cue: Cue, when: number, decay: number): Envelope {
-	return { when, trim: attacks[cue] ?? 0, decay };
+	return { when, trim: attacks[cue] ?? 0, decay, cutoff: cutoffs[cue] };
 }
 
 // Retain the initial snap. A second bass peak late in many of the
