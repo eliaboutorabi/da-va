@@ -25,6 +25,7 @@ export type Action =
 	| 'idle'
 	| 'walk'
 	| 'dash'
+	| 'sidestep'
 	| 'jump'
 	| 'crouch'
 	| 'block'
@@ -73,12 +74,22 @@ export const neutral = (): Controls => ({
 	super: false
 });
 export type Pose = {
+	/** Metres perpendicular to the fighting line. Positive is toward the camera. */
+	z?: number;
+	aimDepth?: number;
+	depthStep?: 1 | -1;
+	running?: boolean;
+	runPhase?: number;
+	runWeight?: number;
+	runningStrike?: boolean;
 	/** A held neutral weapon pauses at half wind-up. Power lasts through recovery. */
 	weaponHolding?: boolean;
 	weaponCharge?: number;
 	weaponPerfect?: boolean;
 	/** Move-local frame at which the other fighter caught this weapon on guard. */
 	weaponGuardAt?: number;
+	/** Forced knockdown from a fully wound weapon, including the landing tick. */
+	weaponFall?: boolean;
 	move?: Move;
 	technique?: Motion;
 	chainStep?: 1 | 2 | 3;

@@ -109,6 +109,8 @@ export function createCpu(difficulty: Difficulty, seed = 1951) {
 	let repeats = 0;
 	// Two taps, with a neutral input in between. Negative counts retreat.
 	let doubleTap = 0;
+	let stepTap: 'up' | 'down' | undefined;
+	let readWindup = false;
 	let wasGrabbed = false;
 	let recoveryAt = 0;
 	let wasLaunched = false;
@@ -122,6 +124,8 @@ export function createCpu(difficulty: Difficulty, seed = 1951) {
 		if (match.phase !== 'fight') {
 			react = punishAt = followUp = doubleTap = repeats = 0;
 			lastAction = lastThreat = '';
+			stepTap = undefined;
+			readWindup = false;
 			wasGrabbed = wasLaunched = confirming = false;
 			return wait(now, level.reaction * 2, neutral());
 		}
@@ -147,11 +151,47 @@ export function createCpu(difficulty: Difficulty, seed = 1951) {
 			me.action === 'crouch' ||
 			(me.action === 'block' && !me.progress);
 		const c = neutral();
+		// A held weapon is visible long before release. Watch its windup
+		// once, then step off the line or stay with the original defence.
+		if (!foe.weaponHolding) readWindup = false;
+		if (stepTap) {
+			if (now < until) return c;
+			c[stepTap] = mobile || me.action === 'jump';
+			stepTap = undefined;
+			return wait(now, 1, c);
+		}
+		if (
+			difficulty !== 'easy' &&
+			!readWindup &&
+			foe.weaponHolding &&
+			(foe.weaponCharge ?? 0) >= 0.95
+		) {
+			readWindup = true;
+			if (
+				mobile &&
+				!held.down &&
+				distance < weapons[foe.id].reach + 1.05 &&
+				random() < level.caution
+			) {
+				doubleTap = react = 0;
+				stepTap = random() < 0.5 ? 'up' : 'down';
+				c[stepTap] = true;
+				until = now + 2;
+				return c;
+			}
+		}
+		if (me.action === 'sidestep') {
+			if (me.progress >= 0.48 && attack && !foe.weaponHolding && distance < crossRange) {
+				c.punch = true;
+				c[forward] = distance >= jabRange;
+			}
+			return wait(now, 1, c);
+		}
 		if (me.knocked && me.airborne) {
 			if (!wasLaunched) {
 				wasLaunched = true;
 				recoveryAt =
-					me.meter >= AIR_RECOVERY_COST && random() < level.caution * 0.65
+					!me.weaponFall && me.meter >= AIR_RECOVERY_COST && random() < level.caution * 0.65
 						? now + level.reaction
 						: 0;
 			}
@@ -303,6 +343,18 @@ export function createCpu(difficulty: Difficulty, seed = 1951) {
 				c[forward] = distance >= jabRange;
 				return wait(now, 3, c);
 			}
+		}
+		if (me.running) {
+			// Let the stride close the gap before spending a strike. Do not
+			// commit to an attack while the opponent is still on the floor.
+			if (distance < runningRange - 0.04 && foe.action !== 'downed' && !foe.knocked) {
+				const pick = random();
+				if (looksGuarded(foe) && pick < level.caution) c.grab = true;
+				else if (pick < 0.39) c.punch = true;
+				else if (pick < 0.67) c.weapon = true;
+				else c.kick = true;
+			}
+			return wait(now, 1, c);
 		}
 		if (now < until) return held;
 		const pause = level.pause + Math.floor(random() * level.pause);

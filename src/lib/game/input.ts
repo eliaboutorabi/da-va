@@ -30,7 +30,11 @@ export const keys: Record<keyof Controls, string>[] = [
 	}
 ];
 export const bindings = new Set(keys.flatMap((k) => Object.values(k)));
-const directionKeys = new Set(keys.flatMap((layout) => motion.map((key) => layout[key])));
+type Direction = (typeof motion)[number];
+const isDirection = (key: keyof Controls): key is Direction => motion.some((d) => key === d);
+const directionKeys = new Map(
+	keys.flatMap((layout, side) => motion.map((key) => [layout[key], { side, key }] as const))
+);
 const strikes = ['punch', 'kick', 'weapon', 'special'] as const;
 const strikeKeys = keys.map((layout) => new Set(strikes.map((key) => layout[key])));
 const actions = Object.keys(neutral()) as (keyof Controls)[];
@@ -114,22 +118,56 @@ export class Input {
 	private slots: (number | null)[] = [null, null];
 	private touch = new Map<number, keyof Controls>();
 	private taps = new Set<keyof Controls>();
-	private sticks = new Map<number, { keys: (typeof motion)[number][]; sampled: boolean }>();
+	private sticks = new Map<number, { keys: Direction[]; sampled: boolean; fresh: boolean }>();
+	private previous = [neutral(), neutral()];
+	private presses = [new Map<Direction, number>(), new Map<Direction, number>()];
+
+	// Count actual presses separately from directions saved with a strike.
+	// Two are enough for a dash or sidestep, even after a long frame.
+	private press(side: number, key: Direction) {
+		// Another device still holding this direction makes it one continuous hold.
+		if (
+			this.held.has(keys[side][key]) ||
+			(this.pads[side]?.controls[key] && !this.waitForRelease[side][key])
+		)
+			return;
+		if (side === 0) {
+			for (const action of this.touch.values()) if (action === key) return;
+			for (const stick of this.sticks.values())
+				if (!stick.fresh && stick.keys.includes(key)) return;
+		}
+		const pending = this.presses[side];
+		pending.set(key, pending.has(key) ? 2 : 1);
+	}
+
+	private clearPresses(side: number) {
+		this.padTaps[side].clear();
+		this.presses[side].clear();
+		this.previous[side] = neutral();
+	}
+
 	// Replace the entire direction for each finger. Only buffer a quick
 	// tap that began and ended between ticks, never an old drag position.
-	steer(id: number, next: (typeof motion)[number][], released = false) {
+	steer(id: number, next: Direction[], released = false) {
 		const last = this.sticks.get(id);
 		if (next.length) {
-			this.sticks.set(id, { keys: next, sampled: false });
+			this.sticks.set(id, { keys: next, sampled: false, fresh: last?.fresh ?? true });
 		} else {
-			if (released && last && !last.sampled) for (const key of last.keys) this.taps.add(key);
+			if (released && last && !last.sampled)
+				for (const key of last.keys) {
+					if (last.fresh) this.press(0, key);
+					else this.taps.add(key);
+				}
 			this.sticks.delete(id);
 		}
 	}
 	key(code: string, pressed: boolean) {
 		if (pressed) {
+			if (this.held.has(code)) return;
+			const dir = directionKeys.get(code);
+			if (dir) this.press(dir.side, dir.key);
+			else this.buffered.add(code);
 			this.held.add(code);
-			this.buffered.add(code);
 			// A direction held across the previous tick is no longer buffered.
 			// Keep it with the strike for one sample in case both are released.
 			const side = strikeKeys.findIndex((codes) => codes.has(code));
@@ -143,8 +181,9 @@ export class Input {
 	}
 	pointer(id: number, action?: keyof Controls) {
 		if (action) {
+			if (isDirection(action)) this.press(0, action);
+			else this.taps.add(action);
 			this.touch.set(id, action);
-			this.taps.add(action);
 			if (strikes.some((key) => key === action)) {
 				// A lift keeps this direction with the attack. A deliberate slide
 				// back to centre or a pointer cancellation still clears the stick.
@@ -163,18 +202,17 @@ export class Input {
 		for (const code of this.held)
 			if (!keepDirections || !directionKeys.has(code)) this.held.delete(code);
 		for (const [id, action] of this.touch)
-			if (!keepDirections || !motion.some((key) => action === key)) this.touch.delete(id);
+			if (!keepDirections || !isDirection(action)) this.touch.delete(id);
 		this.buffered.clear();
 		this.taps.clear();
-		for (const [side, pending] of this.padTaps.entries()) {
-			pending.clear();
+		for (const side of this.padTaps.keys()) {
+			this.clearPresses(side);
 			// A held menu button (especially B/Circle) must not become a
 			// combat action immediately when a player resumes the round.
 			const held = this.pads[side]?.controls;
 			if (!held) continue;
 			for (const key of actions) {
-				this.waitForRelease[side][key] =
-					held[key] && (!keepDirections || !motion.some((k) => key === k));
+				this.waitForRelease[side][key] = held[key] && (!keepDirections || !isDirection(key));
 			}
 		}
 	}
@@ -187,7 +225,7 @@ export class Input {
 			if (slot !== null && !devices[slot]?.connected) {
 				this.slots[side] = null;
 				this.pads[side] = undefined;
-				this.padTaps[side].clear();
+				this.clearPresses(side);
 				this.waitForRelease[side] = neutral();
 				lost.push(side);
 			}
@@ -202,12 +240,15 @@ export class Input {
 			}
 			const pad = decodePad(p);
 			const prev = this.pads[slot];
-			this.pads[slot] = pad;
 			// On high-refresh displays a whole press can fit between simulation ticks.
 			for (const k of actions) {
 				if (!pad.controls[k]) this.waitForRelease[slot][k] = false;
-				else if (!prev?.controls[k]) this.padTaps[slot].add(k);
+				else if (!prev?.controls[k]) {
+					if (isDirection(k)) this.press(slot, k);
+					else this.padTaps[slot].add(k);
+				}
 			}
+			this.pads[slot] = pad;
 			if (!pad.controls.up && strikes.some((key) => pad.controls[key] && !prev?.controls[key])) {
 				for (const dir of motion) {
 					if (pad.controls[dir] && !this.waitForRelease[slot][dir]) this.padTaps[slot].add(dir);
@@ -238,13 +279,31 @@ export class Input {
 		this.padTaps[side].clear();
 		if (side === 0) {
 			for (const stick of this.sticks.values()) {
-				for (const key of stick.keys) c[key] = true;
+				for (const key of stick.keys) {
+					if (stick.fresh) this.press(0, key);
+					c[key] = true;
+				}
 				stick.sampled = true;
+				stick.fresh = false;
 			}
 			for (const key of this.touch.values()) c[key] = true;
 			for (const key of this.taps) c[key] = true;
 			this.taps.clear();
 		}
+		const pending = this.presses[side];
+		const previous = this.previous[side];
+		// A new directional strike takes priority over movement in combat.
+		// Never insert a gap that would turn down + kick into a high kick.
+		const striking = pending.size > 0 && strikes.some((button) => c[button] && !previous[button]);
+		for (const [key, count] of pending) {
+			// Insert a single release between presses, then deliver the
+			// next tap even if the player has already let go.
+			c[key] = striking || !previous[key];
+			if (!c[key]) continue;
+			if (count === 1 || striking) pending.delete(key);
+			else pending.set(key, 1);
+		}
+		this.previous[side] = c;
 		return c;
 	}
 }

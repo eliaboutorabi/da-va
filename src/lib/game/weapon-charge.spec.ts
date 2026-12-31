@@ -1,6 +1,7 @@
 import { expect, test } from 'vitest';
-import { step } from './combat';
+import { step, tumble } from './combat';
 import { weapons } from './moves';
+import { forms } from './strings';
 import { practicePair, spar } from './training';
 import { ids, neutral, type FighterId, type Controls, type Side } from './types';
 import { holdFrame, RELEASE_TICKS, windTicks } from './weapon-charge';
@@ -173,5 +174,122 @@ test.each(ids)('%s earns its weapon effect on a clean release', (id) => {
 		case 'barbad':
 		case 'ezhdeha':
 			expect(other.vx).toBeGreaterThan(0.2);
+	}
+});
+
+test.each(ids)('%s drives a full release to the floor from both sides, even on timeout', (id) => {
+	for (const side of [0, 1] as const) {
+		for (const timed of [true, false]) {
+			const { me, other, tick, gold, swing } = drill(id, side);
+			other.meter = 100;
+			tick(gold + (timed ? 0 : RELEASE_TICKS), hold);
+			tick(swing, timed ? {} : hold);
+			expect(me.weaponPerfect).toBe(timed);
+			expect(other).toMatchObject({ action: 'hit', knocked: true, weaponFall: true });
+			const start = other.x;
+			let angle = 0,
+				height = 0;
+			for (let n = 0; n < 55; n++) {
+				// Pressing guard after the hit cannot cancel a forced fall.
+				tick(1, {}, block);
+				height = Math.max(height, other.y);
+				if (other.action !== 'hit') break;
+				const next = tumble(other);
+				expect(next).toBeGreaterThanOrEqual(angle);
+				angle = next;
+				if (other.airborne) expect(angle).toBeLessThan(1);
+			}
+			expect(height).toBeGreaterThan(0.24);
+			expect(angle).toBeCloseTo(1);
+			expect(other).toMatchObject({ action: 'downed', airborne: false, y: 0, meter: 100 });
+			expect(other.weaponFall).toBeUndefined();
+			if (!timed || forms[id].impact !== 'tether')
+				expect((other.x - start) * me.facing).toBeGreaterThan(1.55);
+			tick(29);
+			expect(other).toMatchObject({ action: 'idle', knocked: false });
+		}
+	}
+});
+
+test.each(ids)('%s preserves standing defense, and a nearly full draw is still a stagger', (id) => {
+	for (const guard of [false, true]) {
+		const { other, tick, gold, swing } = drill(id);
+		const input = guard ? block : {};
+		tick(gold - (guard ? 0 : 1), hold, input);
+		tick(swing, {}, input);
+		expect(other.action).toBe(guard ? 'block' : 'hit');
+		expect(other.knocked).toBe(false);
+		expect(other.weaponFall).toBeUndefined();
+		expect(other.vy).toBe(0);
+	}
+});
+
+test('two fully charged weapons trade without losing the second impulse', () => {
+	const { me, other, tick, gold, swing } = drill('kaveh');
+	tick(gold, hold, hold);
+	tick(swing);
+	expect(me.weaponFall).toBe(true);
+	expect(other.weaponFall).toBe(true);
+	expect(other.vy).toBe(me.vy);
+	expect(other.vx).toBe(-me.vx);
+	tick(36);
+	expect([me.action, other.action]).toEqual(['downed', 'downed']);
+});
+
+test('a charged weapon shatters armor and carries the victim into the wall once', () => {
+	const { m, me, other, tick, gold, swing } = drill('rostam');
+	me.x = 1.25;
+	other.x = 3.37;
+	tick(gold, hold);
+	tick(swing - 1);
+	other.armored = true;
+	tick(1);
+	expect(other.weaponFall).toBe(true);
+	let rebounds = 0;
+	for (let n = 0; n < 72 && other.action === 'hit'; n++) {
+		tick(1);
+		if (m.events.some((e) => e.type === 'heavy')) rebounds++;
+		expect(other.x).toBeLessThanOrEqual(4);
+		expect(other.y).toBeGreaterThanOrEqual(0);
+	}
+	expect(rebounds).toBe(1);
+	expect(other.action).toBe('downed');
+});
+
+test('a lethal full strike completes its drop at ground contact', () => {
+	const { other, tick, gold, swing } = drill('kaveh');
+	other.health = 1;
+	tick(gold, hold);
+	tick(swing);
+	expect(other).toMatchObject({ action: 'ko', weaponFall: true });
+	tick(1);
+	for (let n = 0; other.airborne && n < 60; n++) {
+		expect(tumble(other)).toBeLessThan(1);
+		tick(1);
+	}
+	expect(tumble(other)).toBeCloseTo(1);
+});
+
+test('a late trap can juggle a forced fall but cannot hit a body at touchdown', () => {
+	for (const beforeLanding of [1, 3]) {
+		const { m, me, other, tick, gold, swing } = drill('jamshid');
+		tick(gold, hold);
+		tick(swing);
+		tick(m.freeze + other.duration - beforeLanding);
+		expect(other.airborne).toBe(true);
+		const angle = tumble(other);
+		const hp = other.health;
+		me.zone = { x: other.x, radius: 0.45, life: 1 };
+		tick(1);
+		expect(tumble(other)).toBeGreaterThanOrEqual(angle);
+		if (beforeLanding === 1) {
+			expect(other.health).toBe(hp);
+			expect(other.y).toBe(0);
+		} else {
+			expect(other.health).toBeLessThan(hp);
+			expect(other.weaponFall).toBe(true);
+		}
+		tick(m.freeze + other.duration - other.age + 1);
+		expect(other.action).toBe('downed');
 	}
 });

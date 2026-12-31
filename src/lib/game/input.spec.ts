@@ -1,5 +1,5 @@
 import { describe, expect, it, vi, afterEach } from 'vitest';
-import { Input } from './input';
+import { Input, keys } from './input';
 import { step } from './combat';
 import { practicePair } from './training';
 function pad(index: number, button: number | number[], x = 0, y = 0) {
@@ -13,6 +13,135 @@ function pad(index: number, button: number | number[], x = 0, y = 0) {
 }
 describe('Input sampling', () => {
 	afterEach(() => vi.unstubAllGlobals());
+	it.each(['keyboard', 'D-pad', 'stick', 'touch', 'button'])(
+		'preserves both edges of a fast %s double tap through to combat',
+		(device) => {
+			const buttons = { up: 12, down: 13, left: 14, right: 15 };
+			for (const key of ['up', 'down', 'right', 'left'] as const) {
+				for (const sampled of [true, false]) {
+					const input = new Input();
+					const game = practicePair('rostam', 'zahak');
+					game.fighters[0].x = -2.5;
+					game.fighters[1].x = 2.5;
+					const side = key === 'left' && device !== 'touch' && device !== 'button' ? 1 : 0;
+					const devices = [pad(0, []), pad(1, [])];
+					vi.stubGlobal('navigator', { getGamepads: () => devices });
+					const set = (on: boolean) => {
+						if (device === 'keyboard') input.key(keys[side][key], on);
+						else if (device === 'touch') input.steer(7, on ? [key] : [], !on);
+						else if (device === 'button') input.pointer(-1, on ? key : undefined);
+						else {
+							const x = Number(key === 'right') - Number(key === 'left');
+							const y = Number(key === 'down') - Number(key === 'up');
+							devices[side] = !on
+								? pad(side, [])
+								: device === 'D-pad'
+									? pad(side, buttons[key])
+									: pad(side, [], x, y);
+							input.poll(vi.fn(), vi.fn());
+						}
+					};
+					const tick = (on: boolean) => {
+						const controls = [input.take(0), input.take(1)] as const;
+						expect(controls[side][key]).toBe(on);
+						expect(controls[1 - side][key]).toBe(false);
+						step(game, [controls[0], controls[1]]);
+					};
+					set(true);
+					if (sampled) tick(true);
+					set(false);
+					set(true);
+					set(false);
+					if (!sampled) tick(true);
+					tick(false);
+					tick(true);
+					const actor = game.fighters[side];
+					if (key === 'up' || key === 'down') {
+						expect(actor.action).toBe('sidestep');
+						expect(actor.depthStep).toBe(key === 'up' ? -1 : 1);
+					} else {
+						expect(actor.action).toBe('dash');
+						if (key === 'right' || side === 1) expect(actor.running).toBe(true);
+					}
+					tick(false);
+					tick(false);
+				}
+			}
+		}
+	);
+	it('does not turn repeat keydowns, stick updates or overlapping holds into extra taps', () => {
+		const input = new Input();
+		input.key('KeyS', true);
+		expect(input.take(0).down).toBe(true);
+		for (let i = 0; i < 8; i++) {
+			input.key('KeyS', true);
+			input.steer(3, ['down']);
+			expect(input.take(0).down).toBe(true);
+		}
+		input.key('KeyS', false);
+		for (let i = 0; i < 8; i++) {
+			input.steer(3, ['down']);
+			expect(input.take(0).down).toBe(true);
+		}
+		input.steer(3, [], true);
+		expect(input.take(0).down).toBe(false);
+	});
+	it('keeps a second tap with its strike instead of turning a low kick into a high kick', () => {
+		const input = new Input();
+		input.key('KeyS', true);
+		expect(input.take(0).down).toBe(true);
+		input.key('KeyS', false);
+		input.key('KeyS', true);
+		input.key('KeyG', true);
+		input.key('KeyS', false);
+		input.key('KeyG', false);
+		expect(input.take(0)).toMatchObject({ down: true, kick: true });
+		expect(input.take(0)).toMatchObject({ down: false, kick: false });
+	});
+	it('inserts only one gap when the second press is held and forgets pending taps on reset', () => {
+		const input = new Input();
+		input.key('KeyD', true);
+		input.key('KeyD', false);
+		input.key('KeyD', true);
+		expect(Array.from({ length: 5 }, () => input.take(0).right)).toEqual([
+			true,
+			false,
+			true,
+			true,
+			true
+		]);
+		input.key('KeyD', false);
+		input.key('KeyD', true);
+		expect(input.take(0).right).toBe(false);
+		input.reset();
+		expect(input.take(0).right).toBe(false);
+		input.key('ArrowUp', true);
+		input.key('ArrowUp', false);
+		input.key('ArrowUp', true);
+		input.reset({ keepDirections: true });
+		expect(Array.from({ length: 3 }, () => input.take(1).up)).toEqual([true, true, true]);
+	});
+	it('drops a pending controller tap on disconnect without clearing the other seat', () => {
+		const input = new Input();
+		const devices = [pad(0, 12), pad(1, 13)];
+		vi.stubGlobal('navigator', { getGamepads: () => devices });
+		const poll = () => input.poll(vi.fn(), vi.fn());
+		poll();
+		expect(input.take(0).up).toBe(true);
+		expect(input.take(1).down).toBe(true);
+		devices[0] = pad(0, []);
+		devices[1] = pad(1, []);
+		poll();
+		devices[0] = pad(0, 12);
+		devices[1] = pad(1, 13);
+		poll();
+		expect(input.take(0).up).toBe(false);
+		expect(input.take(1).down).toBe(false);
+		devices[0].connected = false;
+		poll();
+		expect(input.take(0).up).toBe(false);
+		expect(input.take(1).down).toBe(true);
+	});
 	it('keeps players on separate slots and signals a disconnect', () => {
 		const input = new Input(),
 			lost = vi.fn(),

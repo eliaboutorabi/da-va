@@ -30,7 +30,18 @@ import {
 import { technique, type Bearing, type Button, type Technique } from './techniques';
 import { bearingOf, followStrike, forms, linkButton, type StrokeData } from './strings';
 
-import { holdFrame, RELEASE_TICKS, releaseWeapon, windTicks } from './weapon-charge';
+import { holdFrame, RELEASE_TICKS, releaseWeapon, weaponPush, windTicks } from './weapon-charge';
+
+import {
+	offLine,
+	pursuit,
+	RUN_STRIDE,
+	RUN_TICKS,
+	runningGrab,
+	STEP_REACH,
+	STEP_TICKS,
+	stepTravel
+} from './footwork';
 
 export const FPS = 60;
 export const FIRST_INTRO_FRAMES = 320;
@@ -49,7 +60,9 @@ const GRAVITY = 0.006;
 const JUMP_SPEED = 0.145;
 const JUMP_GRAVITY = 0.0096;
 const JUMP_ROLL = 5;
-type Command = Attack | 'jump' | 'dash';
+const VERTICAL_SPEED = 0.1835;
+const VERTICAL_GRAVITY = 0.0151;
+type Command = Attack | 'jump' | 'dash' | 'sidestep';
 const ESCAPE_WINDOW = 10;
 const DASH_WINDOW = 13;
 // A dash commits for four ticks. A backstep slips direct attacks in that span.
@@ -78,6 +91,14 @@ interface Actor extends FighterState {
 	chordAge: number;
 	tapDirection: number;
 	tapAge: number;
+	verticalTap: number;
+	verticalAge: number;
+	gather: number;
+	spring: boolean;
+	suppressUp: boolean;
+	stepStart: number;
+	brake?: number;
+	z: number;
 	dashSpeed: number;
 	grapple?: { damage: number; command: boolean; timed: boolean };
 	armored: boolean;
@@ -144,6 +165,13 @@ function spawn(id: FighterId, side: Side, wins = 0): Actor {
 		chordAge: 0,
 		tapDirection: 0,
 		tapAge: 0,
+		verticalTap: 0,
+		verticalAge: 0,
+		suppressUp: false,
+		gather: 0,
+		spring: false,
+		stepStart: 0,
+		z: 0,
 		dashSpeed: 0,
 		armored: false,
 		perfect: false,
@@ -197,6 +225,12 @@ function emit(
 export function tumble(f: Pose) {
 	if (f.action !== 'ko' && !(f.action === 'hit' && f.knocked)) return 0;
 	const start = f.tumbleStart ?? 0;
+	if (f.weaponFall) {
+		// The blow rolls the shoulders first, then accelerates the heels
+		// overhead. Carry the last of the rotation all the way to the floor.
+		const p = f.progress;
+		return start + (1 - start) * p * (0.61 + p * (0.9 - 0.51 * p));
+	}
 	const phase = f.action === 'ko' ? f.progress * 1.62 : (f.progress - 0.21) / 0.76;
 	const t = Math.max(0, Math.min(1, phase));
 	return start + (1 - start) * t * t * (3 - 2 * t);
@@ -210,6 +244,10 @@ export function juggleHeight(f: Pose & { y: number }) {
 
 function change(f: Actor, action: Action, duration = 0) {
 	f.tumbleStart = action === 'hit' || action === 'ko' ? tumble(f) : undefined;
+	if (action !== 'hit' && action !== 'ko') f.weaponFall = undefined;
+	f.running = f.runningStrike = false;
+	f.runWeight = f.runPhase = f.brake = f.depthStep = f.aimDepth = undefined;
+	f.gather = 0;
 	f.action = action;
 	f.duration = duration;
 	f.age = f.progress = 0;
@@ -261,7 +299,8 @@ function capture(m: Battle, f: Actor, input: Controls) {
 		(+input.right << 6) |
 		(+input.block << 7) |
 		(+input.weapon << 8) |
-		(+input.grab << 9);
+		(+input.grab << 9) |
+		(+input.down << 10);
 	const edges = mask & ~f.pressed;
 	const releasedSpecial = (f.pressed & ~mask & 8) !== 0;
 	f.pressed = mask;
@@ -270,9 +309,19 @@ function capture(m: Battle, f: Actor, input: Controls) {
 	// released before the first live tick.
 	if (f.queue?.command === 'jump' && !f.queue.direction && direction) f.queue.direction = direction;
 	// A fresh guard press during launch or hitstop arms an air recovery.
-	if (f.knocked && edges & 128 && f.meter >= AIR_RECOVERY_COST)
+	if (f.knocked && !f.weaponFall && edges & 128 && f.meter >= AIR_RECOVERY_COST)
 		f.recoveryDirection = direction || -f.facing;
 	const forward = direction === f.facing;
+	if (!input.up) f.suppressUp = false;
+	const vertical = +input.down - +input.up;
+	const verticalEdge = vertical && !direction && edges & 1025 && !(mask & ~1025);
+	const lateral = !!verticalEdge && f.verticalTap === vertical && f.verticalAge > 0;
+	if (direction || input.block || edges & ~1025) f.verticalAge = 0;
+	if (verticalEdge) {
+		f.verticalTap = vertical;
+		f.verticalAge = lateral ? 0 : DASH_WINDOW;
+		f.tapAge = 0;
+	}
 	const tap = direction !== 0 && !!(edges & 96) && !input.up && !input.down;
 	const dash = tap && f.tapDirection === direction && f.tapAge > 0;
 	if (tap) {
@@ -302,8 +351,14 @@ function capture(m: Battle, f: Actor, input: Controls) {
 				: forward || (f.action === 'punch' && f.confirm > 0)
 					? 'cross'
 					: 'punch';
-	else if (edges & 1) command = 'jump';
-	else if (dash && !f.duration && !f.airborne) command = 'dash';
+	else if (lateral && (!f.airborne || f.gather)) command = 'sidestep';
+	else if (edges & 1 && !f.suppressUp) command = 'jump';
+	else if (
+		dash &&
+		!f.airborne &&
+		(!f.duration || f.duration - f.age <= 8 || (forward && f.move && f.strikes))
+	)
+		command = 'dash';
 	if (command) {
 		// Remember the physical button separately. The same punch may become
 		// a cross, a new opener, or the second hit of a connected string.
@@ -344,6 +399,7 @@ function attack(m: Battle, f: Actor, key: Attack, low: boolean, cancel: boolean,
 					: basics[key];
 	if (perfect && data.counter) data = riposte;
 	if ((running || returning) && key === 'cross') data = runningCross;
+	if (running && key === 'throw') data = runningGrab;
 	if (running && key === 'roundhouse') data = runningKick;
 	if (f.airborne && key === 'kick') data = jumpKick;
 	if (f.airborne && key === 'punch') data = jumpPunch;
@@ -357,6 +413,8 @@ function attack(m: Battle, f: Actor, key: Attack, low: boolean, cancel: boolean,
 	}
 	change(f, key, data.startup + data.active + data.recovery);
 	f.move = data;
+	f.runningStrike = running;
+	f.aimDepth = m.fighters[1 - f.side].z;
 	// Only a standalone strike can be delayed. Never stretch a link,
 	// dash or directional technique past the opponent's hit reaction.
 	if (key === 'weapon' && !link && !cancel && !running && !returning)
@@ -365,7 +423,7 @@ function attack(m: Battle, f: Actor, key: Attack, low: boolean, cancel: boolean,
 		f.route = link.route;
 		f.bearing = link.bearing;
 		f.chainStep = link.step;
-		f.technique = link.stroke.motion;
+		if (!running) f.technique = link.stroke.motion;
 	}
 	f.armored = key === 'super' || !!data.armor;
 	f.crouching =
@@ -426,13 +484,26 @@ function jumpVelocity(f: Actor, direction: number) {
 	return direction * (direction === f.facing ? 0.092 : 0.07);
 }
 
+function launchHop(m: Battle, f: Actor, direction: number) {
+	f.spring = !direction;
+	f.gather = f.verticalAge = 0;
+	f.jumpTicks = 1;
+	f.vy = direction ? JUMP_SPEED : VERTICAL_SPEED;
+	f.vx = jumpVelocity(f, direction);
+	emit(m, 'jump', f);
+}
+
 function takeOff(m: Battle, f: Actor, direction: number) {
 	change(f, 'jump');
 	f.confirm = f.tapAge = 0;
 	f.jumpTicks = 1;
+	f.spring = false;
+	// A vertical hop loads the ankles before extending. A second up tap
+	// in the load redirects it laterally. Diagonals leave immediately.
+	if (!direction && f.verticalAge) f.gather = 1;
 	f.vy = JUMP_SPEED;
 	f.vx = jumpVelocity(f, direction);
-	emit(m, 'jump', f);
+	if (!f.gather) emit(m, 'jump', f);
 }
 
 // Hitstop does not consume the follow-up window. A late tap must never
@@ -487,10 +558,33 @@ function command(m: Battle, f: Actor, follow?: Link) {
 		const link = comboLink(m, f.side);
 		if (link && (link === 'roundhouse' ? key === 'kick' : key === 'punch')) key = link;
 	}
-	const free = !f.duration || (f.action === 'dash' && f.age >= DASH_COMMIT);
-	if (key === 'dash') {
-		if (!free || f.airborne) return;
-		change(f, 'dash', 13);
+	const free =
+		!f.duration ||
+		(f.action === 'dash' && f.age >= DASH_COMMIT) ||
+		(f.action === 'sidestep' && f.age >= 10);
+	if (key === 'sidestep') {
+		if (!free || (f.airborne && !f.gather)) return;
+		f.airborne = false;
+		f.jumpTicks = f.vx = f.vy = f.y = f.confirm = 0;
+		change(f, 'sidestep', STEP_TICKS);
+		f.depthStep = low ? 1 : -1;
+		f.stepStart = f.z;
+		f.suppressUp = !low;
+	} else if (key === 'dash') {
+		// A confirmed hit can cancel the tail of recovery into pursuit.
+		// Do not allow a blocked or missed weapon to bypass recovery.
+		const chase =
+			direction === f.facing &&
+			!!f.move &&
+			f.strikes &&
+			f.age >= f.move.startup + f.move.active &&
+			(m.fighters[1 - f.side].knocked || m.fighters[1 - f.side].action === 'downed');
+		if ((!free && !chase) || f.airborne) return;
+		const run =
+			direction === f.facing && (chase || Math.abs(f.x - m.fighters[1 - f.side].x) > 2.58);
+		change(f, 'dash', run ? RUN_TICKS : 13);
+		f.running = !!run;
+		if (run) f.runPhase = 0;
 		f.moving = direction * f.facing;
 		f.dashSpeed = (f.chill > 0 ? 0.46 : 1) * (f.moving > 0 ? 0.093 : 0.078);
 		f.chill = 0;
@@ -502,6 +596,12 @@ function command(m: Battle, f: Actor, follow?: Link) {
 		// Holding the opener's direction and releasing it both work. Deliberate
 		// changes of direction keep the ordinary launch and signature cancels.
 		let link = follow;
+		if (!link && f.action === 'dash' && f.moving > 0 && !low) {
+			if (button && button !== 'special') {
+				const route = pursuit(f.id, button);
+				link = { route, bearing: 'in', step: 1, stroke: route };
+			} else if (key === 'special') key = 'forward';
+		}
 		if (!link && free && f.action !== 'dash' && !f.airborne && bearing && button && !f.confirm) {
 			const route = technique(f.id, bearing, button);
 			if (route) link = { route, bearing, step: 1, stroke: route };
@@ -523,6 +623,8 @@ function command(m: Battle, f: Actor, follow?: Link) {
 				f.action === 'uppercut');
 		if (!free && !cancel && !chord) return;
 		if (f.airborne && key !== 'punch' && key !== 'kick') return;
+		// Pressing an aerial attack commits a pending hop immediately.
+		if (f.gather) launchHop(m, f, direction);
 		if (key === 'super' && f.meter < 100) return;
 		attack(m, f, key, low && !f.airborne, cancel, link);
 	}
@@ -550,6 +652,7 @@ function recover(f: Actor, c: Controls) {
 }
 
 function airRecover(m: Battle, f: Actor, c: Controls) {
+	if (f.weaponFall) return;
 	// A launch can still be juggled on the way up. On descent, spend meter
 	// to break the fall and steer clear of the next attack.
 	if (!f.recoveryDirection || !f.knocked || !f.airborne || f.vy > 0 || f.meter < AIR_RECOVERY_COST)
@@ -601,6 +704,7 @@ function act(m: Battle, f: Actor, c: Controls, follow?: Link) {
 	if (f.weaponTicks !== undefined) windWeapon(m, f, c);
 	f.guardTime = c.block ? f.guardTime + 1 : 0;
 	if (f.tapAge) f.tapAge--;
+	if (f.verticalAge) f.verticalAge--;
 	if (f.chill) f.chill--;
 	if (f.comboTime && --f.comboTime === 0) f.combo = f.comboDamage = 0;
 	airRecover(m, f, c);
@@ -609,12 +713,20 @@ function act(m: Battle, f: Actor, c: Controls, follow?: Link) {
 	if (f.duration && f.age >= f.duration) recover(f, c);
 	const direction = +c.right - +c.left;
 	if (f.queue) command(m, f, follow);
-	else if (c.up && !f.airborne && !f.duration) takeOff(m, f, direction);
+	else if (c.up && !f.suppressUp && !f.airborne && !f.duration) takeOff(m, f, direction);
 	if (f.buffer > 0 && --f.buffer === 0) f.queue = undefined;
 	if (f.confirm > 0) f.confirm--;
 	// Start rising immediately. Lock the horizontal direction as soon as the
 	// second key/stick axis arrives. A quick forward tap gives a short hop.
-	if (f.jumpTicks > 1 && f.jumpTicks <= JUMP_ROLL + 1) {
+	if (f.gather) {
+		if (direction || !f.verticalAge || (c.up && f.gather >= 7)) {
+			launchHop(m, f, direction);
+		} else {
+			f.gather++;
+			f.vy = 0;
+		}
+	}
+	if (!f.gather && f.jumpTicks > 1 && f.jumpTicks <= JUMP_ROLL + 1) {
 		if (!f.vx && direction) f.vx = jumpVelocity(f, direction);
 		if (!c.up && f.jumpTicks <= 4 && f.vx * f.facing > 0) {
 			f.vy = Math.min(f.vy, 0.068);
@@ -628,10 +740,28 @@ function act(m: Battle, f: Actor, c: Controls, follow?: Link) {
 		(c.block || (direction === -f.facing && (f.moving > 0 || c.down)))
 	)
 		change(f, 'idle');
-	if (f.action === 'dash' || f.action === 'rise') {
+	if (f.action === 'sidestep') {
+		const ticks = f.age + 1;
+		const reach = STEP_REACH * f.depthStep!;
+		f.z = f.stepStart * Math.max(0, 1 - ticks / 8) + reach * stepTravel(ticks);
+	} else if (f.z) {
+		// A counter or interruption carries the hips back onto the fighting line.
+		f.z = Math.sign(f.z) * Math.max(0, Math.abs(f.z) - 0.13);
+	}
+	if (f.running) {
+		const gap = Math.abs(f.x - m.fighters[1 - f.side].x);
+		if (gap < 1.65 && f.brake === undefined) f.brake = f.age;
+		const easeIn = Math.min(1, 0.67 + f.age / 24);
+		const brake = f.brake === undefined ? 1 : Math.max(0, 1 - (f.age - f.brake) / 7);
+		const distance = Math.min(Math.max(0, gap - BODY), f.dashSpeed * 1.36 * easeIn * brake);
+		f.x += distance * f.facing;
+		f.runWeight = Math.min(1, (f.age + 1) / 5) * brake;
+		f.runPhase = ((f.runPhase ?? 0) + distance / RUN_STRIDE) % 1;
+		if (!brake) change(f, 'idle');
+	} else if (f.action === 'dash' || f.action === 'rise') {
 		const velocity = f.action === 'dash' ? f.dashSpeed : 0.062;
 		f.x += velocity * f.moving * f.facing * (1.2 - (f.age / f.duration) * 0.65);
-	} else if (!f.duration && !f.airborne && f.vy <= 0) {
+	} else if (!f.duration && !f.gather && !f.airborne && f.vy <= 0) {
 		const action = c.block ? 'block' : c.down ? 'crouch' : direction ? 'walk' : 'idle';
 		if (f.action !== action) change(f, action);
 		f.crouching = c.down;
@@ -683,31 +813,64 @@ function act(m: Battle, f: Actor, c: Controls, follow?: Link) {
 	physics(f);
 	if (f.knocked && !f.bounced && Math.abs(f.x) >= EDGE && Math.abs(f.vx) > 0.05) {
 		f.bounced = true;
-		f.vx = -Math.sign(f.x) * 0.105;
-		f.vy = f.y > 0.9 ? 0 : 0.058;
-		f.duration = f.age + 18;
+		if (f.weaponFall) {
+			// Absorb the wall-normal velocity; keep the accumulated rotation.
+			// A falling body can slide down the wall without a second launch.
+			f.tumbleStart = tumble(f);
+			f.age = 0;
+			f.vx *= -0.43;
+			f.vy = Math.min(f.vy, 0.042);
+			f.duration = fallFrames(f);
+		} else {
+			f.vx = -Math.sign(f.x) * 0.105;
+			f.vy = f.y > 0.9 ? 0 : 0.058;
+			f.duration = f.age + 18;
+		}
 		emit(m, 'heavy', m.fighters[1 - f.side], f.x, f.y + 0.95);
 		m.freeze = Math.max(m.freeze, 6);
 	}
-	f.progress = f.duration
-		? Math.min(1, f.age / f.duration)
-		: f.airborne
-			? Math.max(0, Math.min(1, 0.5 - f.vy / (f.jumpTicks ? 2 * JUMP_SPEED : 0.238)))
-			: 0;
+	f.progress = f.gather
+		? 0
+		: f.duration
+			? Math.min(1, f.age / f.duration)
+			: f.airborne
+				? Math.max(
+						0,
+						Math.min(
+							1,
+							0.5 - f.vy / (f.jumpTicks ? 2 * (f.spring ? VERTICAL_SPEED : JUMP_SPEED) : 0.238)
+						)
+					)
+				: 0;
 }
 
 const clamp = (x: number) => Math.max(-EDGE, Math.min(EDGE, x));
+
+// Solve y(n) = y + n*vy - g*n*(n-1)/2 using the same order as physics().
+// A short downward chop and a high launcher now reach horizontal at touchdown.
+function fallFrames(f: Actor) {
+	const speed = f.vy + GRAVITY / 2;
+	const t = (speed + Math.sqrt(speed * speed + 2 * GRAVITY * f.y)) / GRAVITY;
+	return Math.max(1, Math.ceil(t - 1e-6));
+}
+
 function physics(f: Actor) {
 	f.x = clamp(f.x + f.vx);
 	f.y = Math.max(0, f.y + f.vy);
-	f.airborne = f.y > 0;
-	f.vy = f.airborne ? f.vy - (f.jumpTicks ? JUMP_GRAVITY : GRAVITY) : 0;
+	if (f.weaponFall && f.y < 1e-6) f.y = 0;
+	// Reserve jump controls during the gather without lifting the feet
+	// or turning a grounded hit into an aerial juggle.
+	f.airborne = f.y > 0 || !!f.gather;
+	f.vy = f.airborne
+		? f.vy - (f.gather ? 0 : f.jumpTicks ? (f.spring ? VERTICAL_GRAVITY : JUMP_GRAVITY) : GRAVITY)
+		: 0;
 	if (f.jumpTicks) {
 		if (f.airborne) f.jumpTicks++;
 		else f.vx = f.jumpTicks = 0;
 	}
 	const drifting = f.airborne && f.action !== 'hit' && f.action !== 'ko' && f.action !== 'thrown';
-	if (!drifting) f.vx = f.action === 'jump' ? 0 : f.vx * 0.82;
+	if (!drifting)
+		f.vx = f.action === 'jump' ? 0 : f.vx * (f.weaponFall && f.airborne ? 0.927 : 0.82);
 }
 
 function makeRoom(left: Actor, right: Actor, gap: number) {
@@ -748,6 +911,7 @@ interface Contact {
 	zone: boolean;
 	pulse: number;
 	weaponPerfect: boolean;
+	weaponFull: boolean;
 	interrupt: boolean;
 	punish: boolean;
 }
@@ -771,6 +935,7 @@ const double: Move = { ...moves.akvan.special, damage: 7 };
 function detect(from: Actor, to: Actor, defense: Controls): Contact | undefined {
 	if (
 		to.action === 'downed' ||
+		(to.weaponFall && to.progress >= 1) ||
 		to.action === 'rise' ||
 		to.recovering ||
 		to.grapple ||
@@ -832,7 +997,7 @@ function detect(from: Actor, to: Actor, defense: Controls): Contact | undefined 
 		}
 		if (
 			move.grab &&
-			(to.airborne ||
+			((to.airborne && !to.gather) ||
 				to.knocked ||
 				(to.action === 'hit' && !from.perfect && key !== 'super') ||
 				(to.action === 'block' && to.duration))
@@ -840,7 +1005,14 @@ function detect(from: Actor, to: Actor, defense: Controls): Contact | undefined 
 			return;
 	}
 	if (height === 'high' && to.crouching) return;
+	if (!zone && offLine(from, to, move)) {
+		// A committed blade cannot turn back and catch a trailing ankle on
+		// the next active tick. A fresh attack can face the new line.
+		if (!move.score && !move.pulses) from.evaded = true;
+		return;
+	}
 	const low = height === 'low';
+	const weaponFull = key === 'weapon' && from.weaponCharge === 1;
 	// Re-evaluate away at contact, after any vault or side switch. An attack
 	// or hit reaction cannot hide behind a held direction.
 	const away = +defense.right - +defense.left === -to.facing;
@@ -871,7 +1043,7 @@ function detect(from: Actor, to: Actor, defense: Controls): Contact | undefined 
 	else if (guarding)
 		result =
 			key !== 'super' && !to.duration && to.guardTime > 0 && to.guardTime <= 7 ? 'parry' : 'block';
-	else if (to.armored && !isSignature(key)) result = 'armor';
+	else if (to.armored && !isSignature(key) && !weaponFull) result = 'armor';
 	return {
 		from,
 		to,
@@ -883,6 +1055,7 @@ function detect(from: Actor, to: Actor, defense: Controls): Contact | undefined 
 		perfect: zone ? from.chargedTrap : from.perfect,
 		pulse,
 		weaponPerfect: key === 'weapon' && !!from.weaponPerfect,
+		weaponFull,
 		interrupt: !!to.move && to.age < to.move.startup,
 		punish: result === 'hit' && !isSignature(key) && missed(to)
 	};
@@ -904,16 +1077,23 @@ function damage(from: Actor, to: Actor, amount: number, scale = true) {
 	from.comboTime = 48;
 }
 
-function hurt(f: Actor, stun: number, push: number, lift = 0) {
+function hurt(f: Actor, stun: number, push: number, lift = 0, weaponFull = false) {
 	f.confirm = f.jumpTicks = 0;
 	f.vx = push;
+	if (f.gather) f.airborne = false;
 	if (f.airborne) {
 		// Pop low juggles up slightly, but don't stack another launch on a jump.
 		if (f.knocked) f.juggles++;
-		f.vy = f.knocked && f.y < 0.6 && f.juggles < 2 ? 0.048 : Math.min(0, f.vy);
+		if (weaponFull && !f.knocked) f.vy = lift * Math.max(0, 1 - f.y / 0.9);
+		else f.vy = f.knocked && f.y < 0.6 && f.juggles < 2 ? 0.048 : Math.min(0, f.vy);
 	} else f.vy = lift;
 	change(f, 'hit', stun);
 	f.knocked ||= lift > 0 || f.airborne;
+	if (weaponFull) f.weaponFall = true;
+	if (f.weaponFall) {
+		f.duration = fallFrames(f);
+		f.recoveryDirection = 0;
+	}
 }
 
 function escape(m: Battle, a: Actor, b: Actor) {
@@ -1083,7 +1263,7 @@ function resolve(m: Battle, h: Contact, trade = false) {
 		const low = to.crouching;
 		change(to, 'block', power ? 17 : basic ? 7 : 11);
 		to.crouching = low;
-		to.vx = sign * (last ? (power ? 0.16 : h.weaponPerfect ? 0.095 : 0.035) : 0);
+		to.vx = sign * (last ? (power ? 0.16 : h.weaponFull ? 0.103 : 0.035) : 0);
 		if (!basic && (last || pulse < 3))
 			to.health = Math.min(to.health, Math.max(1, to.health - (power && last ? 5 : 1)));
 		if (last) {
@@ -1148,14 +1328,17 @@ function resolve(m: Battle, h: Contact, trade = false) {
 								: 19;
 		const drive = key === 'down' && (from.id === 'ezhdeha' || from.id === 'simurgh');
 		let push = basic ? 0.034 : 0.115;
-		if (power && from.id === 'akvan') push = -0.24;
+		// Contact was captured before either fighter could interrupt a trade.
+		// A side switch transfers force away from the new front foot.
+		if (h.weaponFull) push = (swap ? -1 : 1) * weaponPush(from.id, h.weaponPerfect);
+		else if (power && from.id === 'akvan') push = -0.24;
 		else if (!last || snared || swap || crumple) push = 0;
 		else if (drive) push = 0.29;
 		else if (pull) push = -0.34;
 		else if (power) push = 0.22;
 		else if (end === 'drive') push = 0.24;
 		else if (end === 'tether') push = -0.09;
-		else if (key === 'weapon' && from.weaponCharge) push = 0.034 + 0.115 * from.weaponCharge;
+		else if (key === 'weapon' && !from.technique) push = 0.061 + 0.094 * (from.weaponCharge ?? 0);
 		else if (from.chainStep && from.chainStep < 3 && key === 'roundhouse') push = 0.068;
 		else if (key === 'roundhouse') push = 0.16;
 		else if (vertical) push = 0.02;
@@ -1169,8 +1352,10 @@ function resolve(m: Battle, h: Contact, trade = false) {
 		const opening = (h.interrupt && !power) || h.punish;
 		const antiAir = key === 'down' && move.antiAir && from.id === 'zahak' && to.airborne && !pulse;
 		damage(from, to, amount + (opening ? 2 : 0) + (antiAir ? 4 : 0), !power);
-		hurt(to, stun + (opening ? 4 : 0), sign * push, lift);
+		hurt(to, stun + (opening ? 4 : 0), sign * push, lift, h.weaponFull);
 		if (height === 'low') to.reaction = 'sweep';
+		else if (h.weaponFull && end === 'launch') to.reaction = 'rising';
+		else if (h.weaponFull && (end === 'tether' || end === 'drain')) to.reaction = 'body';
 		else if (key === 'cross' || key === 'roundhouse' || key === 'weapon') to.reaction = 'cross';
 		else if (vertical || lift > 0) to.reaction = 'rising';
 		else if (key === 'kick' || crumple || (key === 'forward' && from.id === 'rostam'))
@@ -1185,7 +1370,8 @@ function resolve(m: Battle, h: Contact, trade = false) {
 		if (from.id === 'div-e-sepid' && key === 'forward') to.chill = 150;
 		// The defender is invulnerable after two airborne follow-ups.
 		// Don't invite another attack into the protected landing.
-		if (basic && !end && from.action !== 'hit' && to.juggles < 2) from.confirm = CONFIRM;
+		if (basic && !end && !h.weaponFull && from.action !== 'hit' && to.juggles < 2)
+			from.confirm = CONFIRM;
 		if (from.action !== 'hit' && perfect && from.id === 'gordafarid' && key === 'special')
 			from.vx = -sign * 0.06;
 	}
@@ -1197,7 +1383,17 @@ function resolve(m: Battle, h: Contact, trade = false) {
 	emit(m, heavy ? 'heavy' : 'hit', from, x, y, h.punish, key);
 	m.freeze = Math.max(
 		m.freeze,
-		!last ? 4 : power ? 16 : h.weaponPerfect ? 12 : end ? 11 : heavy || h.punish ? 8 : 5
+		!last
+			? 4
+			: power
+				? 16
+				: h.weaponPerfect
+					? 12
+					: end || h.weaponFull
+						? 11
+						: heavy || h.punish
+							? 8
+							: 5
 	);
 	if (from.id === 'simurgh' && key === 'forward' && perfect && !trade) {
 		from.rebound = true;
@@ -1214,6 +1410,7 @@ function finish(m: Battle) {
 	m.phaseFrame = m.freeze = 0;
 	for (const f of m.fighters) {
 		change(f, m.winner === f.side ? 'victory' : 'ko');
+		if (f.weaponFall) f.duration = fallFrames(f);
 		f.zone = undefined;
 		f.mark = undefined;
 		f.timing = f.confirm = 0;
@@ -1233,7 +1430,7 @@ function betweenRounds(m: Battle) {
 	}
 	for (const f of m.fighters) {
 		physics(f);
-		f.progress = Math.min(1, m.phaseFrame / 38);
+		f.progress = Math.min(1, m.phaseFrame / (f.weaponFall ? f.duration : 38));
 	}
 	const complete = m.winner !== null && m.fighters[m.winner].wins >= 2;
 	if (m.phaseFrame === (complete ? VICTORY_FRAMES : KO_FRAMES)) {
