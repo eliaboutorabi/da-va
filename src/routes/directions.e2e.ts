@@ -163,6 +163,76 @@ test('the guide and timed follow-ups use the selected fighter on the same diagon
 	await expect(page.locator('.side0 .cue')).toHaveText(finales.rostam);
 });
 
+for (const control of ['keyboard', 'touch', 'gamepad'] as const) {
+	test.describe(control, () => {
+		if (control === 'touch') test.use({ hasTouch: true, viewport: { width: 640, height: 360 } });
+
+		test('double taps evade a sword in either direction and run into a cross', async ({ page }) => {
+			if (control === 'gamepad') {
+				await page.addInitScript(() => {
+					const pad = {
+						index: 0,
+						connected: true,
+						mapping: 'standard',
+						axes: [0, 0, 0, 0],
+						buttons: Array.from({ length: 17 }, () => ({ pressed: false }))
+					};
+					Object.defineProperty(navigator, 'getGamepads', { value: () => [pad] });
+				});
+			}
+			await frozenSelection(page);
+			const run = await enterPractice(page);
+			const tap = async (key: 'up' | 'down' | 'right' | 'punch') => {
+				if (control === 'keyboard') {
+					await page.keyboard.press({ up: 'w', down: 's', right: 'd', punch: 'f' }[key]);
+				} else if (control === 'touch') {
+					await page.locator(`.touch .${key}`).tap();
+				} else {
+					await page.evaluate((button) => {
+						Object.assign(navigator.getGamepads()[0]!.buttons[button], { pressed: true });
+					}, { up: 12, down: 13, right: 15, punch: 2 }[key]);
+				}
+				await run(1);
+				if (control === 'gamepad') {
+					await page.evaluate(() => {
+						for (const button of navigator.getGamepads()[0]!.buttons)
+							Object.assign(button, { pressed: false });
+					});
+				}
+				await run(1);
+			};
+			const health = page.locator('.side0 .health');
+			// Prove the same swing connects on a single tap, then double tap
+			// 100 ms apart. Player two uses the actual keyboard weapon binding.
+			for (const direction of ['down', 'up'] as const) {
+				for (const twice of [false, true]) {
+					await page.keyboard.press('Backspace');
+					await page.keyboard.press('u');
+					await tap(direction);
+					if (twice) await tap(direction);
+					await run(twice ? 3 : 5);
+					await expect(health).toHaveAttribute('aria-label', twice ? /۱۰۰$/ : /۹۲$/);
+				}
+			}
+			// Back away out of dash range. No direction is held during the
+			// chase, and the punch comes after a short dash would have ended.
+			await page.keyboard.press('Backspace');
+			await page.keyboard.down('ArrowRight');
+			await run(21);
+			await page.keyboard.up('ArrowRight');
+			await tap('right');
+			await tap('right');
+			await run(4);
+			await tap('punch');
+			await run(2);
+			await expect(page.locator('.side1 .health')).toHaveAttribute('aria-label', /۹۳$/);
+			await expect(page.locator('.side0 .cue')).toHaveText(
+				technique('rostam', 'in', 'punch')!.name
+			);
+		});
+	});
+}
+
 for (const control of ['keyboard', 'touch'] as const) {
 	test.describe(control, () => {
 		if (control === 'touch') test.use({ hasTouch: true, viewport: { width: 640, height: 360 } });

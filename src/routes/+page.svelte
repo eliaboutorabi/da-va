@@ -104,7 +104,14 @@
 	const sides = [0, 1] as const;
 	const order = [ids[0], ids[2], ids[3], ids[1], ...ids.slice(4)];
 	const lessons = [
-		['خیز', 'برای خیز سریع، جهت را دو بار بزن. هنگام برخاستن با گرفتن جهت غلت بزن.'],
+		[
+			'خیز',
+			'جلو را دو بار بزن. از نزدیک خیز برمی‌داری و از دور می‌دوی. بعد از پرتاب حریف هم می‌توانی دنبالش بدوی. برای توقف، عقب یا دفاع را بگیر.'
+		],
+		[
+			'گام به پهلو',
+			'پایین را دو بار بزن تا به دوربین نزدیک شوی، یا بالا را دو بار بزن تا به عمق میدان بروی. از مسیر حملهٔ مستقیم کنار برو و همان لحظه پاسخ بده. مراقب زیرپا و لگد چرخشی باش.'
+		],
 		[
 			'جا خالی دادن',
 			'درست پیش از ضربه یا پرتاب، عقب را دو بار بزن. وقتی حلقه روشن شد، مشت یا ویژه بزن. از زیرپا، دام و ضربهٔ نهایی نمی‌توان این‌طور گریخت.'
@@ -115,7 +122,7 @@
 		],
 		[
 			'ضربه در خیز',
-			'هنگام خیز به جلو مشت یا لگد بزن تا ضربه قدرت بیشتری بگیرد. با دفاع می‌توانی خیز را متوقف کنی.'
+			'در حال دویدن با مشت، لگد یا سلاح زنجیره‌ای را شروع کن و با دکمهٔ روشن‌شده ادامه بده. برای پرتاب به حریف نزدیک شو. با ویژه، فن رو به جلو را اجرا کن.'
 		],
 		[
 			'ضربه‌های پی‌درپی',
@@ -187,7 +194,7 @@
 	}
 	function touchHint(match: Battle) {
 		const f = match.fighters[0];
-		if (f.knocked && f.meter >= AIR_RECOVERY_COST) return 'block';
+		if (f.knocked && !f.weaponFall && f.meter >= AIR_RECOVERY_COST) return 'block';
 		if (f.grapple && !f.grapple.command) return 'grab';
 		return (
 			stringPrompt(match, 0)?.next ??
@@ -1237,7 +1244,7 @@
 						class={['power', 'side' + s, { charged: f.meter === 100 }]}
 						style:--aura={roster[f.id].color}
 					>
-						{#if (local || training || s === 0) && game.phase === 'fight' && f.knocked && f.meter >= AIR_RECOVERY_COST}
+						{#if (local || training || s === 0) && game.phase === 'fight' && f.knocked && !f.weaponFall && f.meter >= AIR_RECOVERY_COST}
 							<div class={['prompt escape', { armed: !!f.recoveryDirection }]}>
 								<kbd>{binding(s, 'block')}</kbd> گریز هوایی
 							</div>
@@ -1872,7 +1879,8 @@
 								? 'سنگین و کوبنده'
 								: 'میان‌وزن'} · {fa(weapon.damage)} آسیب. بدون جهت نگه دار و با درخشش طلایی رها کن تا
 						{fa(releaseWeapon(id, 1, true).damage)} آسیب بزنی. {weaponEffects[forms[id].impact]}
-						پیش از درخشش می‌توانی با دفاع از حمله منصرف شوی.
+						اگر ضربه با قدرت کامل به حریف بخورد، زمین می‌خورد. پیش از درخشش می‌توانی با دفاع از حمله منصرف
+						شوی.
 					</span>
 				</div>
 				{#each roster[id].moves as move, i (move)}
